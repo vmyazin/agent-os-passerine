@@ -1825,11 +1825,14 @@ export class NeonDomainRepository implements DomainRepository {
       on conflict ("purpose", "audience", "nonce") do update set
         "calls" = "artifact_capability_quotas"."calls" + 1,
         "cumulative_bytes" = "artifact_capability_quotas"."cumulative_bytes" + ${request.bytes},
+        -- The same grant re-minted for a replayed session carries a later
+        -- window; the row follows it so the expiry index keeps describing a
+        -- live capability rather than the first one ever presented.
+        "not_before" = ${request.notBefore},
+        "expires_at" = ${request.expiresAt},
         "updated_at" = ${request.now}
       where
         "artifact_capability_quotas"."fingerprint" = ${request.fingerprint}
-        and "artifact_capability_quotas"."not_before" = ${request.notBefore}
-        and "artifact_capability_quotas"."expires_at" = ${request.expiresAt}
         and "artifact_capability_quotas"."calls" + 1 <= ${request.maxCalls}
         and "artifact_capability_quotas"."cumulative_bytes" + ${request.bytes} <= ${request.maxCumulativeBytes}
       returning

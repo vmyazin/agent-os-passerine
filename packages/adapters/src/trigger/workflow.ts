@@ -1264,14 +1264,27 @@ const TRANSIENT_ERROR_CODES = new Set<unknown>([
   'timeout_error',
   'overloaded_error',
   'rate_limit_error',
+  // The runtime providers normalize an upstream refusal into their own closed
+  // set of codes, which spells these two differently. Missing them classified
+  // the single most ordinary failure a model provider has -- being busy -- as
+  // permanent, ending the run on a fault that clears itself in seconds.
+  'model_overloaded_error',
+  'model_rate_limited_error',
   'runtime_session_missing',
   '40001',
   '40P01',
   429,
-  502,
-  503,
-  504,
 ]);
+
+/**
+ * Anything the upstream answered with a 5xx is its fault, not the request's,
+ * and the transports already exhausted their own retries before it reached
+ * here. Enumerating a few of them missed 500 and 529, which is how a provider
+ * saying "overloaded" spent a step's whole attempt budget on one bad minute.
+ */
+function isTransientHttpStatus(value: unknown): boolean {
+  return typeof value === 'number' && value >= 500 && value < 600;
+}
 
 /**
  * The serverless database driver reports a lost or refused connection as a
@@ -1296,6 +1309,8 @@ function isTransientOperationError(error: unknown): boolean {
     if (
       TRANSIENT_ERROR_CODES.has(code) ||
       TRANSIENT_ERROR_CODES.has(status) ||
+      isTransientHttpStatus(status) ||
+      isTransientHttpStatus(code) ||
       (typeof code === 'string' && code.startsWith('08'))
     )
       return true;

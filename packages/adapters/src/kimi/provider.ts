@@ -124,7 +124,10 @@ const BASH_TOOL: KimiToolDefinition = {
 
 const READ_TOOL: KimiToolDefinition = {
   name: 'read',
-  description: 'Read a UTF-8 text file from the sandbox (max 1 MiB).',
+  description:
+    'Read a UTF-8 text file from the sandbox (max 1 MiB). Paths are relative ' +
+    'to the working directory; absolute paths and paths escaping it are ' +
+    'rejected.',
   input_schema: {
     type: 'object',
     properties: { path: { type: 'string' } },
@@ -136,7 +139,10 @@ const READ_TOOL: KimiToolDefinition = {
 const WRITE_TOOL: KimiToolDefinition = {
   name: 'write',
   description:
-    'Write a UTF-8 text file in the sandbox, creating parent directories as needed.',
+    'Write a UTF-8 text file in the sandbox, creating parent directories as ' +
+    'needed. Paths are relative to the working directory; absolute paths ' +
+    '(including /tmp) and paths escaping it are rejected. Use a scratch file ' +
+    'inside the working directory instead.',
   input_schema: {
     type: 'object',
     properties: {
@@ -151,7 +157,9 @@ const WRITE_TOOL: KimiToolDefinition = {
 const EDIT_TOOL: KimiToolDefinition = {
   name: 'edit',
   description:
-    'Replace exactly one occurrence of oldText with newText in a sandbox file.',
+    'Replace exactly one occurrence of oldText with newText in a sandbox ' +
+    'file. Paths are relative to the working directory; absolute paths are ' +
+    'rejected. Fails unless oldText matches exactly once.',
   input_schema: {
     type: 'object',
     properties: {
@@ -173,15 +181,41 @@ const SUBMIT_RESULT_TOOL: KimiToolDefinition = {
 const ARTIFACT_PUT_TOOL: KimiToolDefinition = {
   name: 'artifact_put',
   description:
-    'Store an immutable content-addressed artifact via the Artifact MCP.',
+    'Store an immutable content-addressed artifact via the Artifact MCP. ' +
+    'An (artifactId, version) pair can only be written once: to revise ' +
+    'content, raise the version rather than rewriting the same one.',
   input_schema: {
     type: 'object',
     properties: {
-      artifactId: { type: 'string' },
+      artifactId: {
+        type: 'string',
+        description:
+          'Starts and ends with a letter or digit, otherwise letters, ' +
+          'digits, dot, dash and underscore; at most 128 characters.',
+      },
       version: { type: 'integer', minimum: 1 },
-      mediaType: { type: 'string' },
-      contentBase64: { type: 'string' },
-      digest: { type: 'string' },
+      mediaType: {
+        type: 'string',
+        description:
+          'Any text/* type except text/html and text/javascript, or one of ' +
+          'application/json, application/x-ndjson, application/xml, ' +
+          'application/junit+xml, application/vnd.agentos.patch+json, ' +
+          'application/octet-stream, application/zip, application/gzip, ' +
+          'application/x-tar. The only parameter accepted is ' +
+          '"; charset=utf-8". application/json bodies must parse.',
+      },
+      contentBase64: {
+        type: 'string',
+        description:
+          'Standard base64 of the raw bytes, at most 1 MiB once decoded.',
+      },
+      digest: {
+        type: 'string',
+        description:
+          'Optional SHA-256 of the raw bytes as 64 lowercase hex ' +
+          'characters, with no "sha256:" prefix. Hash the bytes, not the ' +
+          'base64 text.',
+      },
       retentionClass: {
         enum: ['source-bundle', 'cloud-session-upload', 'working'],
       },

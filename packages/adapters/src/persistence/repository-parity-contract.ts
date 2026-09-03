@@ -877,6 +877,77 @@ export function repositoryParityContract(
       expect(byteRace.filter((result) => result.allowed)).toHaveLength(1);
     });
 
+    it('keeps a re-minted capability on its own quota row', async () => {
+      const repository = await createRepository();
+      const quota = repository as DomainRepository & {
+        consumeArtifactCapabilityQuota(request: {
+          purpose: string;
+          audience: string;
+          nonce: string;
+          fingerprint: string;
+          operationId: string;
+          bytes: number;
+          maxCalls: number;
+          maxCumulativeBytes: number;
+          notBefore: ReturnType<typeof isoTimestamp>;
+          expiresAt: ReturnType<typeof isoTimestamp>;
+          now: ReturnType<typeof isoTimestamp>;
+        }): Promise<{
+          allowed: boolean;
+          replayed: boolean;
+          calls: number;
+          cumulativeBytes: number;
+        }>;
+      };
+      const base = {
+        purpose: 'agent-artifact-access',
+        audience: 'artifact-mcp',
+        nonce: `${implementation}-quota-remint`,
+        fingerprint: 'remint-fingerprint',
+        bytes: 4,
+        maxCalls: 5,
+        maxCumulativeBytes: 100,
+        notBefore: isoTimestamp('2026-08-17T08:00:00.000000Z'),
+        expiresAt: isoTimestamp('2026-08-17T08:10:00.000000Z'),
+        now: isoTimestamp('2026-08-17T08:01:00.000000Z'),
+      };
+      await expect(
+        quota.consumeArtifactCapabilityQuota({ ...base, operationId: 'first' }),
+      ).resolves.toMatchObject({ allowed: true, calls: 1 });
+
+      // A locally staged session is replayed by re-minting the same grant, so
+      // the nonce holds but the validity window moves. Treating that as a
+      // stranger denied every later write as if the quota were spent, which
+      // left a retried step unable to store anything it produced.
+      await expect(
+        quota.consumeArtifactCapabilityQuota({
+          ...base,
+          operationId: 'after-remint',
+          notBefore: isoTimestamp('2026-08-17T08:05:00.000000Z'),
+          expiresAt: isoTimestamp('2026-08-17T08:15:00.000000Z'),
+          now: isoTimestamp('2026-08-17T08:06:00.000000Z'),
+        }),
+      ).resolves.toMatchObject({ allowed: true, calls: 2, cumulativeBytes: 8 });
+
+      // The window still binds: a token presented outside its own is refused.
+      await expect(
+        quota.consumeArtifactCapabilityQuota({
+          ...base,
+          operationId: 'expired',
+          now: isoTimestamp('2026-08-17T08:20:00.000000Z'),
+        }),
+      ).resolves.toMatchObject({ allowed: false });
+
+      // So does the authority the fingerprint covers.
+      await expect(
+        quota.consumeArtifactCapabilityQuota({
+          ...base,
+          operationId: 'other-grant',
+          fingerprint: 'a-different-authority',
+        }),
+      ).resolves.toMatchObject({ allowed: false });
+    });
+
     it('grants only one durable artifact cleanup lease at a time', async () => {
       const repository = await createRepository();
       const leased = repository as DomainRepository & {

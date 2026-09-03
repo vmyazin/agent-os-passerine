@@ -1574,11 +1574,7 @@ export class InMemoryDomainRepository implements DomainRepository {
         cumulativeBytes: request.bytes,
       };
     }
-    if (
-      existing.fingerprint !== request.fingerprint ||
-      existing.notBefore !== request.notBefore ||
-      existing.expiresAt !== request.expiresAt
-    )
+    if (existing.fingerprint !== request.fingerprint)
       return {
         allowed: false,
         replayed: false,
@@ -1597,6 +1593,10 @@ export class InMemoryDomainRepository implements DomainRepository {
       };
     existing.calls += 1;
     existing.cumulativeBytes += request.bytes;
+    // The same grant re-minted for a replayed session carries a later window;
+    // the row follows it, matching the durable repository.
+    existing.notBefore = request.notBefore;
+    existing.expiresAt = request.expiresAt;
     return {
       allowed: true,
       replayed: false,
