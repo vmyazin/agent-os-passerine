@@ -1,5 +1,6 @@
 import { canonicalJsonValue } from '@agentos/core';
 
+import { checkOutputContract } from './output-contract.js';
 import type {
   KimiContentBlock,
   KimiLoopResult,
@@ -25,6 +26,13 @@ export interface RunKimiAgentLoopOptions {
   readonly tools: readonly KimiToolDefinition[];
   readonly executor: KimiToolExecutor;
   readonly maxTurns?: number; // default 64
+  /**
+   * JSON Schema for the submit_result payload. Checked before the session is
+   * allowed to close, so a mis-shaped envelope comes back as a tool error the
+   * model can still fix rather than a permanent failure discovered after it
+   * has gone.
+   */
+  readonly outputSchema?: unknown;
   readonly signal: AbortSignal;
   readonly onEvent: (event: {
     type: 'message' | 'tool_call' | 'tool_result';
@@ -123,7 +131,10 @@ export async function runKimiAgentLoop(
         return cancelled();
       }
       if (block.name === 'submit_result') {
-        const validation = validateSubmitResult(block.input);
+        const validation = validateSubmitResult(
+          block.input,
+          options.outputSchema,
+        );
         if (validation.ok) {
           submitted = { result: block.input };
           break;
@@ -182,6 +193,7 @@ export async function runKimiAgentLoop(
 
 function validateSubmitResult(
   input: unknown,
+  outputSchema: unknown,
 ): { readonly ok: true } | { readonly ok: false; readonly error: string } {
   let serialized: string;
   try {
@@ -193,6 +205,15 @@ function validateSubmitResult(
     return {
       ok: false,
       error: `submit_result payload exceeds ${MAX_SUBMIT_RESULT_BYTES} bytes`,
+    };
+  }
+  const issues = checkOutputContract(input, outputSchema);
+  if (issues.length > 0) {
+    return {
+      ok: false,
+      error:
+        'submit_result does not match the output contract. Fix these and ' +
+        `call submit_result again: ${issues.join('; ')}`,
     };
   }
   return { ok: true };

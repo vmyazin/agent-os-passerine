@@ -178,6 +178,35 @@ const SUBMIT_RESULT_TOOL: KimiToolDefinition = {
   input_schema: { type: 'object', additionalProperties: true },
 };
 
+/**
+ * The step's own output contract, advertised as the tool's schema.
+ *
+ * Without it the model is asked for a precisely shaped envelope and shown
+ * `additionalProperties: true` -- no field names, no types, nothing to aim
+ * at -- and has to infer the shape from the prompt alone. A run that had
+ * already written both artifacts correctly still failed here, having sent an
+ * envelope with none of the required fields in it.
+ */
+function submitResultTool(outputSchema: unknown): KimiToolDefinition {
+  if (
+    typeof outputSchema !== 'object' ||
+    outputSchema === null ||
+    Array.isArray(outputSchema)
+  )
+    return SUBMIT_RESULT_TOOL;
+  return {
+    name: 'submit_result',
+    description:
+      'Submit the final JSON result and end the session. The result must ' +
+      'match this schema exactly; a mismatch is returned as an error and ' +
+      'the session stays open so it can be corrected. Where the schema asks ' +
+      'for an artifact reference, pass the metadata object artifact_put ' +
+      'returned for that artifact through unchanged -- it already carries ' +
+      'every field, including key, digest and sizeBytes.',
+    input_schema: outputSchema,
+  };
+}
+
 const ARTIFACT_PUT_TOOL: KimiToolDefinition = {
   name: 'artifact_put',
   description:
@@ -514,7 +543,7 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       READ_TOOL,
       WRITE_TOOL,
       EDIT_TOOL,
-      SUBMIT_RESULT_TOOL,
+      submitResultTool(request.outputSchema),
       ...(credentialRefs.length > 0
         ? [ARTIFACT_PUT_TOOL, ARTIFACT_GET_TOOL]
         : []),
@@ -554,6 +583,9 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       initialInput: request.input,
       tools,
       executor,
+      ...(request.outputSchema === undefined
+        ? {}
+        : { outputSchema: request.outputSchema }),
       signal: controller.signal,
       onEvent: (event) =>
         this.#emit(session, event.type, {

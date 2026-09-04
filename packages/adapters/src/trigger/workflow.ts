@@ -22,7 +22,7 @@ import {
   type WorkflowRun,
   type WorkflowRunUpdate,
 } from '@agentos/core';
-import type { ZodType } from 'zod';
+import { z, type ZodType } from 'zod';
 
 import { assertAcceptanceTestsParse } from './acceptance-test-check.js';
 import {
@@ -1300,6 +1300,30 @@ const TRANSIENT_ERROR_MESSAGES = [
   'network error',
 ];
 
+/**
+ * The step's output contract as JSON Schema, derived from the same Zod schema
+ * that judges the collected result so the two can never drift apart.
+ *
+ * Cached because a schema converts to the same document every time, and
+ * failure-tolerant because this is a courtesy to the model: a schema that
+ * cannot be expressed leaves the provider exactly as blind as it was before,
+ * which is no reason to fail a run.
+ */
+const outputJsonSchemaCache = new WeakMap<ZodType<unknown>, unknown>();
+
+function outputJsonSchema(schema: ZodType<unknown>): unknown {
+  if (outputJsonSchemaCache.has(schema))
+    return outputJsonSchemaCache.get(schema);
+  let converted: unknown;
+  try {
+    converted = z.toJSONSchema(schema);
+  } catch {
+    converted = undefined;
+  }
+  outputJsonSchemaCache.set(schema, converted);
+  return converted;
+}
+
 function isTransientOperationError(error: unknown): boolean {
   let candidate = error;
   for (let depth = 0; depth < 6; depth += 1) {
@@ -1814,12 +1838,21 @@ async function runAgentStep<T>(
         claim.lease,
         dependencies.clock(),
       );
+      const outputContractSchema = outputJsonSchema(schema);
       const startRequest = {
         runId: workflow.runId,
         stepId,
         agentId: roleDefinition.agent.id,
         environmentId: roleDefinition.environment.id,
         input,
+        // The same schema the collected output is judged against, in a form
+        // a provider can show the model and check a submission against while
+        // the session is still open. A step that produced everything asked of
+        // it should not die on the shape of the envelope, discovered once
+        // there is no one left to fix it.
+        ...(outputContractSchema === undefined
+          ? {}
+          : { outputSchema: outputContractSchema }),
         timeoutMs: FEATURE_WORKFLOW_DEFAULTS.sessionTimeoutMs,
         idempotencyKey: effectKey,
         maxCostMicrodollars: estimatedMicrodollars,
@@ -2042,9 +2075,19 @@ async function runAgentStep<T>(
       if (!parsed.success) {
         // Carry the schema issues (paths and codes only, no values) so a
         // failed run explains which field of the output contract broke.
-        const issues = parsed.error.issues
-          .slice(0, 8)
-          .map((issue) => `${issue.path.join('.')}: ${issue.code}`)
+        const listed = parsed.error.issues.slice(0, 8);
+        const issues = [
+          listed
+            .map((issue) => `${issue.path.join('.')}: ${issue.code}`)
+            .join('; '),
+          // Eight of forty reads the same as eight of eight, and sends the
+          // reader looking for a small problem in a payload that had almost
+          // nothing right about it.
+          parsed.error.issues.length > listed.length
+            ? `and ${String(parsed.error.issues.length - listed.length)} more`
+            : '',
+        ]
+          .filter((part) => part !== '')
           .join('; ')
           .slice(0, 700);
         throw new WorkflowPermanentError(
