@@ -157,6 +157,47 @@ describe('RunStepTimeline running rail', () => {
     );
     expect(markup).not.toContain('run-step-item-running');
   });
+
+  it('ends a running step on a line that is still to come, and only then', () => {
+    // The newest real note ages the moment it lands, so a step thinking for
+    // minutes looks stopped. This line is what keeps the feed open-ended.
+    const running = renderToStaticMarkup(
+      createElement(RunStepTimeline, {
+        steps: [step('running')],
+      } as never),
+    );
+    expect(running).toContain('Preparing next action');
+    expect(running.indexOf('read finished')).toBeLessThan(
+      running.indexOf('Preparing next action'),
+    );
+    expect(running).toContain('run-step-pending-dots');
+
+    for (const status of ['succeeded', 'failed', 'pending']) {
+      const settled = renderToStaticMarkup(
+        createElement(RunStepTimeline, { steps: [step(status)] } as never),
+      );
+      expect(settled).not.toContain('Preparing next action');
+    }
+  });
+
+  it('shows the pending line for a running step that has said nothing yet', () => {
+    // Without it the first minutes of a step read "No detailed activity was
+    // recorded" -- an epitaph, on something that has not started talking.
+    const markup = renderToStaticMarkup(
+      createElement(RunStepTimeline, {
+        steps: [{ ...step('running'), progress: [] }],
+      } as never),
+    );
+    expect(markup).toContain('Preparing next action');
+    expect(markup).not.toContain('No detailed activity was recorded');
+  });
+
+  it('keeps the pending line out of the copied log', () => {
+    // Nothing happened on that line, so it is not part of the record.
+    expect(stepLogText(step('running'), 'UTC')).not.toContain(
+      'Preparing next action',
+    );
+  });
 });
 
 describe('RunStepTimeline code rendering', () => {

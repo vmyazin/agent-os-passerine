@@ -647,6 +647,12 @@ h1 {
     animation: none;
     opacity: 1;
   }
+  /* The line still says the step has more to do; it just says it holding
+     still, with all three dots shown. */
+  .run-step-pending-dots > span {
+    width: 0.84em;
+    animation: none;
+  }
   .status-spinner {
     border-top-color: currentColor;
     background: currentColor;
@@ -1670,6 +1676,21 @@ div.inbox-message-copy {
  * border cannot animate its dashes. The element keeps its 3px border box so
  * nothing shifts when a step starts or stops running, and the rail is painted
  * over it.
+ *
+ * Three things carry the "this one is live" signal, because on a long list the
+ * running step has to be findable at a glance:
+ *
+ * - It is wider than the 3px rail every other step gets. The extra width grows
+ *   inward, over the card's own padding, so the step reads as heavier without
+ *   anything moving when it starts or stops.
+ * - The gaps between dashes are the resting rail's own colour rather than
+ *   transparent, so this is a solid rail with a darker dash travelling up it,
+ *   and never lighter than the steps around it at any point in the cycle.
+ *   Transparent gaps left half its length as page background, which read as a
+ *   broken line -- fainter than the finished steps, not stronger.
+ * - The breath never dips below the resting rail's weight. It used to fall to
+ *   0.45, which put the running step *below* a finished one for a good part of
+ *   every cycle -- the opposite of what the animation is for.
  */
 .run-step-item-running {
   position: relative;
@@ -1680,13 +1701,14 @@ div.inbox-message-copy {
   position: absolute;
   inset-block: 0;
   inset-inline-start: -3px;
-  width: 3px;
+  width: 5px;
   background-image: repeating-linear-gradient(
     to bottom,
-    var(--signal-violet) 0 8px,
-    transparent 8px 16px
+    var(--signal-violet-dark) 0 12px,
+    var(--timeline-rail) 12px 20px
   );
-  background-size: 100% 16px;
+  background-size: 100% 20px;
+  box-shadow: 0 0 5px color-mix(in srgb, var(--signal-violet) 40%, transparent);
   animation:
     run-step-rail-travel 900ms linear infinite,
     run-step-rail-breathe 2.4s ease-in-out infinite;
@@ -1697,13 +1719,13 @@ div.inbox-message-copy {
     background-position-y: 0;
   }
   to {
-    background-position-y: -16px;
+    background-position-y: -20px;
   }
 }
 @keyframes run-step-rail-breathe {
   0%,
   100% {
-    opacity: 0.45;
+    opacity: 0.82;
   }
   50% {
     opacity: 1;
@@ -1846,6 +1868,49 @@ div.inbox-message-copy {
 .run-step-empty {
   margin: 0 1rem 1rem;
   color: var(--ink-muted);
+}
+/*
+ * The running step's open-ended last line. Lighter than a real note, because
+ * it reports nothing: it is there to say the feed has not stopped.
+ */
+.run-step-events li.run-step-pending {
+  border-bottom: 0;
+  color: var(--ink-muted);
+  font-style: italic;
+}
+/*
+ * A count of dots that cycles 1, 2, 3 -- a clipping window widened in steps
+ * over three fixed-width dots, so it never depends on how wide a full stop
+ * happens to be in the page's font. The outer span reserves all three, so the
+ * sentence beside it never moves.
+ */
+.run-step-pending-dots {
+  display: inline-block;
+  width: 0.84em;
+}
+.run-step-pending-dots > span {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  white-space: nowrap;
+  /* steps() never reaches its end value, so 3 steps across four dot widths
+     lands on exactly one, two and three. */
+  animation: run-step-pending-dots 1.2s steps(3, end) infinite;
+}
+/* A shade wider than a full stop's own advance, so three of them read as an
+   ellipsis rather than as three spaced periods. */
+.run-step-pending-dots i {
+  display: inline-block;
+  width: 0.28em;
+  font-style: normal;
+}
+@keyframes run-step-pending-dots {
+  from {
+    width: 0.28em;
+  }
+  to {
+    width: 1.12em;
+  }
 }
 .metadata {
   grid-template-columns: repeat(3, minmax(0, 1fr));
