@@ -40,6 +40,16 @@ export const MODEL_PROVIDERS: readonly ModelProvider[] = [
     apiKeyEnv: 'KIMI_API_KEY',
     baseUrlEnv: 'KIMI_BASE_URL',
   },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+    baseUrlEnv: 'DEEPSEEK_BASE_URL',
+    // Explicit, unlike Kimi's: the HTTP transport's own default is Moonshot's
+    // endpoint, so a DeepSeek provider without a default here would quietly
+    // send DeepSeek model names to another vendor.
+    defaultBaseUrl: 'https://api.deepseek.com/anthropic',
+  },
 ];
 
 export function findModelProvider(id: string): ModelProvider | undefined {
@@ -91,6 +101,28 @@ export const SELECTABLE_MODELS: readonly SelectableModel[] = [
     model: 'kimi-k2.7-code',
     inputMicrodollarsPerMillionTokens: 600_000,
     outputMicrodollarsPerMillionTokens: 2_500_000,
+    runtimeMicrodollarsPerMinute: 0,
+  },
+  // DeepSeek publishes a peak and an off-peak rate, the off-peak being half.
+  // These are the peak ones: a budget that assumed the discount would let a
+  // run cost twice what it was allowed to, and the ceiling is the number that
+  // has to be true.
+  {
+    id: 'deepseek/deepseek-v4-pro',
+    providerId: 'deepseek',
+    label: 'DeepSeek V4 Pro',
+    model: 'deepseek-v4-pro',
+    inputMicrodollarsPerMillionTokens: 1_320_000,
+    outputMicrodollarsPerMillionTokens: 3_960_000,
+    runtimeMicrodollarsPerMinute: 0,
+  },
+  {
+    id: 'deepseek/deepseek-v4-flash',
+    providerId: 'deepseek',
+    label: 'DeepSeek V4 Flash',
+    model: 'deepseek-v4-flash',
+    inputMicrodollarsPerMillionTokens: 440_000,
+    outputMicrodollarsPerMillionTokens: 1_320_000,
     runtimeMicrodollarsPerMinute: 0,
   },
 ];

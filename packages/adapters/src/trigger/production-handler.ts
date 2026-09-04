@@ -564,6 +564,11 @@ export async function createProductionFeatureWorkflowFromEnv(
           ownershipSecret,
           artifactMcpUrl,
           store: kimiAccessStore,
+          // Same per-provider transports the local runtime gets. Routing a
+          // model here selects the runtime, not the vendor: without these,
+          // every routed agent would talk to whichever endpoint KIMI_BASE_URL
+          // names, whatever provider its model actually belongs to.
+          transports: modelProviderTransports(environment, repository),
         })
       : undefined;
   // The local profile's one runtime. Same provider implementation as `kimi`,

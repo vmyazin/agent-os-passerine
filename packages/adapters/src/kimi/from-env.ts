@@ -5,6 +5,7 @@ import type { RuntimeProvider } from '@agentos/core';
 
 import type { KimiLocalAccessStore } from './access.js';
 import { createKimiRuntimeProvider } from './provider.js';
+import type { KimiTransport } from './types.js';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -40,6 +41,14 @@ export function createKimiRuntimeProviderFromEnv(
     readonly artifactMcpUrl: string;
     readonly store: KimiLocalAccessStore;
     readonly wireAccessCleanup?: boolean;
+    /**
+     * One transport per catalogued model provider, selected by the provider
+     * the running agent's model profile names. Without them every routed
+     * agent shares the single `KIMI_API_KEY` transport, which was harmless
+     * while Kimi was the only model provider reachable over HTTP and sends
+     * one vendor's model names to another as soon as it is not.
+     */
+    readonly transports?: Readonly<Record<string, KimiTransport>>;
   },
 ): RuntimeProvider | undefined {
   const kimi = kimiFromEnv(environment);
@@ -47,6 +56,9 @@ export function createKimiRuntimeProviderFromEnv(
   return createKimiRuntimeProvider({
     apiKey: kimi.apiKey,
     ...(kimi.baseUrl === undefined ? {} : { baseUrl: kimi.baseUrl }),
+    ...(options.transports === undefined
+      ? {}
+      : { transports: options.transports }),
     ownershipSecret: options.ownershipSecret,
     sandboxRoot:
       environment.AGENTOS_KIMI_SANDBOX_ROOT?.trim() ||
