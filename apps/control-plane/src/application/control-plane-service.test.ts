@@ -1177,11 +1177,53 @@ runtime: { provider: local }
       updatedAt: now,
     });
     const run = await service.createFeatureRun('pin', feature);
-    await service.updateRunModel(undefined);
+    await expect(service.updateRunModel(undefined)).rejects.toMatchObject({
+      code: 'paid_model_confirmation_required',
+    });
+    await service.updateRunModel(undefined, true);
     expect(await service.createFeatureRun('pin', feature)).toEqual(run);
     expect(
       (await repository.getRun(persistenceId('run', run.id)))?.input,
     ).toMatchObject({ modelOverride: 'codex/chatgpt' });
+  });
+
+  it.each(['codex/chatgpt', 'claude-code/subscription'])(
+    'requires explicit permission to switch %s to paid API calls',
+    async (runModelId) => {
+      const repository = new InMemoryDomainRepository();
+      const service = createService(repository);
+      await repository.upsertAppSettings({ runModelId, updatedAt: now });
+      await expect(
+        service.updateRunModel('kimi/kimi-k2.7-code'),
+      ).rejects.toMatchObject({
+        code: 'paid_model_confirmation_required',
+        status: 409,
+      });
+      expect((await repository.getAppSettings())?.runModelId).toBe(runModelId);
+      await expect(
+        service.updateRunModel('kimi/kimi-k2.7-code', true),
+      ).resolves.toMatchObject({ selectedId: 'kimi/kimi-k2.7-code' });
+    },
+  );
+
+  it('keeps Claude Code separate from Anthropic API credentials', async () => {
+    const service = createService(new InMemoryDomainRepository(), undefined, {
+      ANTHROPIC_API_KEY: 'api-only',
+      AGENTOS_CLAUDE_BIN: '/not-used',
+    });
+    const { options } = await service.getRunModelSettings();
+    expect(
+      options.find((option) => option.provider === 'claude-code'),
+    ).toMatchObject({
+      available: false,
+      subscriptionStatus: 'credit_check_required',
+    });
+    expect(
+      options.find((option) => option.provider === 'anthropic'),
+    ).toMatchObject({ available: true });
+    await expect(
+      service.updateRunModel('claude-code/subscription'),
+    ).rejects.toMatchObject({ code: 'run_model_unavailable' });
   });
 
   it('offers the model catalog and remembers the chosen one', async () => {

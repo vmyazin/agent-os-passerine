@@ -6,7 +6,10 @@ import { requireSessionAuthentication } from '../../../../src/http/authenticated
 
 /** An empty selection clears the setting: each project decides again. */
 const input = z
-  .object({ modelId: z.string().min(1).max(255).nullable() })
+  .object({
+    modelId: z.string().min(1).max(255).nullable(),
+    allowPaid: z.boolean().optional(),
+  })
   .strict();
 const output = z
   .object({
@@ -19,6 +22,15 @@ const output = z
         providerLabel: z.string(),
         model: z.string(),
         available: z.boolean(),
+        subscriptionStatus: z
+          .enum([
+            'ready',
+            'missing',
+            'login_required',
+            'unavailable',
+            'credit_check_required',
+          ])
+          .optional(),
       }),
     ),
     updatedAt: z.string().optional(),
@@ -35,7 +47,7 @@ export function PUT(request: Request): Promise<Response> {
       body: input,
       output,
     },
-    async ({ modelId }) =>
-      controlPlaneService().updateRunModel(modelId ?? undefined),
+    async ({ modelId, allowPaid }) =>
+      controlPlaneService().updateRunModel(modelId ?? undefined, allowPaid),
   );
 }

@@ -2,6 +2,8 @@
 
 Passerine can use the local Codex CLI for feature runs on a local project. The operator chooses this globally in **Configuration → Run model**. New feature runs record that choice in their input. Resuming the same run preserves it. A backlog retry starts a new run and uses the current setting. Runs created before this change retain the previous model lookup behavior.
 
+See [other subscription clients](claude-subscription.md) for Claude Code setup and the Google client evaluation. Switching from a subscription to metered API access or restoring project defaults requires explicit approval. A saved selection changes future global runs. Explicit milestone grants keep their own model.
+
 ## Enable the worker
 
 1. Use the account that runs the local control plane. Install the [Codex CLI](https://developers.openai.com/codex/cli/), run `codex login` and choose ChatGPT. Check `codex login status`. Passerine requires a recognized ChatGPT login and refuses API-key mode. See [Codex authentication](https://developers.openai.com/codex/auth/).

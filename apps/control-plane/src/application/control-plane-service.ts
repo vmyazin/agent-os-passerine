@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 
 import {
   codexStatus,
+  claudeStatus,
+  claudeSubscriptionBin,
   BUDGET_OVERRIDE_EVENT,
   RUN_RESUMED_EVENT,
   SECRET_KEY_VARIABLE,
@@ -44,7 +46,8 @@ import type {
   UserPreferences,
 } from '@agentos/core';
 import {
-  CODEX_SUBSCRIPTION,
+  SUBSCRIPTION_MODELS,
+  isSubscriptionModel,
   MODEL_PROVIDERS,
   sealSecret,
   secretHint,
@@ -241,7 +244,12 @@ export interface RunModelOption {
   readonly provider: string;
   readonly providerLabel: string;
   readonly model: string;
-  /** False when the provider's API key is absent: selectable, but not runnable. */
+  readonly subscriptionStatus?:
+    | 'ready'
+    | 'missing'
+    | 'login_required'
+    | 'unavailable'
+    | 'credit_check_required';
   readonly available: boolean;
 }
 
@@ -1174,18 +1182,48 @@ export class ControlPlaneService {
    */
   async getRunModelSettings(): Promise<RunModelSettingsProjection> {
     const settings = await this.repository.getAppSettings();
-    const configured = await this.configuredProviders();
-    const options = [CODEX_SUBSCRIPTION, ...SELECTABLE_MODELS].map((entry) => ({
-      id: entry.id,
-      label: entry.label,
-      provider: entry.providerId,
-      providerLabel:
+    const claude = claudeSubscriptionBin(this.environment);
+    const [credentials, codexLogin, claudeLogin] = await Promise.all([
+      this.listProviderCredentials(),
+      codexStatus(this.environment.AGENTOS_CODEX_BIN?.trim() ?? ''),
+      !claude && this.environment.AGENTOS_CLAUDE_BIN?.trim()
+        ? ('credit_check_required' as const)
+        : claudeStatus(claude ?? ''),
+    ]);
+    const configured = new Set(
+      credentials
+        .filter((entry) => entry.source !== 'none')
+        .map((entry) => entry.provider),
+    );
+    const options: RunModelOption[] = [
+      ...SUBSCRIPTION_MODELS,
+      ...SELECTABLE_MODELS,
+    ].map((entry) => {
+      const subscriptionStatus =
         entry.providerId === 'codex'
-          ? 'OpenAI'
-          : (findModelProvider(entry.providerId)?.label ?? entry.providerId),
-      model: entry.model,
-      available: configured.has(entry.providerId),
-    }));
+          ? codexLogin
+          : entry.providerId === 'claude-code'
+            ? claudeLogin
+            : undefined;
+      return {
+        id: entry.id,
+        label: entry.label,
+        provider: entry.providerId,
+        providerLabel:
+          entry.providerId === 'codex'
+            ? 'OpenAI'
+            : entry.providerId === 'claude-code'
+              ? 'Anthropic subscription'
+              : (findModelProvider(entry.providerId)?.label ??
+                entry.providerId),
+        model: entry.model,
+        ...(subscriptionStatus ? { subscriptionStatus } : {}),
+        available:
+          subscriptionStatus === undefined
+            ? configured.has(entry.providerId)
+            : subscriptionStatus === 'ready',
+      };
+    });
     return {
       ...(settings?.runModelId === undefined
         ? {}
@@ -1206,6 +1244,7 @@ export class ControlPlaneService {
    */
   async updateRunModel(
     modelId: string | undefined,
+    allowPaid = false,
   ): Promise<RunModelSettingsProjection> {
     if (modelId !== undefined) {
       const model = findSelectableModel(modelId);
@@ -1215,32 +1254,37 @@ export class ControlPlaneService {
           "that model is not in this build's catalog",
           422,
         );
-      if (!(await this.configuredProviders()).has(model.providerId))
+      if (
+        !(await this.getRunModelSettings()).options.find(
+          (option) => option.id === modelId,
+        )?.available
+      )
         throw new ServiceError(
           'run_model_unavailable',
           model.providerId === 'codex'
             ? 'Set AGENTOS_CODEX_BIN and sign in to the Codex CLI with ChatGPT on this worker.'
-            : `${findModelProvider(model.providerId)?.label ?? model.providerId} has no API key configured on this deployment`,
+            : model.providerId === 'claude-code'
+              ? 'Set AGENTOS_CLAUDE_BIN, confirm usage credits are off and sign in to Claude Code with a personal subscription.'
+              : `${findModelProvider(model.providerId)?.label ?? model.providerId} has no API key configured on this deployment`,
           422,
         );
     }
+    // Clearing the override may restore a project's metered provider.
+    if (
+      !allowPaid &&
+      !isSubscriptionModel(modelId) &&
+      isSubscriptionModel((await this.repository.getAppSettings())?.runModelId)
+    )
+      throw new ServiceError(
+        'paid_model_confirmation_required',
+        'Confirm that future runs may incur API charges before leaving the subscription.',
+        409,
+      );
     await this.repository.upsertAppSettings({
       ...(modelId === undefined ? {} : { runModelId: modelId }),
       updatedAt: this.clock(),
     });
     return this.getRunModelSettings();
-  }
-
-  /** Providers this deployment holds a key for, stored or in the environment. */
-  private async configuredProviders(): Promise<ReadonlySet<string>> {
-    const providers = new Set(
-      (await this.listProviderCredentials())
-        .filter((credential) => credential.source !== 'none')
-        .map((credential) => credential.provider),
-    );
-    const bin = this.environment.AGENTOS_CODEX_BIN?.trim();
-    if (bin && (await codexStatus(bin)) === 'ready') providers.add('codex');
-    return providers;
   }
 
   /**
