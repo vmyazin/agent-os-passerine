@@ -1252,6 +1252,26 @@ export function repositoryParityContract(
       ).rejects.toMatchObject({ name: 'StaleConfigurationError' });
     });
 
+    it('fences stale project decisions and keeps identical keys independent', async () => {
+      const repo = await createRepository();
+      const { projectId: a } = await seed(repo, implementation + '-decision-a');
+      const { projectId: b } = await seed(repo, implementation + '-decision-b');
+      expect(
+        await repo.saveProjectDocument(a, 'memory', 0, { note: 'ordered' }),
+      ).toBe(true);
+      expect(await repo.getProjectDocument(b, 'memory')).toBeUndefined();
+      const writes = await Promise.all(
+        ['red', 'blue'].map((note) =>
+          repo.saveProjectDocument(a, 'memory', 1, { note }),
+        ),
+      );
+      expect(writes.filter(Boolean)).toHaveLength(1);
+      expect(await repo.getProjectDocument(a, 'memory')).toEqual({
+        revision: 2,
+        data: { note: writes[0] ? 'red' : 'blue' },
+      });
+    });
+
     it('commits a swap once, rejecting stale claims and foreign rows atomically', async () => {
       const repository = await createRepository();
       const { projectId } = await seed(repository, implementation + '-swap');

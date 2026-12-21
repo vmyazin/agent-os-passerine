@@ -182,6 +182,19 @@ export const projects = pgTable(
   ],
 );
 
+export const projectDocuments = pgTable(
+  'project_documents',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    revision: integer('revision').notNull(),
+    data: json('data').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.key] })],
+);
+
 export const projectSources = pgTable(
   'project_sources',
   {

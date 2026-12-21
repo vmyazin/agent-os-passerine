@@ -515,7 +515,22 @@ export interface GoalProgress {
   readonly recordedAt: IsoTimestamp;
 }
 
+export interface ProjectDocument {
+  readonly revision: number;
+  readonly data: JsonValue;
+}
+
 export interface DomainRepository {
+  getProjectDocument(
+    projectId: ProjectId,
+    key: string,
+  ): Promise<ProjectDocument | undefined>;
+  saveProjectDocument(
+    projectId: ProjectId,
+    key: string,
+    expectedRevision: number,
+    data: JsonValue,
+  ): Promise<boolean>;
   getUserPreferences(login: string): Promise<UserPreferences | undefined>;
   upsertUserPreferences(preferences: UserPreferences): Promise<UserPreferences>;
   getAppSettings(): Promise<AppSettings | undefined>;

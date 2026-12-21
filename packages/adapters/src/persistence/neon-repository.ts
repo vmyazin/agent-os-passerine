@@ -157,6 +157,7 @@ import {
   projects,
   APP_SETTINGS_ID,
   appSettings,
+  projectDocuments,
   providerCredentials,
   userPreferences,
   projectSources,
@@ -431,6 +432,41 @@ export class NeonDomainRepository implements DomainRepository {
     );
   }
 
+  async getProjectDocument(projectId: ProjectId, key: string) {
+    const d = projectDocuments;
+    const [row] = await this.database
+      .select({ data: d.data, revision: d.revision })
+      .from(d)
+      .where(and(eq(d.projectId, projectId), eq(d.key, key)));
+    return row;
+  }
+  async saveProjectDocument(
+    projectId: ProjectId,
+    key: string,
+    revision: number,
+    data: JsonValue,
+  ) {
+    const d = projectDocuments;
+    const rows =
+      revision === 0
+        ? await this.database
+            .insert(d)
+            .values({ projectId, key, data, revision: 1 })
+            .onConflictDoNothing()
+            .returning({ key: d.key })
+        : await this.database
+            .update(d)
+            .set({ data, revision: revision + 1 })
+            .where(
+              and(
+                eq(d.projectId, projectId),
+                eq(d.key, key),
+                eq(d.revision, revision),
+              ),
+            )
+            .returning({ key: d.key });
+    return rows.length === 1;
+  }
   async getAppSettings(): Promise<AppSettings | undefined> {
     const [row] = await this.database
       .select(appSettingsSelection)

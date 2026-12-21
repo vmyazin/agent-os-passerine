@@ -10,6 +10,8 @@ import {
   isoTimestampEpochMicroseconds,
 } from '@agentos/core';
 import type {
+  ProjectDocument,
+  JsonValue,
   AppSettings,
   ProviderCredential,
   Approval,
@@ -261,6 +263,23 @@ function immutableArtifactMatches(
 export class InMemoryDomainRepository implements DomainRepository {
   readonly #userPreferences = new Map<string, UserPreferences>();
   // One installation, one row; there is nothing to key it by.
+  readonly #documents = new Map<string, ProjectDocument>();
+  async getProjectDocument(projectId: ProjectId, key: string) {
+    const found = this.#documents.get(JSON.stringify([projectId, key]));
+    return found && copy(found);
+  }
+  async saveProjectDocument(
+    projectId: ProjectId,
+    key: string,
+    revision: number,
+    data: JsonValue,
+  ) {
+    requireEntry(this.#projects, projectId, 'Project');
+    const id = JSON.stringify([projectId, key]);
+    if ((this.#documents.get(id)?.revision ?? 0) !== revision) return false;
+    this.#documents.set(id, { revision: revision + 1, data: copy(data) });
+    return true;
+  }
   #appSettings: AppSettings | undefined;
   readonly #providerCredentials = new Map<string, ProviderCredential>();
   readonly #projects = new Map<string, Project>();
