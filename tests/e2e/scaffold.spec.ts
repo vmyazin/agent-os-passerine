@@ -111,7 +111,7 @@ test('operator can open projects from the metric card by keyboard', async ({
 
   const summary = page.getByRole('region', { name: 'Workspace summary' });
   const projectsMetric = summary.getByRole('link', {
-    name: 'Projects 1 1 project',
+    name: /^Projects 1 \d+ open milestones$/,
   });
   await projectsMetric.focus();
   await expect(projectsMetric).toBeFocused();

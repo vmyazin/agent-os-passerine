@@ -47,7 +47,9 @@ test('inspect two revisions, exercise the delivery, send feedback and retain dec
     page.getByRole('heading', { name: 'Needs attention' }),
   ).toBeVisible();
   await expect(
-    page.getByText('Merge pull request #42', { exact: false }).first(),
+    page.getByRole('link', {
+      name: /E2E Project · Failed Export completed todos/,
+    }),
   ).toBeVisible();
   const card = page.getByRole('article', {
     name: 'Show progress toward five sessions',
@@ -126,7 +128,10 @@ test('local setup requires explicit consent, then an operator can grant and with
   await expect(testCommand).toHaveValue('node --test', { timeout: 15000 });
   const agent = page.getByRole('combobox', { name: 'Agent', exact: true });
   if (await agent.isEnabled()) await agent.selectOption('kimi/kimi-k2.7-code');
-  await expect(agent.locator('option[value="codex/chatgpt"]')).toBeDisabled();
+  await expect(agent.locator('option[value="codex/chatgpt"]')).toHaveJSProperty(
+    'disabled',
+    true,
+  );
   const configure = page.getByRole('button', {
     name: 'Run baseline and configure',
   });
