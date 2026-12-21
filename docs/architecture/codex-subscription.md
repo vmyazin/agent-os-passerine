@@ -32,4 +32,4 @@ pnpm turbo run build --filter=@agentos/adapters
 AGENTOS_CODEX_BIN="$(command -v codex)" AGENTOS_LIVE_TESTS=1 node packages/adapters/scripts/codex-smoke.mjs
 ```
 
-The 2026-12-21 synthetic implementation trial passed after resolving the executable symlink used by the macOS sandbox helper. The CLI reported 48,424 input tokens and 207 output tokens. The trial checked the exact change and the reported test evidence. Additional CLI restrictions and project-specific command and path checks were exercised offline afterward. The full multi-project delivery trial remains open.
+The 2026-12-21 synthetic implementation trial passed after resolving the executable symlink used by the macOS sandbox helper. The CLI reported 48,424 input tokens and 207 output tokens. The trial checked the exact change and the reported test evidence. Additional CLI restrictions and project-specific command and path checks were exercised offline afterward. The subsequent [six-task trial](../codex/phase-one-trial.md) completed on three disposable Git repositories.

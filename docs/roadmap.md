@@ -2,7 +2,7 @@
 
 The [vision](vision.md) describes the destination. Each phase ends with a demonstration. Dates and delivery percentages would be speculative until the first trials establish throughput.
 
-## 1. Reliable delegated execution · started
+## 1. Reliable delegated execution · demonstrated on sample repositories
 
 **Owner experience.** Open an existing local Git project or create a small new one. Confirm the test command, agent, budget and working area. Queue a few well-defined tasks, change their order before they start, and come back to tested branches. Intervention in one project leaves the others free to progress.
 
@@ -10,13 +10,17 @@ The [vision](vision.md) describes the destination. Each phase ends with a demons
 
 **Exit.** Three projects with two or more tasks each. Hold one for a decision and finish both others. Restart the worker, resume the held project and inspect independently verified local branches. Record failures and intervention time. Repeat on representative repositories with explicit authorization before claiming live success.
 
-## 2. Supervision and feedback
+The [trial report](codex/phase-one-trial.md) records the six authorized ChatGPT tasks and a separate failure and recovery exercise. Private application repositories remain untested.
+
+## 2. Supervision and feedback · demonstrated locally
 
 **Owner experience.** Open one page to see what changed, what needs a decision and what is ready to test. Reply directly to a change.
 
 **Build.** Project memory, milestone views, a cross-project inbox, an activity feed with revision-bound desktop and mobile screenshots, isolated previews and feedback linked to tasks. Extend the provider settings to supported subscription clients and API providers. Surface quota exhaustion and require permission for paid fallback.
 
 **Exit.** From the homepage, identify a blocked project, exercise a delivered flow, request a visual change and compare its next revision without using a terminal. Switch agents without losing the decision.
+
+See the [specification](codex/specs/2026-12-21-supervision.md), [implementation plan](codex/plans/2026-12-21-supervision.md) and [operator walkthrough](architecture/supervision.md). The browser exercise covers two seeded revisions of a self-contained page. A separate PostgreSQL trial verifies feedback dispatch against real local Git objects. Claude Code was tested with synthetic clients. [Google client constraints](architecture/claude-subscription.md#google-clients) remain open.
 
 ## 3. From brief to alpha
 

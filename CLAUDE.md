@@ -2,6 +2,9 @@ Refer to AGENTS.md for the agent instructions.
 
 ## Auto-load routing
 
+- Local project onboarding or baseline checks → read `docs/architecture/local-setup.md` first because import and execution have separate permissions.
+- Milestones, feedback and browser previews → read `docs/architecture/supervision.md` first because capture and host execution have different trust boundaries.
+- Claude Code or Google client support → read `docs/architecture/claude-subscription.md` first because an active login cannot establish billing policy by itself.
 - Codex subscription setup or worker behavior → read
   `docs/architecture/codex-subscription.md` first because sign-in, quota and local execution have separate checks.
 - Product direction or delegated execution → start with `docs/roadmap.md` and its

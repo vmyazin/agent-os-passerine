@@ -1,0 +1,25 @@
+# Supervising local projects
+
+## Try the dashboard
+
+After installing the workspace dependencies and Playwright Chromium, run `npm run dev`. Open [Home](http://localhost:3271/auth/local?returnTo=/), then choose **Load sample project** in the empty memory preview. The browser uses a development-only session. The sample comes from the local seed route and creates no worker requests. Refreshing keeps records until the server restarts. Repositories you deliberately create in `.turbo/preview-workspaces` are on disk.
+
+1. Find the failed export under **Needs attention** and open an approval in the inbox.
+2. In **Ready to test**, open the focus-session delivery. Compare the earlier and later revisions on desktop and mobile. The later sample adds a progress indicator.
+3. Select **Test this flow** and click **Add a session** inside the preview. The count changes from two to three. Resetting the test discards its input.
+4. Choose **Request a change**, describe the outcome and follow the link to the paused task. The task retains the original run and commit. On a configured durable project, resume to start a supervised run. A newer configuration or an unavailable base blocks the follow-up. A completed follow-up can be compared with its parent on Home.
+5. Save constraints in **Project memory**. New feature runs receive a snapshot of those decisions. Change the agent under **Configuration** and revisit the project. Existing runs keep the original choice. Memory is shared with the selected worker. Keep credentials out of it.
+
+## Assign real work
+
+Follow [local setup](local-setup.md) and enable a [Codex](codex-subscription.md), [Claude Code](claude-subscription.md) or supported metered model. Back up the intended database and apply migrations through `0028_project_documents` before starting a durable worker. Import grants inspection only. Confirm baseline execution and configuration in Setup, then start a feature or an ordered backlog. The local worker allows one active task per project, with two active projects by default. An approval wait frees its slot.
+
+For a narrowly defined change, create a paused backlog. Under **Delegate this milestone**, specify the one allowed file and required text per task, agent, command, per-task budget and expiry. Read the actual checks. A text match alone cannot establish behavior. Supply project tests that exercise the expected interactions. Approve scope, then resume. A grant covers one attempt per task. Changed decisions, scope, configuration or a retry can invalidate it. Pause to withdraw the grant. When completed tasks prevent approving the full list again, return to supervised approval or create a new milestone.
+
+## Review boundaries
+
+Home shows recent runs, pending questions, approval links, milestones and failures. It refreshes while visible. Opening the local feed requests screenshots for successful local deliveries from the last 20 runs. Review requires an authenticated browser session and local development origin. The server resolves the recorded repository against the workspace root and reads the root `index.html` Git blob at the published SHA. Only self-contained pages up to 512 KiB are supported. No project installation or development server runs for a capture.
+
+A separate Playwright Chromium process uses a sandboxed frame, an offline browser context, blocked requests, no service workers and a restrictive content security policy. The dashboard receives screenshots and a text summary. Desktop is 1280 × 800 and mobile is 390 × 844. The first capture pair is stored in the project's versioned document store. Protect that database like the repository. Interactive checks replay up to 20 actions from the start. Nondeterministic pages may diverge. Use sample data only. Screenshots do not establish test success. Open the run for verification evidence.
+
+For a framework app, use the separate developer preview from the run only after reviewing the delivered code. It checks out the published commit and may execute repository scripts on the host. It carries different risks from the offline reviewer. The memory preview cannot execute durable queues. The [fixture trial](../codex/phase-one-trial.md) exercises the delivery pipeline without cloud accounts.

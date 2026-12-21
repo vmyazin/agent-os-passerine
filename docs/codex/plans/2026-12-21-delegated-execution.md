@@ -2,6 +2,10 @@
 
 Acceptance source: [Reliable delegated execution](../specs/2026-12-21-delegated-execution.md). Start with the scheduler because every agent and backlog depends on it. Each section is independently reviewable. A checked box requires its listed verification.
 
+## Follow-up decision · 2026-12-21 · setup and trial
+
+Sections 4 and 5 use `tests/e2e/supervision.spec.ts` for both the setup and review flows so they share a single memory server. The authorized live scope was three disposable repositories with six tasks. See [results and limits](../phase-one-trial.md). No live private repository run was authorized. The owner grant generates sealed acceptance tests from one path and required text per task. Arbitrary criteria stay on the existing supervised path.
+
 ## Follow-up decision · 2026-12-21
 
 Section 2 uses the existing stable item primary key. A queue revision fences mutations and dispatch claims. Store the ordered list of run IDs on each task so retrying never discards history. A retry or skip of a failed item resumes its queue. Section 2 timestamp normalization belongs in the Drizzle instant decoder in A/persistence/schema.ts because offsets are parsed there before row mapping.
@@ -65,14 +69,14 @@ The uncached workspace run passed all 14 lint, typecheck, build and test tasks w
 
 ## 4. Start and supervise work without YAML
 
-- [ ] Update C/application/setup-readiness.ts, C/ui/setup-wizard.tsx and C/application/control-plane-service.ts. Discover repository instructions, stack, revision, candidate checks and baseline status. Ask before running repository commands. Confirm permitted workspace, agent, budget and test command separately from inspection. Add a minimal new-project path. Test `pnpm --filter @agentos/control-plane test src/application src/ui`.
-- [ ] Add D/delegation.ts and tests for a versioned grant bound to project, revision or verified chain, task list, criteria, paths, provider, spend ceiling and expiry. Recheck on dispatch and resume in C/application/control-plane-service.ts and at the approval gate in A/trigger/workflow.ts. Reject changed scope and fall back to explicit review. Verify `pnpm --filter @agentos/core test src/delegation.test.ts` and `pnpm --filter @agentos/adapters test src/trigger`.
-- [ ] Update C/ui/start-run-form.tsx, C/ui/setup-wizard.tsx and the project page. Hide unsupported new goal starts, retain history, show next action, test result, branch and review instructions. Cover permission changes and missing login in tests/e2e/delegation.spec.ts. Run `pnpm exec playwright test tests/e2e/delegation.spec.ts`.
+- [x] Update C/application/setup-readiness.ts, C/ui/setup-wizard.tsx and C/application/control-plane-service.ts. Discover repository instructions, stack, revision, candidate checks and baseline status. Ask before running repository commands. Confirm permitted workspace, agent, budget and test command separately from inspection. Add a minimal new-project path. Test `pnpm --filter @agentos/control-plane test src/application src/ui`.
+- [x] Add D/delegation.ts and tests for a versioned grant bound to project, revision or verified chain, task list, criteria, paths, provider, spend ceiling and expiry. Recheck on dispatch and resume in C/application/control-plane-service.ts and at the approval gate in A/trigger/workflow.ts. Reject changed scope and fall back to explicit review. Verify `pnpm --filter @agentos/core test src/delegation.test.ts` and `pnpm --filter @agentos/adapters test src/trigger`.
+- [x] Update C/ui/start-run-form.tsx, C/ui/setup-wizard.tsx and the project page. Hide unsupported new goal starts, retain history, show next action, test result, branch and review instructions. Cover permission changes and missing login in tests/e2e/delegation.spec.ts. Run `pnpm exec playwright test tests/e2e/delegation.spec.ts`.
 
 ## 5. Demonstrate delivery and decide whether to advance
 
-- [ ] Add scripts/phase-one-trial.mjs and versioned local fixtures. Create three disposable Git repositories with two tasks each. Hold A, complete B and C, restart during a wait, recover, reject one failed check and retry. Verify branch contents, unchanged original checkouts, attempt history and absence of duplicate publication with `node scripts/phase-one-trial.mjs --fixture`.
-- [ ] Run `pnpm lint && pnpm typecheck && pnpm test`, the integration suite and browser tests. Repeat the trial with permission on real repositories and a signed-in worker. Write docs/codex/phase-one-trial.md with observed results, unresolved issues and links to local evidence. Review against every acceptance row before advancing.
+- [x] Add scripts/phase-one-trial.mjs and versioned local fixtures. Create three disposable Git repositories with two tasks each. Hold A, complete B and C, restart during a wait, recover, reject one failed check and retry. Verify branch contents, unchanged original checkouts, attempt history and absence of duplicate publication with `node scripts/phase-one-trial.mjs --fixture`.
+- [x] Run `pnpm lint && pnpm typecheck && pnpm test`, the integration suite and browser tests. Repeat the trial with permission on real repositories and a signed-in worker. Write docs/codex/phase-one-trial.md with observed results, unresolved issues and links to local evidence. Review against every acceptance row before advancing.
 
 ## Local verification
 
@@ -86,6 +90,6 @@ AGENTOS_PUBLIC_URL=http://localhost:3271 AGENTOS_REPOSITORY=memory \
   ./node_modules/.bin/next dev --hostname localhost --port 3271
 ```
 
-The named launch configuration uses the same settings. For the recovery example sign in through `/auth/local`, then send an authenticated `POST /api/test/seed?recovery=1` from that origin. Open `/projects/e2e-project` and `/configuration`. The preview probes the CLI login only if installed and leaves the model selection unchanged.
+The named launch configuration now uses `npm run dev` with a local workspace root and a node test allowlist. It also enables the Codex login probe when available. For the recovery example sign in through `/auth/local`, then send an authenticated `POST /api/test/seed?recovery=1` from that origin. Open `/projects/e2e-project` and `/configuration`. The preview probes the CLI login only if installed and leaves the model selection unchanged.
 
 Review the local result before shipping. To reduce parallelism set AGENTOS_LOCAL_CONCURRENCY=1 and restart. Approval waits still release capacity. To roll back scheduling entirely, drain active work and revert the scheduling change. No scheduler migration is needed.
