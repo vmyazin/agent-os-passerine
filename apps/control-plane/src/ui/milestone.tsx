@@ -1,10 +1,18 @@
 'use client';
-import { useState } from 'react';
+import { useSyncExternalStore, useState } from 'react';
 import type { BacklogProjection } from '../application/control-plane-service';
 import type { projectBrief } from '../application/supervision';
 import { Button } from './button';
 import type { RunModelOptionView } from './run-model-selector';
 
+const subscribe = () => () => {};
+function useClientReady() {
+  return useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
+}
 type Brief = Awaited<ReturnType<typeof projectBrief>>;
 export async function supervise(body: object) {
   const response = await fetch('/api/supervision', {
@@ -26,11 +34,17 @@ export function Decisions({
   text: string;
   revision: number;
 }) {
+  const ready = useClientReady();
   const [message, setMessage] = useState('');
   return (
-    <details className="owner-panel">
+    <details inert={!ready} className="owner-panel">
       <summary>
-        Project memory {text ? '· ' + revision + ' saved revisions' : ''}
+        Project memory{' '}
+        {text
+          ? '· ' +
+            revision +
+            (revision === 1 ? ' saved revision' : ' saved revisions')
+          : ''}
       </summary>
       <form
         onSubmit={async (e) => {
@@ -80,6 +94,7 @@ export function MilestoneScope({
 }) {
   const link = brief.links.find((l) => l.id === queue.id);
   const config = brief.config;
+  const ready = useClientReady();
   const [message, setMessage] = useState('');
   const grant = link?.grant;
   const [selected, setSelected] = useState('');
@@ -109,7 +124,7 @@ export function MilestoneScope({
     );
   if (!config || (!grant && !editable)) return null;
   return (
-    <details className="owner-panel">
+    <details inert={!ready} className="owner-panel">
       <summary>
         {grant ? 'Delegated to ' + grant.modelId : 'Delegate this milestone'}
       </summary>
@@ -191,6 +206,15 @@ export function MilestoneScope({
               ))}
             </select>
           </label>
+          {selected && (
+            <p>
+              {agents
+                .find((agent) => agent.id === selected)
+                ?.model.endsWith('-default')
+                ? 'Uses subscription quota.'
+                : 'Uses metered API billing for each task.'}
+            </p>
+          )}
           <label>
             Independent check
             <select name="command">
@@ -204,7 +228,7 @@ export function MilestoneScope({
             <input
               type="number"
               name="limit"
-              min="0.88"
+              min="0.01"
               step="0.01"
               max={config.limit / 1e6}
               defaultValue={config.limit / 1e6}
