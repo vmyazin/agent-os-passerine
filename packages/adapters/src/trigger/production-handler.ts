@@ -286,7 +286,7 @@ export function exactLocalTrustedCommand(definition: {
   const invocation = [definition.executable, ...definition.arguments]
     .map(shellQuote)
     .join(' ');
-  return `set +e; IN=inputs; rm -rf repo; mkdir -p repo; node "$IN/materialize.mjs" "$IN" && cd repo && pnpm install --frozen-lockfile --ignore-scripts && ${invocation} && node --test 'test/acceptance/*.test.mjs'; code=$?; printf '\\nAGENTOS_EXIT_CODE=%s\\n' "$code"; exit "$code"`;
+  return `set +e; IN=inputs; rm -rf repo; mkdir -p repo; node "$IN/materialize.mjs" "$IN" && cd repo && (if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile --ignore-scripts; elif [ -f package.json ]; then node -e 'const p=require("./package.json");if([p.dependencies,p.devDependencies,p.optionalDependencies].some(d=>Object.keys(d||{}).length))process.exit(1)'; fi) && ${invocation} && node --test 'test/acceptance/*.test.mjs'; code=$?; printf '\\nAGENTOS_EXIT_CODE=%s\\n' "$code"; exit "$code"`;
 }
 
 /**

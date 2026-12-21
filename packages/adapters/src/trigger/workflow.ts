@@ -2,6 +2,10 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import {
   AcceptancePathReservedError,
+  delegatedTask,
+  fixedSpecification,
+  asObject,
+  validChanges,
   canonicalJsonValue,
   isRuntimeEventType,
   isoTimestamp,
@@ -535,6 +539,18 @@ async function budgetLimitsWithOverrides(
   runId: string,
 ): Promise<ReturnType<typeof resolveWorkflowBudgetLimits>> {
   const base = resolveWorkflowBudgetLimits(dependencies);
+  const run = await dependencies.repository.getRun(persistenceId('run', runId));
+  const delegated =
+    run &&
+    (await delegatedTask(dependencies.repository, run, dependencies.clock()));
+  if (delegated)
+    return {
+      ...base,
+      workflowLimitMicrodollars: Math.min(
+        base.workflowLimitMicrodollars,
+        delegated.grant.perTaskMicrodollars,
+      ),
+    };
   const granted = await grantedBudgetOverride(dependencies, runId);
   if (granted === 0) return base;
   return {
@@ -604,6 +620,13 @@ async function assertContinuable(
   if (run.status === 'cancelled')
     throw new WorkflowPermanentError('run_cancelled');
   if (run.status === 'failed') throw new WorkflowPermanentError('run_failed');
+  if (asObject(run.input)?.delegation) {
+    try {
+      await delegatedTask(dependencies.repository, run, dependencies.clock());
+    } catch {
+      throw new WorkflowPermanentError('delegation_changed_or_expired');
+    }
+  }
   if (Date.parse(dependencies.clock()) >= deadlineMs)
     throw new WorkflowPermanentError('workflow_deadline_exceeded');
 }
@@ -2348,23 +2371,58 @@ export function createDurableFeatureWorkflow(
         return terminalResult(latest);
       }
       try {
-        const specification = await runAgentStep(
-          dependencies,
-          workflow,
-          deadlineMs,
-          'specification',
-          'specification',
-          asJson({
-            version: 'specification-request-v1',
-            feature: workflow.feature,
-            source: workflow.source,
-            digests: workflow.digests,
-            outputContract: 'specification-output-v1',
-          }),
-          specificationOutputSchema,
-          executionOwner,
-          handleSealer,
+        const authority = await delegatedTask(
+          dependencies.repository,
+          run,
+          dependencies.clock(),
         );
+        const memory = asObject(run.input)?.projectMemory;
+        const context =
+          typeof memory === 'string' ? { projectMemory: memory } : {};
+        // A finite grant supplies the exact owner-authored outcome and
+        // a fixed assertion. Never auto-approve agent-generated test code.
+        const prescribed = authority
+          ? fixedSpecification(authority.task)
+          : undefined;
+        const writeSpec = async (artifactId: string, value: unknown) =>
+          dependencies.artifacts.put({
+            scope: {
+              projectId: workflow.projectId,
+              runId: workflow.runId,
+              stepId: 'specification',
+            },
+            artifactId,
+            version: 1,
+            bytes: new TextEncoder().encode(canonicalJsonValue(asJson(value))),
+            mediaType: 'application/json',
+            retentionClass: 'working',
+          });
+        const specification = prescribed
+          ? {
+              specification: await writeSpec(
+                'specification',
+                prescribed.specification,
+              ),
+              definitionOfDone: await writeSpec('dod', prescribed.dod),
+            }
+          : await runAgentStep(
+              dependencies,
+              workflow,
+              deadlineMs,
+              'specification',
+              'specification',
+              asJson({
+                version: 'specification-request-v1',
+                ...context,
+                feature: workflow.feature,
+                source: workflow.source,
+                digests: workflow.digests,
+                outputContract: 'specification-output-v1',
+              }),
+              specificationOutputSchema,
+              executionOwner,
+              handleSealer,
+            );
         await parseArtifact(
           dependencies,
           workflow,
@@ -2400,160 +2458,171 @@ export function createDurableFeatureWorkflow(
           specificationDigest: specification.specification.digest,
           definitionOfDoneDigest: specification.definitionOfDone.digest,
         });
-        const approvalId = `approval_${scopeHash.slice(0, 32)}`;
-        const approvalExpiresAt = new Date(
-          Date.parse(run.createdAt) + FEATURE_WORKFLOW_DEFAULTS.approvalTtlMs,
-        );
-        if (
-          (await dependencies.repository.getApproval(
-            persistenceId('approval', approvalId),
-          )) === undefined
-        ) {
-          await dependencies.repository.createApproval({
-            id: persistenceId('approval', approvalId),
-            runId,
-            scope: 'feature-spec-and-dod',
-            fingerprint: scopeHash,
-            status: 'pending',
-            createdAt: at(dependencies.clock()),
-            expiresAt: at(approvalExpiresAt.toISOString()),
-          });
-        }
-        const waitEffectKey = `waitpoint:${workflow.runId}:${approvalId}`;
-        const waitDraft = effectDraft(
-          workflow.runId,
-          waitEffectKey,
-          'approval-waitpoint',
-          {
-            approvalId,
-            scopeHash,
-            deadline: approvalExpiresAt.toISOString(),
-          },
-          dependencies.clock(),
-        );
-        const waitClaim = await claimEffect(
-          dependencies,
-          executionOwner,
-          waitDraft,
-          2 * 60_000,
-        );
-        const waitEffect = waitClaim.effect;
-        let waitpointId = waitEffect.externalRef;
-        if (waitpointId === undefined) {
-          await dependencies.checkpoints.markEffectStarted(
-            waitClaim.lease,
-            dependencies.clock(),
-          );
-          let waitpoint: { readonly id: string };
-          try {
-            waitpoint = await dependencies.approval.create({
-              idempotencyKey: waitEffectKey,
-              timeout: triggerWaitDuration(
-                approvalExpiresAt.getTime(),
-                dependencies.clock(),
-              ),
-              tags: [`run:${workflow.runId}`, `approval:${approvalId}`],
-            });
-          } catch {
-            // Trigger token creation is retried with the exact deterministic
-            // idempotency key. An ambiguous transport response is not terminal.
-            throw new WorkflowTransientError(
-              'approval waitpoint creation is pending reconciliation',
-            );
-          }
-          waitpointId = waitpoint.id;
-          await dependencies.checkpoints.attachExternalRef(
-            waitClaim.lease,
-            waitpoint.id,
-            dependencies.clock(),
-          );
-        }
-        if (
-          (await transitionCurrentRun(dependencies, runId, ['running'], {
-            status: 'waiting',
-            updatedAt: at(dependencies.clock()),
-          })) === undefined
-        ) {
+        if (authority) {
           await assertContinuable(dependencies, workflow, deadlineMs);
-          throw new WorkflowPermanentError(
-            'run state changed before approval wait',
+          const base =
+            asObject(asObject(run.input)?.chain)?.baseCommitSha ??
+            authority.grant.repositorySha;
+          if (workflow.source.repositorySha !== base)
+            throw new WorkflowPermanentError('delegation_base_changed');
+        } else {
+          const approvalId = `approval_${scopeHash.slice(0, 32)}`;
+          const approvalExpiresAt = new Date(
+            Date.parse(run.createdAt) + FEATURE_WORKFLOW_DEFAULTS.approvalTtlMs,
           );
-        }
-        const wake = await dependencies.approval.wait(waitpointId);
-        if (wake.status === 'timed_out') {
-          await dependencies.repository.expireApproval(
-            persistenceId('approval', approvalId),
-            {
+          if (
+            (await dependencies.repository.getApproval(
+              persistenceId('approval', approvalId),
+            )) === undefined
+          ) {
+            await dependencies.repository.createApproval({
+              id: persistenceId('approval', approvalId),
               runId,
               scope: 'feature-spec-and-dod',
               fingerprint: scopeHash,
-              at: at(approvalExpiresAt.toISOString()),
+              status: 'pending',
+              createdAt: at(dependencies.clock()),
+              expiresAt: at(approvalExpiresAt.toISOString()),
+            });
+          }
+          const waitEffectKey = `waitpoint:${workflow.runId}:${approvalId}`;
+          const waitDraft = effectDraft(
+            workflow.runId,
+            waitEffectKey,
+            'approval-waitpoint',
+            {
+              approvalId,
+              scopeHash,
+              deadline: approvalExpiresAt.toISOString(),
             },
+            dependencies.clock(),
           );
-          const result: FeatureWorkflowResult = { status: 'expired' };
-          await transitionCurrentRun(dependencies, runId, ['waiting'], {
-            status: 'failed',
-            output: asJson(result),
-            error: { code: 'approval_expired' },
-            updatedAt: at(dependencies.clock()),
-            completedAt: at(dependencies.clock()),
-          });
-          return result;
-        }
-        const decision = await getAuthoritativeApproval(
-          dependencies,
-          workflow,
-          approvalId,
-          scopeHash,
-        );
-        const waitCompletionClaim = await claimEffect(
-          dependencies,
-          executionOwner,
-          waitDraft,
-          2 * 60_000,
-        );
-        await dependencies.checkpoints.completeEffect(
-          waitCompletionClaim.lease,
-          { approvalId, decision },
-          dependencies.clock(),
-        );
-        if (decision !== 'approve') {
-          const result: FeatureWorkflowResult = {
-            status: decision === 'expired' ? 'expired' : 'rejected',
-          };
-          await transitionCurrentRun(dependencies, runId, ['waiting'], {
-            status: 'failed',
-            output: asJson(result),
-            error: { code: `approval_${decision}` },
-            updatedAt: at(dependencies.clock()),
-            completedAt: at(dependencies.clock()),
-          });
-          return result;
-        }
+          const waitClaim = await claimEffect(
+            dependencies,
+            executionOwner,
+            waitDraft,
+            2 * 60_000,
+          );
+          const waitEffect = waitClaim.effect;
+          let waitpointId = waitEffect.externalRef;
+          if (waitpointId === undefined) {
+            await dependencies.checkpoints.markEffectStarted(
+              waitClaim.lease,
+              dependencies.clock(),
+            );
+            let waitpoint: { readonly id: string };
+            try {
+              waitpoint = await dependencies.approval.create({
+                idempotencyKey: waitEffectKey,
+                timeout: triggerWaitDuration(
+                  approvalExpiresAt.getTime(),
+                  dependencies.clock(),
+                ),
+                tags: [`run:${workflow.runId}`, `approval:${approvalId}`],
+              });
+            } catch {
+              // Trigger token creation is retried with the exact deterministic
+              // idempotency key. An ambiguous transport response is not terminal.
+              throw new WorkflowTransientError(
+                'approval waitpoint creation is pending reconciliation',
+              );
+            }
+            waitpointId = waitpoint.id;
+            await dependencies.checkpoints.attachExternalRef(
+              waitClaim.lease,
+              waitpoint.id,
+              dependencies.clock(),
+            );
+          }
+          if (
+            (await transitionCurrentRun(dependencies, runId, ['running'], {
+              status: 'waiting',
+              updatedAt: at(dependencies.clock()),
+            })) === undefined
+          ) {
+            await assertContinuable(dependencies, workflow, deadlineMs);
+            throw new WorkflowPermanentError(
+              'run state changed before approval wait',
+            );
+          }
+          const wake = await dependencies.approval.wait(waitpointId);
+          if (wake.status === 'timed_out') {
+            await dependencies.repository.expireApproval(
+              persistenceId('approval', approvalId),
+              {
+                runId,
+                scope: 'feature-spec-and-dod',
+                fingerprint: scopeHash,
+                at: at(approvalExpiresAt.toISOString()),
+              },
+            );
+            const result: FeatureWorkflowResult = { status: 'expired' };
+            await transitionCurrentRun(dependencies, runId, ['waiting'], {
+              status: 'failed',
+              output: asJson(result),
+              error: { code: 'approval_expired' },
+              updatedAt: at(dependencies.clock()),
+              completedAt: at(dependencies.clock()),
+            });
+            return result;
+          }
+          const decision = await getAuthoritativeApproval(
+            dependencies,
+            workflow,
+            approvalId,
+            scopeHash,
+          );
+          const waitCompletionClaim = await claimEffect(
+            dependencies,
+            executionOwner,
+            waitDraft,
+            2 * 60_000,
+          );
+          await dependencies.checkpoints.completeEffect(
+            waitCompletionClaim.lease,
+            { approvalId, decision },
+            dependencies.clock(),
+          );
+          if (decision !== 'approve') {
+            const result: FeatureWorkflowResult = {
+              status: decision === 'expired' ? 'expired' : 'rejected',
+            };
+            await transitionCurrentRun(dependencies, runId, ['waiting'], {
+              status: 'failed',
+              output: asJson(result),
+              error: { code: `approval_${decision}` },
+              updatedAt: at(dependencies.clock()),
+              completedAt: at(dependencies.clock()),
+            });
+            return result;
+          }
 
-        const consumed = await dependencies.repository.getApproval(
-          persistenceId('approval', approvalId),
-        );
-        if (consumed?.consumedAt === undefined) {
-          throw new WorkflowPermanentError('approval_consumed_at_missing');
-        }
-        // Never backwards: on a resumed run the approval was consumed before
-        // the resume, and re-anchoring to it would hand the run a deadline
-        // that already passed while it was replaying paid-for work.
-        deadlineMs = Math.max(
-          deadlineMs,
-          Date.parse(consumed.consumedAt) +
-            FEATURE_WORKFLOW_DEFAULTS.workflowTimeoutMs,
-        );
+          const consumed = await dependencies.repository.getApproval(
+            persistenceId('approval', approvalId),
+          );
+          if (consumed?.consumedAt === undefined) {
+            throw new WorkflowPermanentError('approval_consumed_at_missing');
+          }
+          // Never backwards: on a resumed run the approval was consumed before
+          // the resume, and re-anchoring to it would hand the run a deadline
+          // that already passed while it was replaying paid-for work.
+          deadlineMs = Math.max(
+            deadlineMs,
+            Date.parse(consumed.consumedAt) +
+              FEATURE_WORKFLOW_DEFAULTS.workflowTimeoutMs,
+          );
 
-        if (
-          (await transitionCurrentRun(dependencies, runId, ['waiting'], {
-            status: 'running',
-            updatedAt: at(dependencies.clock()),
-          })) === undefined
-        ) {
-          await assertContinuable(dependencies, workflow, deadlineMs);
-          throw new WorkflowPermanentError('run state changed after approval');
+          if (
+            (await transitionCurrentRun(dependencies, runId, ['waiting'], {
+              status: 'running',
+              updatedAt: at(dependencies.clock()),
+            })) === undefined
+          ) {
+            await assertContinuable(dependencies, workflow, deadlineMs);
+            throw new WorkflowPermanentError(
+              'run state changed after approval',
+            );
+          }
         }
         // Planning is a step the project may declare. Four real runs showed
         // the implementer re-deriving the plan from the specification anyway,
@@ -2570,6 +2639,7 @@ export function createDurableFeatureWorkflow(
                 'planning',
                 asJson({
                   version: 'plan-request-v1',
+                  ...context,
                   approvedScopeHash: scopeHash,
                   specificationDigest: specification.specification.digest,
                   definitionOfDoneDigest: specification.definitionOfDone.digest,
@@ -2597,6 +2667,14 @@ export function createDurableFeatureWorkflow(
           'implementation',
           asJson({
             version: 'implementation-request-v1',
+            ...context,
+            ...(authority
+              ? {
+                  allowedPath: authority.task.path,
+                  requiredText: authority.task.contains,
+                  requiredTestCommand: authority.grant.command,
+                }
+              : {}),
             approvedScopeHash: scopeHash,
             specificationDigest: specification.specification.digest,
             definitionOfDoneDigest: specification.definitionOfDone.digest,
@@ -2627,6 +2705,12 @@ export function createDurableFeatureWorkflow(
           { stepId: 'implementation', artifactId: 'tests' },
           testEvidenceSchema,
         );
+        if (
+          authority &&
+          (!validChanges(authority.task, changeSet.changes) ||
+            testEvidence.command !== authority.grant.command)
+        )
+          throw new WorkflowPermanentError('delegation_scope_mismatch');
         let sealedChanges;
         try {
           sealedChanges = {
@@ -2754,6 +2838,7 @@ export function createDurableFeatureWorkflow(
               'review',
               asJson({
                 version: 'review-request-v1',
+                ...context,
                 changeSetDigest: implementation.changeSet.digest,
                 testEvidenceDigest: implementation.testEvidence.digest,
                 definitionOfDoneDigest: specification.definitionOfDone.digest,

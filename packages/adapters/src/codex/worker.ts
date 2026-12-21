@@ -164,7 +164,10 @@ export async function runCodexWorker(
         ? 'Implement inside repo/ only. Run the requested tests from repo/. List exactly the changed repository-relative paths in files, without repo/ prefixes. Never edit sealed acceptance tests. Return tests only if the command passed.'
         : 'This role is read-only. Use the required output schema.',
       'If unable to finish, return result with a blocked reason instead of claiming success.',
-      options.instructions,
+      options.instructions.split(
+        /\n\s*Store (?:two |one )?artifacts? with the artifact_put/,
+      )[0]!,
+      'Use the preloaded repo/ and inputs/ only. For any allowedPath in the request edit that single file, preserve other behavior, and use the supplied requiredTestCommand. The result format is defined by the JSON schema.',
       ...(writable
         ? [
             'The tests.command field must name an authorized check from this list: ' +

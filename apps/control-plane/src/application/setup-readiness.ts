@@ -383,3 +383,67 @@ export function projectSetupReadinessFromYaml(
 export function setupReadiness(environment: Environment): SetupReadiness {
   return deploymentSetupReadiness(environment);
 }
+
+/** A label in a package script is never an execution grant. The short
+ * onboarding flow supports only fixed commands with identical deployment
+ * definitions. Other toolchains can use the advanced configuration path. */
+export function localSetupCommands(
+  environment: Environment,
+  files: ReadonlySet<string>,
+  testScript?: string,
+) {
+  let definitions: unknown;
+  try {
+    definitions = JSON.parse(
+      environment.AGENTOS_TRUSTED_TEST_COMMANDS_JSON ?? '',
+    );
+  } catch {
+    return [];
+  }
+  if (
+    !definitions ||
+    typeof definitions !== 'object' ||
+    Array.isArray(definitions)
+  )
+    return [];
+  const candidates: ('node --test' | 'pnpm test' | 'npm test')[] = [];
+  if (
+    testScript === 'node --test' ||
+    [...files].some((path) =>
+      /(?:^|\/)(?:test\/.+|.+\.test)\.[cm]?js$/.test(path),
+    )
+  )
+    candidates.push('node --test');
+  if (testScript) candidates.push('pnpm test', 'npm test');
+  return candidates.filter((command) => {
+    const entry = (
+      definitions as Record<
+        string,
+        { executable?: unknown; arguments?: unknown }
+      >
+    )[command];
+    const [executable, argument] = command.split(' ');
+    return (
+      entry != null &&
+      entry.executable === executable &&
+      Array.isArray(entry.arguments) &&
+      entry.arguments.length === 1 &&
+      entry.arguments[0] === argument
+    );
+  });
+}
+
+/** An in-memory configuration is useful for previewing the setup and
+ * running a baseline, but the worker reads durable project state. */
+export function localExecutionReadiness(environment: Environment) {
+  const preview =
+    environment.AGENTOS_REPOSITORY?.trim() === 'memory' ||
+    !present(environment, 'DATABASE_URL');
+  const missingExecutorRequirements = [
+    ...(environment.AGENTOS_REPOSITORY?.trim() === 'memory'
+      ? ['AGENTOS_REPOSITORY']
+      : []),
+    ...missingLocalDirectVariables(environment),
+  ];
+  return { preview, missingExecutorRequirements };
+}

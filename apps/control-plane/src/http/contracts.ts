@@ -136,6 +136,7 @@ export const inboxReplySchema = z
 
 export const createBacklogSchema = z
   .object({
+    paused: z.boolean().optional(),
     projectId: id,
     title: z.string().trim().min(1).max(200),
     items: z

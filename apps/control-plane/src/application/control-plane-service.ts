@@ -62,6 +62,10 @@ import {
   resolveProjectVerificationPolicy,
   advanceBacklog,
   changeBacklogItem,
+  delegationKey,
+  delegationSchema,
+  delegatedTask,
+  asObject,
   isValidTimeZone,
   planConfigChange,
 } from '@agentos/core';
@@ -153,6 +157,7 @@ export interface WorkflowDispatchOutbox {
 }
 
 export interface ConfigurationInput {
+  readonly expectedRepositorySha?: string;
   readonly canonicalConfig: string;
   readonly digest: string;
   readonly expectedRevision: number | null;
@@ -1420,6 +1425,13 @@ export class ControlPlaneService {
     const derived = this.generateId('project', `binding:${key}`);
     if ((await this.repository.getProject(derived)) !== undefined)
       return derived;
+    if (key.startsWith('localPath:')) {
+      const path = key.slice('localPath:'.length);
+      const imported = this.generateId('project', 'binding:local:' + path);
+      const source = await this.repository.getProjectSource(imported);
+      if (source?.kind === 'local' && source.localPath === path)
+        return imported;
+    }
     const legacyId = this.generateId('project', 'configuration');
     const legacy = await this.repository.getProject(legacyId);
     if (legacy !== undefined) {
@@ -1841,6 +1853,10 @@ export class ControlPlaneService {
     const replay = await this.repository.getConfigRevision(revisionId);
     if (replay !== undefined) {
       if (
+        (input.expectedRepositorySha !== undefined &&
+          replay.repositorySha !== input.expectedRepositorySha) ||
+        (input.projectId !== undefined &&
+          replay.projectId !== input.projectId) ||
         replay.configDigest !== digest ||
         canonicalJsonValue(replay.config) !== canonicalConfig
       )
@@ -1881,6 +1897,15 @@ export class ControlPlaneService {
         configDigest: digest,
       }).slice(0, 40);
     }
+    if (
+      input.expectedRepositorySha !== undefined &&
+      input.expectedRepositorySha !== repositorySha
+    )
+      throw new ServiceError(
+        'repository_changed',
+        'The branch changed after inspection. Check the new revision before applying.',
+        409,
+      );
     const projectId = await this.projectIdForBindingKey(
       this.bindingKey(config),
     );
@@ -2107,6 +2132,15 @@ export class ControlPlaneService {
     const run = await this.repository.getRun(persistenceId('run', runId));
     if (run === undefined)
       throw new ServiceError('not_found', 'run not found', 404);
+    try {
+      await delegatedTask(this.repository, run, this.clock());
+    } catch {
+      throw new ServiceError(
+        'delegation_changed',
+        'Review the milestone and retry under a new approval.',
+        409,
+      );
+    }
     if (run.pipeline !== 'feature' && run.pipeline !== 'goal')
       throw new ServiceError(
         'run_not_resumable',
@@ -2369,10 +2403,105 @@ export class ControlPlaneService {
     return { baseRunId, baseBranch, baseCommitSha };
   }
 
+  async grantMilestone(
+    id: string,
+    revision: number,
+    options: {
+      modelId: string;
+      command: string;
+      expiresAt: string;
+      perTaskMicrodollars: number;
+      configId: string;
+      memoryRevision: number;
+      checks: readonly { itemId: string; path: string; contains: string }[];
+    } | null,
+  ) {
+    const key = persistenceId('backlog', id);
+    const queue = await this.repository.getBacklog(key);
+    const invalid = () =>
+      new ServiceError(
+        'delegation_conflict',
+        'Review the paused milestone, agent, budget, revision and checks before authorizing.',
+        409,
+      );
+    if (
+      !queue ||
+      queue.status !== 'paused' ||
+      revision !== (queue.revision ?? 0)
+    )
+      throw invalid();
+    const project = queue.projectId;
+    const docKey = delegationKey(id);
+    const prior = await this.repository.getProjectDocument(project, docKey);
+    let data: JsonValue = null;
+    if (options) {
+      const [config, items, model, memory, origin] = await Promise.all([
+        this.repository.getLatestConfigRevision(project),
+        this.repository.listBacklogItems(key, { limit: 100 }),
+        this.getRunModelSettings(),
+        this.repository.getProjectDocument(project, 'memory'),
+        this.repository.getProjectDocument(project, 'origin:' + id),
+      ]);
+      if (
+        !config ||
+        origin ||
+        config.id !== options.configId ||
+        options.memoryRevision !== (memory?.revision ?? 0) ||
+        items.length !== options.checks.length ||
+        items.some(
+          (item, i) =>
+            item.status !== 'pending' || item.id !== options.checks[i]?.itemId,
+        ) ||
+        !model.options.some((m) => m.id === options.modelId && m.available)
+      )
+        throw invalid();
+      const applied = parseAgentOsConfig(config.config);
+      if (
+        !applied.project.localPath ||
+        !applied.verification?.trustedTestCommands?.includes(options.command) ||
+        options.perTaskMicrodollars > applied.budgets.workflowMicrodollars ||
+        Date.parse(options.expiresAt) <= Date.parse(this.clock()) ||
+        Date.parse(options.expiresAt) > Date.parse(this.clock()) + 7 * 86400000
+      )
+        throw invalid();
+      const parsed = delegationSchema.safeParse({
+        version: 'delegation-v1',
+        projectId: project,
+        backlogId: id,
+        revisionId: config.id,
+        repositorySha: config.repositorySha,
+        modelId: options.modelId,
+        command: options.command,
+        perTaskMicrodollars: options.perTaskMicrodollars,
+        expiresAt: options.expiresAt,
+        memoryRevision: options.memoryRevision,
+        tasks: items.map((item, i) => ({
+          ...options.checks[i],
+          priorAttempts: item.attempts?.length ?? 0,
+          title: item.title,
+          description: item.description,
+        })),
+      });
+      if (!parsed.success) throw invalid();
+      data = parsed.data;
+    }
+    if (
+      !(await this.repository.saveProjectDocument(
+        project,
+        docKey,
+        prior?.revision ?? 0,
+        data,
+      ))
+    )
+      throw invalid();
+    return { approved: options !== null };
+  }
+
   async createBacklog(
     idempotencyKey: string,
     input: {
       readonly projectId: string;
+      readonly paused?: boolean | undefined;
       readonly title: string;
       readonly items: readonly {
         readonly title: string;
@@ -2392,7 +2521,7 @@ export class ControlPlaneService {
         id,
         projectId,
         title: input.title,
-        status: 'active',
+        status: input.paused ? 'paused' : 'active',
         createdAt: now,
         updatedAt: now,
       }));
@@ -2671,13 +2800,53 @@ export class ControlPlaneService {
     let failure: string | undefined;
     try {
       if (!(await this.repository.getRun(runId))) {
-        await this.startRunForProject(key, {
-          projectId: backlog.projectId,
-          title: item.title,
-          description: item.description,
-          pipeline: 'feature',
-          ...(baseRunId === undefined ? {} : { baseRunId }),
-        });
+        const [doc, origin] = await Promise.all([
+          this.repository.getProjectDocument(
+            backlog.projectId,
+            delegationKey(backlog.id),
+          ),
+          this.repository.getProjectDocument(
+            backlog.projectId,
+            'origin:' + backlog.id,
+          ),
+        ]);
+        const parent = asObject(origin?.data)?.runId;
+        const base =
+          baseRunId ?? (typeof parent === 'string' ? parent : undefined);
+        const grant = doc?.data ? delegationSchema.parse(doc.data) : undefined;
+        const revision = await this.repository.getLatestConfigRevision(
+          backlog.projectId,
+        );
+        if (!revision)
+          throw new ServiceError(
+            'project_unconfigured',
+            'Apply a configuration first.',
+            409,
+          );
+        await this.createRun(
+          'feature',
+          key,
+          {
+            projectId: backlog.projectId,
+            title: item.title,
+            description: item.description,
+            repositorySha: revision.repositorySha,
+            configDigest: revision.configDigest,
+            modelDigest: revision.modelDigest,
+            policyDigest: revision.policyDigest,
+            promptDigest: revision.promptDigest,
+            environmentDigest: revision.environmentDigest,
+            ...(base ? { baseRunId: base } : {}),
+          },
+          grant && doc
+            ? {
+                backlogId: backlog.id,
+                revision: doc.revision,
+                itemId: item.id,
+                modelId: grant.modelId,
+              }
+            : undefined,
+        );
       }
     } catch (error) {
       // A timeout after insertion is ambiguous. Only release a claim if
@@ -2724,6 +2893,12 @@ export class ControlPlaneService {
     pipeline: 'feature' | 'goal',
     idempotencyKey: string,
     input: CreateRunInput | CreateGoalRunInput,
+    grant?: {
+      backlogId: string;
+      revision: number;
+      itemId: string;
+      modelId: string;
+    },
   ): Promise<RunProjection> {
     const id = this.generateId('run', `${pipeline}:${idempotencyKey}`);
     const requestInput = JSON.parse(canonicalJsonValue(input)) as
@@ -2773,9 +2948,28 @@ export class ControlPlaneService {
     const modelOverride = original
       ? record(original.input)?.modelOverride
       : pipeline === 'feature'
-        ? ((await this.repository.getAppSettings())?.runModelId ?? null)
+        ? (grant?.modelId ??
+          (await this.repository.getAppSettings())?.runModelId ??
+          null)
         : undefined;
+    const memory =
+      pipeline === 'feature' && !original
+        ? await this.repository.getProjectDocument(projectRecord.id, 'memory')
+        : undefined;
+    const notes = original
+      ? record(original.input)?.projectMemory
+      : asObject(memory?.data)?.text;
     const runInput = {
+      ...(typeof notes === 'string' && notes ? { projectMemory: notes } : {}),
+      ...(grant
+        ? {
+            delegation: {
+              backlogId: grant.backlogId,
+              itemId: grant.itemId,
+              revision: grant.revision,
+            },
+          }
+        : {}),
       ...(inputForRun(idempotencyKey, requestInput, chain) as Record<
         string,
         JsonValue
@@ -2784,6 +2978,30 @@ export class ControlPlaneService {
         ? { modelOverride }
         : {}),
     };
+    if (grant) {
+      try {
+        await delegatedTask(
+          this.repository,
+          {
+            id,
+            projectId: projectRecord.id,
+            configRevisionId: configRevision!.id,
+            pipeline,
+            status: 'pending',
+            input: runInput,
+            createdAt: now,
+            updatedAt: now,
+          },
+          now,
+        );
+      } catch {
+        throw new ServiceError(
+          'delegation_changed',
+          'Review the milestone and authorize it again.',
+          409,
+        );
+      }
+    }
     try {
       const created = await this.repository.createRunIdempotently(
         {

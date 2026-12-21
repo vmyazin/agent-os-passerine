@@ -280,7 +280,7 @@ export function repositoryHeadResolverFromEnv(): {
         );
         const repositorySha = await runGit(repo, [
           'rev-parse',
-          config.project.defaultBranch,
+          `refs/heads/${config.project.defaultBranch}`,
         ]);
         return {
           repository: `local/${basename(config.project.localPath)}`,
@@ -769,7 +769,7 @@ export function controlPlaneService(): ControlPlaneService {
     // configs resolve against their local repository instead of requiring a
     // GitHub reader.
     const repositoryHead =
-      dispatch === undefined
+      dispatch === undefined && !localWorkspacesRootFromEnv()
         ? undefined
         : (() => {
             const resolver = repositoryHeadResolverFromEnv();

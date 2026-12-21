@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ProjectListProjection } from '../application/control-plane-service';
 import { publishProjectCount } from './project-count-signal';
 import { renderSetupConfig } from './setup-template-render';
+import { LocalSetup } from './local-setup';
 import { Button } from './button';
 
 interface ReadinessItem {
@@ -47,14 +48,6 @@ interface AppliedConfiguration {
     readonly environmentDigest: string;
     readonly policyDigest: string;
   };
-}
-
-type Pipeline = 'feature' | 'goal';
-
-interface GoalCriterionDraft {
-  readonly key: string;
-  readonly description: string;
-  readonly command: string;
 }
 
 interface RepositoryHead {
@@ -123,7 +116,21 @@ function StepHeading({
   );
 }
 
-export function SetupWizard() {
+export function SetupWizard({
+  projectId = '',
+  advanced = false,
+}: {
+  readonly projectId?: string;
+  readonly advanced?: boolean;
+}) {
+  return advanced ? (
+    <AdvancedSetup projectId={projectId} />
+  ) : (
+    <LocalSetup projectId={projectId} />
+  );
+}
+
+function AdvancedSetup({ projectId }: { readonly projectId: string }) {
   const [readiness, setReadiness] = useState<Readiness | undefined>();
   const [readinessError, setReadinessError] = useState('');
   const [projects, setProjects] = useState<readonly ProjectListProjection[]>(
@@ -152,11 +159,6 @@ export function SetupWizard() {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState('');
   const [runId, setRunId] = useState('');
-  const [pipeline, setPipeline] = useState<Pipeline>('feature');
-  const [trustedCommands, setTrustedCommands] = useState<readonly string[]>([]);
-  const [commandsError, setCommandsError] = useState('');
-  const [criteria, setCriteria] = useState<readonly GoalCriterionDraft[]>([]);
-
   const snapshotWizard = (): WizardSnapshot => ({
     mode,
     yaml,
@@ -221,14 +223,14 @@ export function SetupWizard() {
     );
     if (!response.ok) throw new Error(await readError(response));
     const body = (await response.json()) as {
-      active?: {
+      active: null | {
         canonicalConfig?: string;
         revision: number;
         provenance: AppliedConfiguration['provenance'];
       };
       projectId?: string;
     };
-    if (body.active === undefined) {
+    if (body.active === null) {
       const empty = defaultWizardSnapshot('github');
       restoreWizard(empty);
       return empty;
@@ -287,14 +289,9 @@ export function SetupWizard() {
     void loadProjects();
   }, []);
 
-  // The allowlist is per project, so it has to follow the applied project --
-  // switching projects mid-session must not leave the picker offering
-  // commands the new project's policy rejects.
-  const appliedProjectId = applied?.projectId;
   useEffect(() => {
-    if (pipeline !== 'goal' || appliedProjectId === undefined) return;
-    void loadTrustedCommands(appliedProjectId);
-  }, [pipeline, appliedProjectId]);
+    if (projectId) void selectProject(projectId);
+  }, [projectId]);
 
   const selectMode = (nextMode: ProjectMode) => {
     if (nextMode === mode) return;
@@ -447,89 +444,29 @@ export function SetupWizard() {
     }
   };
 
-  /**
-   * The allowlist is resolved per project, so it is only meaningful once a
-   * configuration has been applied. Loaded on demand rather than up front:
-   * most runs are features and never need it.
-   */
-  const loadTrustedCommands = async (projectId: string) => {
-    setCommandsError('');
-    try {
-      const response = await fetch(
-        `/api/goals/commands?projectId=${encodeURIComponent(projectId)}`,
-      );
-      if (!response.ok) throw new Error(await readError(response));
-      const body = (await response.json()) as { commands: readonly string[] };
-      setTrustedCommands(body.commands);
-      if (body.commands.length > 0 && criteria.length === 0)
-        setCriteria([
-          {
-            key: crypto.randomUUID(),
-            description: '',
-            command: body.commands[0]!,
-          },
-        ]);
-    } catch (error) {
-      setTrustedCommands([]);
-      setCommandsError(
-        error instanceof Error
-          ? error.message
-          : 'command allowlist unavailable',
-      );
-    }
-  };
-
-  const selectPipeline = (next: Pipeline) => {
-    if (next === pipeline) return;
-    setPipeline(next);
-    setStartError('');
-  };
-
-  const updateCriterion = (key: string, patch: Partial<GoalCriterionDraft>) =>
-    setCriteria((current) =>
-      current.map((criterion) =>
-        criterion.key === key ? { ...criterion, ...patch } : criterion,
-      ),
-    );
-
   const startRun = async () => {
     if (starting || applied === undefined || head === undefined) return;
     setStarting(true);
     setStartError('');
     try {
-      const response = await fetch(
-        pipeline === 'goal' ? '/api/goals' : '/api/features',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': crypto.randomUUID(),
-          },
-          body: JSON.stringify({
-            projectId: applied.projectId,
-            title,
-            description,
-            repositorySha: head.repositorySha,
-            configDigest: applied.provenance.configDigest,
-            modelDigest: applied.provenance.modelDigest,
-            promptDigest: applied.provenance.promptDigest,
-            environmentDigest: applied.provenance.environmentDigest,
-            policyDigest: applied.provenance.policyDigest,
-            ...(pipeline === 'goal'
-              ? {
-                  criteria: criteria.map((criterion, ordinal) => ({
-                    // Stable, readable, and unique within the goal; the draft
-                    // key is a UUID that would only clutter the run record.
-                    id: `criterion-${ordinal + 1}`,
-                    type: 'command' as const,
-                    description: criterion.description.trim(),
-                    command: criterion.command,
-                  })),
-                }
-              : {}),
-          }),
+      const response = await fetch('/api/features', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': crypto.randomUUID(),
         },
-      );
+        body: JSON.stringify({
+          projectId: applied.projectId,
+          title,
+          description,
+          repositorySha: head.repositorySha,
+          configDigest: applied.provenance.configDigest,
+          modelDigest: applied.provenance.modelDigest,
+          promptDigest: applied.provenance.promptDigest,
+          environmentDigest: applied.provenance.environmentDigest,
+          policyDigest: applied.provenance.policyDigest,
+        }),
+      });
       if (!response.ok) throw new Error(await readError(response));
       const run = (await response.json()) as { id: string };
       setRunId(run.id);
@@ -551,8 +488,9 @@ export function SetupWizard() {
   return (
     <div className="page-stack">
       <section className="page-heading" aria-labelledby="setup-title">
-        <p className="eyebrow">Guided setup</p>
-        <h1 id="setup-title">Projects</h1>
+        <p className="eyebrow">Advanced setup</p>
+        <h1 id="setup-title">Project configuration</h1>
+        <a href="/setup">Local project setup</a>
         <p>
           Four steps from an empty workspace to a running feature workflow.
           Approvals stay in the inbox; merging stays with you.
@@ -821,27 +759,9 @@ export function SetupWizard() {
 
       <section aria-labelledby="setup-step-4">
         <StepHeading step={4} title="Start the first run" done={runId !== ''} />
-        <div className="button-row" role="group" aria-label="Run type">
-          <Button
-            aria-pressed={pipeline === 'feature'}
-            variant={pipeline === 'feature' ? 'primary' : 'secondary'}
-            onClick={() => selectPipeline('feature')}
-          >
-            Feature
-          </Button>
-          <Button
-            aria-pressed={pipeline === 'goal'}
-            variant={pipeline === 'goal' ? 'primary' : 'secondary'}
-            disabled={applied === undefined}
-            onClick={() => selectPipeline('goal')}
-          >
-            Goal
-          </Button>
-        </div>
         <p>
-          {pipeline === 'feature'
-            ? 'Describe one small feature with clear, testable requirements. The specification agent writes the spec; you approve its scope in the inbox before any code is written.'
-            : 'A goal adds acceptance criteria you write yourself. Each attempt is checked against them, and the goal retries — up to the project\u2019s step limit — until they pass. Because the criteria are yours, an attempt cannot pass by grading its own work.'}
+          Describe one feature with testable requirements. Review the
+          specification in the inbox before work begins.
         </p>
         <label>
           Title
@@ -861,109 +781,6 @@ export function SetupWizard() {
             value={description}
           />
         </label>
-        {pipeline === 'goal' ? (
-          <div>
-            <h3>Acceptance criteria</h3>
-            <p>
-              <small>
-                Each criterion runs a command from this project&rsquo;s trusted
-                test allowlist. Commands are chosen, not typed: a goal naming
-                anything outside the allowlist is rejected.
-              </small>
-            </p>
-            {commandsError !== '' ? (
-              <p role="alert">
-                {commandsError}{' '}
-                <Button
-                  variant="secondary"
-                  onClick={() =>
-                    applied === undefined
-                      ? undefined
-                      : void loadTrustedCommands(applied.projectId)
-                  }
-                >
-                  Retry
-                </Button>
-              </p>
-            ) : null}
-            {commandsError === '' && trustedCommands.length === 0 ? (
-              <p>
-                <small>
-                  No trusted test commands are configured, so a goal has nothing
-                  to verify against. Set AGENTOS_TRUSTED_TEST_COMMANDS_JSON, or
-                  narrow it per project under <code>verification</code> in the
-                  configuration.
-                </small>
-              </p>
-            ) : null}
-            {criteria.map((criterion, ordinal) => (
-              <fieldset key={criterion.key}>
-                <legend>Criterion {ordinal + 1}</legend>
-                <label>
-                  What it proves
-                  <input
-                    maxLength={1_000}
-                    onChange={(event) =>
-                      updateCriterion(criterion.key, {
-                        description: event.target.value,
-                      })
-                    }
-                    type="text"
-                    value={criterion.description}
-                  />
-                </label>
-                <label>
-                  Command
-                  <select
-                    onChange={(event) =>
-                      updateCriterion(criterion.key, {
-                        command: event.target.value,
-                      })
-                    }
-                    value={criterion.command}
-                  >
-                    {trustedCommands.map((command) => (
-                      <option key={command} value={command}>
-                        {command}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="button-row">
-                  <Button
-                    variant="secondary"
-                    disabled={criteria.length === 1}
-                    onClick={() =>
-                      setCriteria((current) =>
-                        current.filter((item) => item.key !== criterion.key),
-                      )
-                    }
-                  >
-                    Remove criterion
-                  </Button>
-                </div>
-              </fieldset>
-            ))}
-            <div className="button-row">
-              <Button
-                variant="secondary"
-                disabled={trustedCommands.length === 0 || criteria.length >= 20}
-                onClick={() =>
-                  setCriteria((current) => [
-                    ...current,
-                    {
-                      key: crypto.randomUUID(),
-                      description: '',
-                      command: trustedCommands[0]!,
-                    },
-                  ])
-                }
-              >
-                Add criterion
-              </Button>
-            </div>
-          </div>
-        ) : null}
         <div className="button-row">
           <Button
             disabled={
@@ -971,34 +788,18 @@ export function SetupWizard() {
               applied === undefined ||
               head === undefined ||
               title.trim() === '' ||
-              description.trim() === '' ||
-              (pipeline === 'goal' &&
-                (criteria.length === 0 ||
-                  criteria.some(
-                    (criterion) =>
-                      criterion.description.trim() === '' ||
-                      criterion.command === '',
-                  )))
+              description.trim() === ''
             }
             onClick={() => void startRun()}
           >
-            {starting
-              ? 'Starting…'
-              : pipeline === 'goal'
-                ? 'Start goal run'
-                : 'Start feature run'}
+            {starting ? 'Starting…' : 'Start feature run'}
           </Button>
         </div>
         {startError !== '' ? <p role="alert">{startError}</p> : null}
         {runId !== '' ? (
           <p>
-            Run started: <a href={`/runs/${runId}`}>{runId}</a>.{' '}
-            {pipeline === 'goal'
-              ? 'That page tracks each criterion and every attempt against it.'
-              : 'Watch its steps there.'}{' '}
-            Grant the specification approval in the <a href="/inbox">inbox</a>{' '}
-            when it appears
-            {pipeline === 'goal' ? ' — once per attempt' : ''}.
+            Run started: <a href={`/runs/${runId}`}>{runId}</a>. Review the
+            specification in the <a href="/inbox">inbox</a> when it appears.
             {mode === 'local' ? (
               <>
                 {' '}

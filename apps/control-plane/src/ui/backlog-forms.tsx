@@ -128,6 +128,7 @@ export function CreateBacklogForm({
 }: {
   readonly projectId: string;
 }) {
+  const [paused, setPaused] = useState(false);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [items, setItems] = useState<
@@ -151,6 +152,7 @@ export function CreateBacklogForm({
     const failure = await post('/api/backlogs', {
       projectId,
       title: title.trim(),
+      paused,
       // Half-written rows are drafts, not items: sending them would create
       // work nobody described.
       items: filled.map((item) => ({
@@ -224,6 +226,14 @@ export function CreateBacklogForm({
           </li>
         ))}
       </ol>
+      <label>
+        <input
+          type="checkbox"
+          checked={paused}
+          onChange={(e) => setPaused(e.target.checked)}
+        />{' '}
+        Start paused to review or delegate this milestone
+      </label>
       <div className="button-row">
         <Button
           variant="secondary"

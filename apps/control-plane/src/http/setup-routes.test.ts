@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GET as getReadiness } from '../../app/api/setup/readiness/route';
+import { authConfigFromEnv, issueSession, SESSION_COOKIE } from '../auth/auth';
+import { POST as setupLocalProject } from '../../app/api/setup/local-project/route';
 import { POST as setupApply } from '../../app/api/setup/apply/route';
 import { GET as getRepositoryHead } from '../../app/api/setup/repository-head/route';
 import {
@@ -225,6 +227,41 @@ describe('setup API routes', () => {
     };
     expect(typeof readiness.ready).toBe('boolean');
     expect(readiness.groups.length).toBeGreaterThan(3);
+  });
+
+  it('requires same-origin browser approval before accepting a local baseline request', async () => {
+    const path = '/api/setup/local-project';
+    const body = JSON.stringify({ action: 'configure', projectId: 'demo' });
+    const session = issueSession(
+      authConfigFromEnv(process.env),
+      'operator',
+      new Date(),
+    );
+    const browser = (origin: string) =>
+      new Request('https://control.example' + path, {
+        method: 'POST',
+        headers: { origin, cookie: SESSION_COOKIE + '=' + session },
+        body,
+      });
+    expect(
+      (
+        await setupLocalProject(
+          new Request('https://control.example' + path, {
+            method: 'POST',
+            body,
+          }),
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (await setupLocalProject(request(path, { method: 'POST', body }))).status,
+    ).toBe(403);
+    expect(
+      (await setupLocalProject(browser('https://other.example'))).status,
+    ).toBe(403);
+    expect(
+      (await setupLocalProject(browser('https://control.example'))).status,
+    ).toBe(422);
   });
 
   it('applies YAML through the session-facing route', async () => {

@@ -2469,3 +2469,14 @@ button.dialog-close {
     flex-wrap: wrap;
   }
 }
+
+.owner-panel {background:var(--surface-sheet);border:1px solid var(--line-soft);border-radius:12px;padding:14px 18px;min-width:0;overflow-wrap:anywhere}
+.owner-panel summary{cursor:pointer;color:var(--signal-violet-dark);font-weight:600}
+.owner-panel form,.owner-panel fieldset,.review-note{display:grid;gap:12px;min-width:0;margin-top:14px}
+.owner-panel label,.review-note label{display:block;font-weight:500;font-size:.91rem}
+.owner-panel fieldset{border:1px solid var(--line-soft);border-radius:8px}
+.owner-panel p,.review-note p{color:var(--ink-secondary);font-size:.9rem;margin:6px 0}
+.owner-panel :is(input:not([type=checkbox]),textarea,select),.review-note textarea {width:100%;min-width:0;margin-top:6px}
+.owner-panel input[type=checkbox],.backlog-create input[type=checkbox]{width:auto}
+.owner-panel .btn,.review-note .btn{justify-self:start}
+.backlog .owner-panel{margin:10px 0;background:var(--surface-inset);border:0}

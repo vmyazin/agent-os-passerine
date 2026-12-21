@@ -50,6 +50,11 @@ function pausedCopy(
 ): { readonly sentence: string; readonly action?: string } {
   if (reason === undefined) return { sentence: 'You paused this backlog.' };
   switch (reason) {
+    case 'delegation_changed':
+      return {
+        sentence: 'The approved work changed or permission expired.',
+        action: 'Review the scope again or return to supervised approval.',
+      };
     case 'chain_too_deep':
       return {
         sentence:
