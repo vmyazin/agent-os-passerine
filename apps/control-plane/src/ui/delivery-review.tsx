@@ -14,6 +14,34 @@ type Action =
   | { scroll: number }
   | { text: string };
 
+export function ReviewExample() {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <>
+      <Button
+        disabled={pending}
+        onClick={async () => {
+          setPending(true);
+          try {
+            const result = await fetch('/api/test/seed?review=1&recovery=1', {
+              method: 'POST',
+            });
+            if (!result.ok) throw new Error();
+            location.reload();
+          } catch {
+            setError('Could not load the sample. Refresh and try again.');
+            setPending(false);
+          }
+        }}
+      >
+        {pending ? 'Loading…' : 'Load sample project'}
+      </Button>
+      <span role="status">{error}</span>
+    </>
+  );
+}
+
 export function RefreshFeed() {
   const router = useRouter();
   useEffect(() => {

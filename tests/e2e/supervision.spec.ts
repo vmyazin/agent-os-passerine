@@ -69,7 +69,25 @@ test('inspect two revisions, exercise the delivery, send feedback and retain dec
   await expect(
     card.getByRole('img', { name: 'Delivered revision · mobile' }),
   ).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 1250 });
   await card.screenshot({ path: '.turbo/compare.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(async () =>
+      page.locator('main').evaluate((el) => el.scrollWidth - el.clientWidth),
+    )
+    .toBeLessThanOrEqual(1);
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Primary navigation' })
+      .getByRole('link', { name: 'Settings' }),
+  ).toBeVisible();
+  await expect
+    .poll(async () => page.locator('main').evaluate((el) => el.clientWidth))
+    .toBeGreaterThan(350);
+  await page.locator('.app-content-scroll').evaluate((el) => el.scrollTo(0, 0));
+  await page.screenshot({ path: '.turbo/home-mobile.png' });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await card.getByText('Test this flow').click();
   const surface = card.getByRole('button', {
     name: 'Click inside the isolated preview',

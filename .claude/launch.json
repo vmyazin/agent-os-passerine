@@ -6,7 +6,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "mkdir -p .turbo/preview-workspaces && export AGENTOS_LOCAL_WORKSPACES_ROOT=\"$(cd .turbo/preview-workspaces && pwd -P)\" && export AGENTOS_TRUSTED_TEST_COMMANDS_JSON='{\"node --test\":{\"executable\":\"node\",\"arguments\":[\"--test\"]}}' && cd apps/control-plane && AGENTOS_PUBLIC_URL=http://localhost:3271 AGENTOS_REPOSITORY=memory AGENTOS_CODEX_BIN=$(command -v codex || true) AGENTOS_SESSION_SECRET=$(openssl rand -hex 32) AGENTOS_E2E_SEED=enabled exec ./node_modules/.bin/next dev --hostname localhost --port 3271"
+        "AGENTOS_CODEX_BIN=\"$(command -v codex || true)\" exec npm run dev"
       ],
       "port": 3271
     }

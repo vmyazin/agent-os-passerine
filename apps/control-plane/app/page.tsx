@@ -3,7 +3,11 @@ import { requirePageSession } from '../src/auth/page-session';
 import { EmptyState, MetricCard, RunStatusBadge } from '../src/ui/components';
 import { timeOfDayGreeting } from '../src/ui/time-of-day-greeting';
 import { loadUserTimeZone } from '../src/ui/user-time-zone';
-import { DeliveryReview, RefreshFeed } from '../src/ui/delivery-review';
+import {
+  DeliveryReview,
+  RefreshFeed,
+  ReviewExample,
+} from '../src/ui/delivery-review';
 import { backlogView } from '../src/ui/backlog-view-model';
 import { isRunPreviewAvailable } from '../src/local-system/run-preview';
 import { demoEnabled } from '../src/local-system/review-sample';
@@ -56,7 +60,10 @@ export default async function HomePage() {
           <h1 id="page-title">
             {timeOfDayGreeting(new Date(), timeZone)}, {session.login}.
           </h1>
-          <RefreshFeed />
+          <div className="review-tools">
+            {demoEnabled() && !names.has('e2e-project') && <ReviewExample />}
+            <RefreshFeed />
+          </div>
         </div>
       </section>
       <section aria-label="Workspace summary" className="metric-grid">

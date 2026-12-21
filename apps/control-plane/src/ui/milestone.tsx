@@ -150,6 +150,17 @@ export function MilestoneScope({
       )}
       {editable && config.commands.length > 0 && (
         <form
+          onChange={(e) => {
+            if (
+              e.target instanceof HTMLInputElement &&
+              e.target.type === 'checkbox'
+            )
+              return;
+            const consent = e.currentTarget.querySelector<HTMLInputElement>(
+              'input[type="checkbox"]',
+            );
+            if (consent) consent.checked = false;
+          }}
           onSubmit={(e) => {
             e.preventDefault();
             const form = new FormData(e.currentTarget);

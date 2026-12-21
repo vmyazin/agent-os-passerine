@@ -177,9 +177,9 @@ export function CreateBacklogForm({
   return (
     <div className="backlog-create">
       <p className="start-run-hint">
-        The items run one at a time, each starting from the one before it, and
-        each stopping for your approval. Nothing after a failure starts on its
-        own.
+        Each task builds on the previous delivery. You approve tasks
+        individually unless you delegate the milestone. A failed task pauses the
+        backlog.
       </p>
       <label>
         Backlog title

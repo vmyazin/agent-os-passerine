@@ -2720,3 +2720,88 @@ button.dialog-close {
     flex-wrap: wrap;
   }
 }
+
+.rail-mobile-label {
+  display: none;
+}
+@media (max-width: 36rem) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .app-rail {
+    position: relative;
+    border: 0;
+    border-bottom: 1px solid var(--line-soft);
+    height: auto;
+    gap: 0.3rem;
+    padding: 0.32rem 0.25rem 0.4rem;
+    overflow: visible;
+  }
+  .app-rail .wordmark {
+    align-self: flex-start;
+    display: flex;
+    align-items: center;
+    height: 2.2rem;
+  }
+  .app-rail-footer,
+  .app-rail nav .rail-nav-label-text,
+  .rail-nav-count,
+  .rail-nav-spinner {
+    display: none;
+  }
+  .app-rail nav {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0;
+  }
+  .app-rail nav a {
+    padding: 0.3rem 0;
+    min-height: 3rem;
+    justify-content: center;
+  }
+  .rail-mobile-label {
+    display: block;
+    font-size: clamp(0.63rem, 2.85vw, 0.76rem);
+  }
+  .rail-nav-label {
+    flex-direction: column;
+    gap: 0.22rem;
+  }
+  .rail-nav-icon {
+    width: 1.2rem;
+    height: 1.2rem;
+  }
+  .app-rail .rail-sign-out {
+    position: absolute;
+    right: 0.45rem;
+    top: 0.1rem;
+    margin: 0;
+    padding: 0;
+  }
+  .app-rail .rail-sign-out button {
+    min-height: 2.6rem;
+  }
+  .portfolio .metric-detail {
+    display: none;
+  }
+  .portfolio .metric-label {
+    line-height: 1.25;
+    min-height: 2.5em;
+    letter-spacing: 0.025em;
+    font-size: 0.68rem;
+  }
+  .portfolio .page-heading h1 {
+    font-size: 1.52rem;
+    line-height: 1.08;
+  }
+  .portfolio .section-heading {
+    gap: 0.4rem;
+  }
+  .portfolio .metric-card-body {
+    gap: 0.45rem;
+  }
+  .portfolio .pulse-list {
+    max-height: 14rem;
+  }
+}
