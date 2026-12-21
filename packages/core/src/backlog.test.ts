@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   advanceBacklog,
+  changeBacklogItem,
   type Backlog,
   type BacklogItem,
   type BacklogItemRun,
@@ -165,4 +166,19 @@ describe('advanceBacklog', () => {
       ),
     ).toEqual({ kind: 'idle' });
   });
+});
+
+it('refuses moves past running tasks and blank edits', () => {
+  const queue = [item(1, 'running', 'run'), item(2)];
+  expect(changeBacklogItem(queue, 'item-2', { action: 'up' })).toBeUndefined();
+  expect(
+    changeBacklogItem(queue, 'item-2', {
+      action: 'edit',
+      title: ' ',
+      description: 'ok',
+    }),
+  ).toBeUndefined();
+  expect(changeBacklogItem(queue, 'item-2', { action: 'skip' })).toMatchObject([
+    { status: 'skipped' },
+  ]);
 });

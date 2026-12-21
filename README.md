@@ -5,6 +5,14 @@ system. It turns a feature request into reviewed artifacts and a tested draft
 pull request while keeping approvals, budgets, credentials, and publication
 authority outside model sessions.
 
+See the [product vision](docs/vision.md), [roadmap](docs/roadmap.md) and
+[Phase 1 plan](docs/codex/plans/2026-12-21-delegated-execution.md) for the
+move toward delegated work across multiple projects.
+
+For local feature runs, [connect a Codex subscription](docs/architecture/codex-subscription.md)
+and choose the worker in Configuration. On a project's backlog, edit or reorder
+pending tasks and retry or skip failed tasks without losing previous runs.
+
 ## Quick start
 
 Requires Node.js 24+ and pnpm 11.12.0.

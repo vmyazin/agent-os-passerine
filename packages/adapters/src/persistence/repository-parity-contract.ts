@@ -64,7 +64,7 @@ export function repositoryParityContract(
     it('stores a provider credential as opaque text, and forgets it on delete', async () => {
       const repository = await createRepository();
       const first = isoTimestamp('2026-08-17T07:00:00.000Z');
-      const second = isoTimestamp('2026-08-17T08:00:00.000Z');
+      const second = at;
 
       expect(
         await repository.getProviderCredential('anthropic'),
@@ -111,7 +111,7 @@ export function repositoryParityContract(
     it('keeps one set of app settings, replaced in place', async () => {
       const repository = await createRepository();
       const first = isoTimestamp('2026-08-17T07:00:00.000Z');
-      const second = isoTimestamp('2026-08-17T08:00:00.000Z');
+      const second = at;
 
       expect(await repository.getAppSettings()).toBeUndefined();
       await repository.upsertAppSettings({
@@ -138,7 +138,7 @@ export function repositoryParityContract(
     it('keeps durable preferences isolated by operator login', async () => {
       const repository = await createRepository();
       const first = isoTimestamp('2026-08-17T07:00:00.000Z');
-      const second = isoTimestamp('2026-08-17T08:00:00.000Z');
+      const second = at;
 
       expect(await repository.getUserPreferences('alice')).toBeUndefined();
       await repository.upsertUserPreferences({
@@ -1250,6 +1250,91 @@ export function repositoryParityContract(
           digest: 'digest-a1',
         }),
       ).rejects.toMatchObject({ name: 'StaleConfigurationError' });
+    });
+
+    it('commits a swap once, rejecting stale claims and foreign rows atomically', async () => {
+      const repository = await createRepository();
+      const { projectId } = await seed(repository, implementation + '-swap');
+      const id = persistenceId('backlog', implementation + '-swap');
+      await repository.createBacklog({
+        id,
+        projectId,
+        title: 'Swap',
+        status: 'active',
+        createdAt: at,
+        updatedAt: at,
+      });
+      const [a, b] = await Promise.all(
+        [1, 2].map((ordinal) =>
+          repository.createBacklogItemIdempotently({
+            id: persistenceId(
+              'backlogItem',
+              implementation + '-swap-' + String(ordinal),
+            ),
+            backlogId: id,
+            ordinal,
+            title: String(ordinal),
+            description: 'Test',
+            status: 'pending',
+            createdAt: at,
+            updatedAt: at,
+          }),
+        ),
+      );
+      const request = {
+        id,
+        revision: 0,
+        status: 'active' as const,
+        updatedAt: at,
+      };
+      expect(
+        await repository.commitBacklog({
+          ...request,
+          changes: [
+            { ...a!, ordinal: 2 },
+            { ...b!, id: persistenceId('backlogItem', 'absent'), ordinal: 1 },
+          ],
+        }),
+      ).toBe(false);
+      expect(
+        await repository.commitBacklog({
+          ...request,
+          changes: [
+            { ...a!, ordinal: 2 },
+            { ...b!, ordinal: 1 },
+          ],
+        }),
+      ).toBe(true);
+      expect(
+        (await repository.listBacklogItems(id)).map((i) => i.title),
+      ).toEqual(['2', '1']);
+      expect(
+        await repository.commitBacklog({
+          ...request,
+          changes: [{ ...a!, status: 'running' }],
+        }),
+      ).toBe(false);
+      const race = await Promise.all(
+        ['running', 'pending'].map((status) =>
+          repository.commitBacklog({
+            ...request,
+            revision: 1,
+            changes: [
+              {
+                ...b!,
+                ordinal: 1,
+                status: status as 'pending' | 'running',
+                title: status,
+              },
+            ],
+          }),
+        ),
+      );
+      expect(race.filter(Boolean)).toHaveLength(1);
+      expect((await repository.getBacklog(id))?.revision).toBe(2);
+      expect((await repository.listBacklogItems(id))[0]?.title).toBe(
+        race[0] ? 'running' : 'pending',
+      );
     });
 
     it('orders backlog items and enforces both uniqueness rules', async () => {

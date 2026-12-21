@@ -305,7 +305,58 @@ describe('local-direct dispatcher', () => {
     });
   });
 
-  it('runs one execution at a time', async () => {
+  it('runs independent projects up to the limit and skips busy projects in FIFO order', async () => {
+    const gates = new Map(
+      ['A1', 'A2', 'B1', 'C1'].map((id) => [id, deferred()]),
+    );
+    const started: string[] = [];
+    const { dispatcher } = recordingDispatcher(
+      async (payload) => {
+        const { runId } = payload as { runId: string };
+        started.push(runId);
+        await gates.get(runId)?.promise;
+        if (runId === 'B1') throw new Error('project B failed');
+      },
+      { maxConcurrentProjects: 2 },
+    );
+    for (const id of ['A1', 'A2', 'B1', 'C1', 'C1'])
+      await dispatcher.startFeature(id, id.charAt(0));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toEqual(['A1', 'B1']);
+    gates.get('B1')!.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toEqual(['A1', 'B1', 'C1']);
+    gates.get('A1')!.resolve();
+    gates.get('A2')!.resolve();
+    gates.get('C1')!.resolve();
+    await dispatcher.idle();
+    expect(started).toEqual(['A1', 'B1', 'C1', 'A2']);
+    expect(dispatcher.inspect('local-direct:B1:0')?.status).toBe('failed');
+  });
+
+  it('cancels queued work immediately even when the first run stays busy', async () => {
+    const gate = deferred();
+    const { dispatcher, calls } = recordingDispatcher(() => gate.promise);
+    await dispatcher.startFeature('run-1', 'project-1');
+    const next = await dispatcher.startFeature('run-2', 'project-1');
+    await dispatcher.cancel(next.externalRunRef);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(dispatcher.isRunActive('run-2')).toBe(false);
+    gate.resolve();
+    await dispatcher.settled();
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([0, -1, 1.2, Infinity, NaN])(
+    'rejects an invalid worker limit %s',
+    (maxConcurrentProjects) => {
+      expect(() =>
+        recordingDispatcher(async () => {}, { maxConcurrentProjects }),
+      ).toThrow(/positive integer/);
+    },
+  );
+
+  it('runs one execution at a time per project', async () => {
     let active = 0;
     let peak = 0;
     const gates = [deferred(), deferred()];

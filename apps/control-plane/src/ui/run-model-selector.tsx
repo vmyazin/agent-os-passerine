@@ -75,8 +75,8 @@ export function RunModelSelector({
         <p className="eyebrow">Global setting</p>
         <h2 id="run-model-title">Run model</h2>
         <p>
-          Every role in every new run uses this model. Runs already under way
-          keep the model they started on.
+          New feature runs use this model for every agent role. Runs already
+          under way keep their original model.
         </p>
       </div>
       <div className="time-zone-control">
@@ -104,7 +104,11 @@ export function RunModelSelector({
                     value={option.id}
                   >
                     {option.label}
-                    {option.available ? '' : ' — no API key configured'}
+                    {option.available
+                      ? ''
+                      : option.provider === 'codex'
+                        ? ' — sign-in required'
+                        : ' — no API key configured'}
                   </option>
                 ))}
             </optgroup>
@@ -113,8 +117,19 @@ export function RunModelSelector({
         <p className="settings-preview" id="run-model-detail">
           {chosen === undefined
             ? 'Each project runs on the models its own configuration names.'
-            : `Requests go to ${chosen.providerLabel} as ${chosen.model}.`}
+            : chosen.provider === 'codex'
+              ? 'Uses the local Codex CLI and ChatGPT quota. If unavailable, work stops without switching to API billing.'
+              : `Requests go to ${chosen.providerLabel} as ${chosen.model}.`}
         </p>
+        {options.some(
+          (option) => option.provider === 'codex' && !option.available,
+        ) && (
+          <p className="settings-preview">
+            For subscription access, set <code>AGENTOS_CODEX_BIN</code> to the
+            Codex CLI path, sign in with <code>codex login</code> on the worker
+            and restart Passerine.
+          </p>
+        )}
         <div className="button-row">
           <Button
             disabled={pending || choice === current}

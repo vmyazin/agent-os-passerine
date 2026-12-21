@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  codexStatus,
   BUDGET_OVERRIDE_EVENT,
   RUN_RESUMED_EVENT,
   SECRET_KEY_VARIABLE,
@@ -28,7 +29,7 @@ import type {
   TimestampListCursor,
   WorkflowRun,
   Backlog,
-  BacklogId,
+  BacklogAction,
   BacklogItem,
   BacklogItemRun,
   BacklogItemStatus,
@@ -43,6 +44,7 @@ import type {
   UserPreferences,
 } from '@agentos/core';
 import {
+  CODEX_SUBSCRIPTION,
   MODEL_PROVIDERS,
   sealSecret,
   secretHint,
@@ -59,6 +61,7 @@ import {
   persistenceId,
   resolveProjectVerificationPolicy,
   advanceBacklog,
+  changeBacklogItem,
   isValidTimeZone,
   planConfigChange,
 } from '@agentos/core';
@@ -759,12 +762,15 @@ function inputForRun(
 
 export interface BacklogProjection {
   readonly id: string;
+  readonly revision: number;
   readonly projectId: string;
   readonly title: string;
   readonly status: BacklogStatus;
   readonly pausedReason?: string;
   readonly items: readonly {
     readonly id: string;
+    readonly description: string;
+    readonly attempts: readonly string[];
     readonly ordinal: number;
     readonly title: string;
     readonly status: BacklogItemStatus;
@@ -1164,12 +1170,14 @@ export class ControlPlaneService {
   async getRunModelSettings(): Promise<RunModelSettingsProjection> {
     const settings = await this.repository.getAppSettings();
     const configured = await this.configuredProviders();
-    const options = SELECTABLE_MODELS.map((entry) => ({
+    const options = [CODEX_SUBSCRIPTION, ...SELECTABLE_MODELS].map((entry) => ({
       id: entry.id,
       label: entry.label,
       provider: entry.providerId,
       providerLabel:
-        findModelProvider(entry.providerId)?.label ?? entry.providerId,
+        entry.providerId === 'codex'
+          ? 'OpenAI'
+          : (findModelProvider(entry.providerId)?.label ?? entry.providerId),
       model: entry.model,
       available: configured.has(entry.providerId),
     }));
@@ -1205,7 +1213,9 @@ export class ControlPlaneService {
       if (!(await this.configuredProviders()).has(model.providerId))
         throw new ServiceError(
           'run_model_unavailable',
-          `${findModelProvider(model.providerId)?.label ?? model.providerId} has no API key configured on this deployment`,
+          model.providerId === 'codex'
+            ? 'Set AGENTOS_CODEX_BIN and sign in to the Codex CLI with ChatGPT on this worker.'
+            : `${findModelProvider(model.providerId)?.label ?? model.providerId} has no API key configured on this deployment`,
           422,
         );
     }
@@ -1218,11 +1228,14 @@ export class ControlPlaneService {
 
   /** Providers this deployment holds a key for, stored or in the environment. */
   private async configuredProviders(): Promise<ReadonlySet<string>> {
-    return new Set(
+    const providers = new Set(
       (await this.listProviderCredentials())
         .filter((credential) => credential.source !== 'none')
         .map((credential) => credential.provider),
     );
+    const bin = this.environment.AGENTOS_CODEX_BIN?.trim();
+    if (bin && (await codexStatus(bin)) === 'ready') providers.add('codex');
+    return providers;
   }
 
   /**
@@ -2409,6 +2422,57 @@ export class ControlPlaneService {
     );
   }
 
+  async changeBacklog(
+    id: string,
+    itemId: string,
+    revision: number,
+    action: BacklogAction,
+  ): Promise<BacklogProjection> {
+    const key = persistenceId('backlog', id);
+    const backlog = await this.repository.getBacklog(key);
+    if (!backlog) throw new ServiceError('not_found', 'Backlog not found', 404);
+    const items = await this.repository.listBacklogItems(key, { limit: 100 });
+    const item = items.find((i) => i.id === itemId);
+    const changes = changeBacklogItem(items, itemId, action);
+    const recovery = item?.status === 'failed';
+    const conflict = () =>
+      new ServiceError(
+        'backlog_state_conflict',
+        'This queue changed or the task is no longer editable. Refresh and try again.',
+        409,
+      );
+    if (
+      !changes ||
+      backlog.status === 'completed' ||
+      revision !== (backlog.revision ?? 0) ||
+      (recovery && backlog.status !== 'paused')
+    )
+      throw conflict();
+    if (recovery && item.runId) {
+      const run = await this.repository.getRun(
+        persistenceId('run', item.runId),
+      );
+      if (!run || !['failed', 'cancelled'].includes(run.status))
+        throw conflict();
+    }
+    if (
+      !(await this.repository.commitBacklog({
+        id: key,
+        revision,
+        changes,
+        updatedAt: this.clock(),
+        status: recovery ? 'active' : backlog.status,
+        ...(!recovery && backlog.pausedReason
+          ? { pausedReason: backlog.pausedReason }
+          : {}),
+      }))
+    )
+      throw conflict();
+    const updated = await this.repository.getBacklog(key);
+    if (!updated) throw conflict();
+    return this.backlogProjection(updated);
+  }
+
   async setBacklogStatus(
     id: string,
     status: 'active' | 'paused',
@@ -2455,6 +2519,7 @@ export class ControlPlaneService {
     });
     return {
       id: backlog.id,
+      revision: backlog.revision ?? 0,
       projectId: backlog.projectId,
       title: redactText(backlog.title).slice(0, 200),
       status: backlog.status,
@@ -2464,6 +2529,12 @@ export class ControlPlaneService {
       items: items.map((item) => ({
         id: item.id,
         ordinal: item.ordinal,
+        description: redactText(item.description),
+        attempts: item.attempts?.length
+          ? item.attempts
+          : item.runId
+            ? [item.runId]
+            : [],
         title: redactText(item.title).slice(0, 200),
         status: item.status,
         ...(item.runId === undefined ? {} : { runId: item.runId }),
@@ -2485,13 +2556,19 @@ export class ControlPlaneService {
       { limit: 100 },
     );
     for (const backlog of backlogs) {
-      if (backlog.status !== 'active') continue;
+      if (backlog.status === 'completed') continue;
       const items = await this.repository.listBacklogItems(backlog.id, {
         limit: 100,
       });
       const runs = new Map<string, BacklogItemRun>();
       for (const item of items) {
-        if (item.runId === undefined) continue;
+        if (item.runId === undefined || item.status === 'skipped') continue;
+        if (
+          backlog.status === 'paused' &&
+          item.status !== 'running' &&
+          item.status !== 'failed'
+        )
+          continue;
         const run = await this.repository.getRun(
           persistenceId('run', item.runId),
         );
@@ -2508,66 +2585,78 @@ export class ControlPlaneService {
             : {}),
         });
       }
-      await this.settleBacklogItems(items, runs);
-      const settled = await this.repository.listBacklogItems(backlog.id, {
-        limit: 100,
+      const changes: BacklogItem[] = [];
+      const settled = items.map((item) => {
+        if (
+          !item.runId ||
+          (item.status !== 'running' && item.status !== 'failed')
+        )
+          return item;
+        const status = runs.get(item.runId)?.status;
+        if (!status) return item;
+        // The run detail page can resume an attempt in place as well.
+        const next: BacklogItem = {
+          ...item,
+          status:
+            status === 'cancelled' || status === 'failed'
+              ? 'failed'
+              : status === 'succeeded'
+                ? 'succeeded'
+                : 'running',
+        };
+        if (next.status !== item.status) changes.push(next);
+        return next;
       });
       const decision = advanceBacklog(backlog, settled, runs);
-      if (decision.kind === 'idle') continue;
-      if (decision.kind === 'complete') {
-        await this.repository.updateBacklogStatus({
+      const revision = backlog.revision ?? 0;
+      if (decision.kind === 'idle') {
+        if (changes.length)
+          await this.repository.commitBacklog({
+            id: backlog.id,
+            revision,
+            changes,
+            updatedAt: this.clock(),
+            // A pause prevents new claims. It must still reflect an
+            // in-flight attempt finishing or resuming on the run page.
+            status: backlog.status,
+            ...(settled.some((i) => i.status === 'failed')
+              ? { pausedReason: 'item_run_failed' }
+              : {}),
+          });
+        continue;
+      }
+      if (decision.kind !== 'dispatch') {
+        await this.repository.commitBacklog({
           id: backlog.id,
-          expected: ['active'],
-          status: 'completed',
+          revision,
+          changes,
           updatedAt: this.clock(),
+          ...(decision.kind === 'pause'
+            ? { status: 'paused', pausedReason: decision.reason }
+            : { status: 'completed' }),
         });
         continue;
       }
-      if (decision.kind === 'pause') {
-        await this.pauseBacklog(backlog.id, decision.reason);
+      // Claim before creating a run. An interrupted claim can be replayed
+      // with the same run ID. Give the original dispatcher time to attach.
+      const item = decision.item;
+      if (
+        item.status === 'running' &&
+        Date.parse(this.clock()) - Date.parse(item.updatedAt) < 30000
+      )
         continue;
-      }
-      await this.dispatchBacklogItem(
-        backlog,
-        decision.item,
-        decision.baseRunId,
-      );
-    }
-  }
-
-  private async pauseBacklog(id: BacklogId, reason: string): Promise<void> {
-    await this.repository.updateBacklogStatus({
-      id,
-      expected: ['active'],
-      status: 'paused',
-      pausedReason: reason,
-      updatedAt: this.clock(),
-    });
-  }
-
-  /** Mirrors a terminal run onto the item that produced it. */
-  private async settleBacklogItems(
-    items: readonly BacklogItem[],
-    runs: ReadonlyMap<string, BacklogItemRun>,
-  ): Promise<void> {
-    for (const item of items) {
-      if (item.runId === undefined || item.status !== 'running') continue;
-      const run = runs.get(item.runId);
-      if (run === undefined) continue;
-      if (run.status === 'succeeded' || run.status === 'failed')
-        await this.repository.updateBacklogItem({
-          id: item.id,
-          expected: ['running'],
-          status: run.status,
+      const claimed: BacklogItem = { ...item, status: 'running' };
+      if (
+        !(await this.repository.commitBacklog({
+          id: backlog.id,
+          revision,
+          changes: [...changes, claimed],
           updatedAt: this.clock(),
-        });
-      else if (run.status === 'cancelled')
-        await this.repository.updateBacklogItem({
-          id: item.id,
-          expected: ['running'],
-          status: 'failed',
-          updatedAt: this.clock(),
-        });
+          status: 'active',
+        }))
+      )
+        continue;
+      await this.dispatchBacklogItem(backlog, claimed, decision.baseRunId);
     }
   }
 
@@ -2576,47 +2665,58 @@ export class ControlPlaneService {
     item: BacklogItem,
     baseRunId: string | undefined,
   ): Promise<void> {
-    const revision = await this.repository.getLatestConfigRevision(
-      backlog.projectId,
-    );
-    if (revision === undefined) {
-      await this.pauseBacklog(backlog.id, 'project_unconfigured');
-      return;
-    }
+    const attempts = item.attempts ?? [];
+    const key = `backlog:${backlog.id}:task:${item.id}:attempt:${String(attempts.length + 1)}`;
+    const runId = this.generateId('run', `feature:${key}`);
+    let failure: string | undefined;
     try {
-      const run = await this.createFeatureRun(
-        `backlog:${backlog.id}:item:${String(item.ordinal)}`,
-        {
+      if (!(await this.repository.getRun(runId))) {
+        await this.startRunForProject(key, {
           projectId: backlog.projectId,
           title: item.title,
           description: item.description,
-          repositorySha: revision.repositorySha,
-          configDigest: revision.configDigest,
-          modelDigest: revision.modelDigest,
-          promptDigest: revision.promptDigest,
-          environmentDigest: revision.environmentDigest,
-          policyDigest: revision.policyDigest,
+          pipeline: 'feature',
           ...(baseRunId === undefined ? {} : { baseRunId }),
-        },
-      );
-      const attached = await this.repository.updateBacklogItem({
-        id: item.id,
-        expected: ['pending'],
-        status: 'running',
-        runId: run.id,
-        updatedAt: this.clock(),
-      });
-      // Another pass won the attach: it owns the run, and this one stops
-      // rather than pausing a backlog that is proceeding normally.
-      if (attached === undefined) return;
+        });
+      }
     } catch (error) {
-      // Creation refusals are the operator's business -- a chain that went
-      // stale, a configuration applied mid-backlog, a project that vanished.
-      // The code is the reason, and the backlog stops on it.
-      await this.pauseBacklog(
-        backlog.id,
-        error instanceof ServiceError ? error.code : 'dispatch_failed',
-      );
+      // A timeout after insertion is ambiguous. Only release a claim if
+      // there is definitely no durable run for this attempt.
+      if (!(await this.repository.getRun(runId)))
+        failure =
+          error instanceof ServiceError ? error.code : 'dispatch_failed';
+    }
+    // Edits to later tasks and an operator pause are legal during dispatch.
+    // Retry the attachment against the current revision without undoing them.
+    for (let pass = 0; pass < 3; pass++) {
+      const current = await this.repository.getBacklog(backlog.id);
+      if (!current) return;
+      const target = (
+        await this.repository.listBacklogItems(backlog.id, { limit: 100 })
+      ).find((entry) => entry.id === item.id);
+      if (
+        !target ||
+        target.status !== 'running' ||
+        target.runId ||
+        (target.attempts?.length ?? 0) !== attempts.length
+      )
+        return;
+      const pausedReason = failure ?? current.pausedReason;
+      if (
+        await this.repository.commitBacklog({
+          id: backlog.id,
+          revision: current.revision ?? 0,
+          updatedAt: this.clock(),
+          status: failure ? 'paused' : current.status,
+          ...(pausedReason ? { pausedReason } : {}),
+          changes: [
+            failure
+              ? { ...target, status: 'pending' }
+              : { ...target, runId, attempts: [...attempts, runId] },
+          ],
+        })
+      )
+        return;
     }
   }
 
@@ -2666,7 +2766,24 @@ export class ControlPlaneService {
         );
     }
     const chain = await this.resolveChain(requestInput, configRevision);
-    const runInput = inputForRun(idempotencyKey, requestInput, chain);
+    // Pin the choice on first submission. Replaying or resuming after a
+    // settings change must never switch a subscription job to API billing.
+    const original =
+      pipeline === 'feature' ? await this.repository.getRun(id) : undefined;
+    const modelOverride = original
+      ? record(original.input)?.modelOverride
+      : pipeline === 'feature'
+        ? ((await this.repository.getAppSettings())?.runModelId ?? null)
+        : undefined;
+    const runInput = {
+      ...(inputForRun(idempotencyKey, requestInput, chain) as Record<
+        string,
+        JsonValue
+      >),
+      ...(typeof modelOverride === 'string' || modelOverride === null
+        ? { modelOverride }
+        : {}),
+    };
     try {
       const created = await this.repository.createRunIdempotently(
         {

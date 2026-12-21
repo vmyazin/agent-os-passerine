@@ -8,12 +8,15 @@ const backlog = (
   overrides: Partial<BacklogProjection> = {},
 ): BacklogProjection => ({
   id: 'backlog-1',
+  revision: 0,
   projectId: 'project-1',
   title: 'Todo app',
   status: 'active',
   items: [
     {
       id: 'i1',
+      description: 'Test feature',
+      attempts: [],
       ordinal: 1,
       title: 'Add the store',
       status: 'succeeded',
@@ -21,12 +24,21 @@ const backlog = (
     },
     {
       id: 'i2',
+      description: 'Test feature',
+      attempts: [],
       ordinal: 2,
       title: 'List by due date',
       status: 'running',
       runId: 'run-2',
     },
-    { id: 'i3', ordinal: 3, title: 'Filter completed', status: 'pending' },
+    {
+      id: 'i3',
+      description: 'Test feature',
+      attempts: [],
+      ordinal: 3,
+      title: 'Filter completed',
+      status: 'pending',
+    },
   ],
   createdAt: '2026-08-23T12:00:00.000Z' as BacklogProjection['createdAt'],
   updatedAt: '2026-08-23T12:00:00.000Z' as BacklogProjection['updatedAt'],
@@ -96,6 +108,8 @@ describe('backlogView', () => {
         items: [
           {
             id: 'i1',
+            description: 'Test feature',
+            attempts: [],
             ordinal: 1,
             title: 'One',
             status: 'succeeded',
@@ -103,6 +117,8 @@ describe('backlogView', () => {
           },
           {
             id: 'i2',
+            description: 'Test feature',
+            attempts: [],
             ordinal: 2,
             title: 'Two',
             status: 'succeeded',

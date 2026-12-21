@@ -37,6 +37,11 @@ discards the edit; fix the code or the doc it was generated from and regenerate.
 
 ## Auto-load routing
 
+- Codex subscription setup or worker behavior → read
+  `docs/architecture/codex-subscription.md` first because sign-in, quota and local execution have separate checks.
+- Product direction or delegated execution → start with `docs/roadmap.md` and its
+  phase spec, because historical workflow docs describe older executors.
+
 - Project import, repository trust, source identity, or commit browsing → first
   read `docs/architecture/project-sources.md`, because the import registry grants
   inspection only and must not be mistaken for runtime or publication authority.
@@ -174,6 +179,7 @@ inventing fake people or orgs beyond the seed, skip it.
 - No agent attribution or "Generated with …" signature in commit messages.
 
 <!-- TRIGGER.DEV SKILLS START -->
+
 ## Trigger.dev agent skills
 
 This project has Trigger.dev agent skills installed in `.agents/skills/`. Before writing or changing Trigger.dev code (background tasks, scheduled tasks, realtime, or chat.agent AI agents), load the most relevant skill: `trigger-authoring-chat-agent`.

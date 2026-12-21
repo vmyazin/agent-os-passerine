@@ -14,6 +14,7 @@ import { formatDisplayDate } from '../../../src/ui/format-timestamp';
 import { PageToolbar } from '../../../src/ui/page-toolbar';
 import {
   BacklogStatusAction,
+  BacklogItemActions,
   CreateBacklogForm,
   DeleteBacklogAction,
 } from '../../../src/ui/backlog-forms';
@@ -226,14 +227,21 @@ export default async function ProjectDetailPage({
                     >
                       {backlog.status}
                     </span>
-                    <BacklogStatusAction
-                      backlogId={backlog.id}
-                      status={backlog.status}
-                    />
+                    {!backlog.items.some(
+                      (item) => item.status === 'failed',
+                    ) && (
+                      <BacklogStatusAction
+                        backlogId={backlog.id}
+                        status={backlog.status}
+                      />
+                    )}
                     <DeleteBacklogAction
                       backlogId={backlog.id}
                       deletable={backlog.items.every(
-                        (item) => item.runId === undefined,
+                        (item) =>
+                          item.runId === undefined &&
+                          !item.attempts.length &&
+                          item.status !== 'running',
                       )}
                     />
                   </span>
@@ -247,7 +255,7 @@ export default async function ProjectDetailPage({
                   </p>
                 )}
                 <ol className="backlog-items">
-                  {view.items.map((item) => (
+                  {view.items.map((item, index) => (
                     <li key={item.id}>
                       <span className="backlog-item-ordinal">
                         {item.ordinal}
@@ -267,6 +275,14 @@ export default async function ProjectDetailPage({
                         ) : null}
                         {item.state}
                       </span>
+                      <BacklogItemActions
+                        backlogId={backlog.id}
+                        revision={backlog.revision}
+                        item={backlog.items[index]!}
+                        up={backlog.items[index - 1]?.status === 'pending'}
+                        down={backlog.items[index + 1]?.status === 'pending'}
+                        canRecover={backlog.status === 'paused'}
+                      />
                     </li>
                   ))}
                 </ol>

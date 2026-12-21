@@ -16,6 +16,7 @@ import type { FeatureWorkflowResult } from './types.js';
 
 const runInputSchema = z
   .object({
+    modelOverride: z.string().max(255).nullable().optional(),
     idempotencyKey: z.string().min(1).max(256),
     title: z.string().min(1).max(200),
     description: z.string().min(1).max(20_000),

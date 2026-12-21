@@ -68,6 +68,7 @@ import type {
   WorkflowRunId,
   WorkflowRunUpdate,
   Backlog,
+  BacklogCommit,
   BacklogId,
   BacklogItem,
   BacklogItemId,
@@ -2161,6 +2162,36 @@ export class NeonDomainRepository implements DomainRepository {
     );
   }
 
+  async commitBacklog(request: BacklogCommit): Promise<boolean> {
+    // Neon HTTP has no interactive transaction. Fence both the queue and
+    // its changed rows in one statement, including a two-row ordinal swap.
+    if (
+      request.changes.some((item) => item.backlogId !== request.id) ||
+      new Set(request.changes.map((item) => item.id)).size !==
+        request.changes.length
+    )
+      return false;
+    const changed = await this.database.execute(sql`
+      with edits as materialized (
+        select * from jsonb_to_recordset(${JSON.stringify(request.changes)}::jsonb)
+          as e(id text, ordinal int, title text, description text, status text, "runId" text, attempts jsonb)
+      ), winner as (
+        update backlogs set revision = revision+1, status=${request.status},
+          paused_reason=${request.pausedReason ?? null}, updated_at=${request.updatedAt}
+        where id=${request.id} and revision=${request.revision}
+        and not exists (select 1 from edits e where not exists (
+          select 1 from backlog_items i where i.id=e.id and i.backlog_id=backlogs.id))
+        returning id
+      ), applied as (
+        update backlog_items i set title=e.title, description=e.description, ordinal=e.ordinal,
+          status=e.status::backlog_item_status, run_id=e."runId",
+          attempts=coalesce(e.attempts,'[]'::jsonb), updated_at=${request.updatedAt}
+        from edits e, winner w where i.id=e.id and i.backlog_id=w.id
+      ) select id from winner
+    `);
+    return executionRows(changed).length === 1;
+  }
+
   async createBacklog(backlog: Backlog): Promise<Backlog> {
     return mappedOne(
       await this.database
@@ -2212,6 +2243,7 @@ export class NeonDomainRepository implements DomainRepository {
       .update(backlogs)
       .set({
         status: request.status,
+        revision: sql`${backlogs.revision}+1`,
         // Leaving a stale reason on a resumed backlog would tell the
         // operator it is still stuck on something it is not.
         pausedReason:
@@ -2277,14 +2309,16 @@ export class NeonDomainRepository implements DomainRepository {
   }
 
   async deleteBacklog(id: BacklogId): Promise<boolean> {
-    // One statement, so a run attached between the check and the delete
-    // loses the race rather than losing its item: the NOT EXISTS is
-    // evaluated inside the same delete.
+    // A concurrent claim may commit while DELETE waits on the parent.
+    // Its new revision fences the old snapshot of the item subquery.
+    const current = await this.getBacklog(id);
+    if (!current) return false;
     const rows = await this.database
       .delete(backlogs)
       .where(
         and(
           eq(backlogs.id, id),
+          eq(backlogs.revision, current.revision ?? 0),
           notExists(
             this.database
               .select({ one: sql`1` })
@@ -2292,7 +2326,11 @@ export class NeonDomainRepository implements DomainRepository {
               .where(
                 and(
                   eq(backlogItems.backlogId, id),
-                  isNotNull(backlogItems.runId),
+                  or(
+                    isNotNull(backlogItems.runId),
+                    eq(backlogItems.status, 'running'),
+                    sql`jsonb_array_length(${backlogItems.attempts}) > 0`,
+                  ),
                 ),
               ),
           ),

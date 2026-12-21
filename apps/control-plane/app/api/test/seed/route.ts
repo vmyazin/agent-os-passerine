@@ -246,13 +246,59 @@ export async function POST(request: Request): Promise<Response> {
     ] as const;
     for (const [index, [title, status, runId]] of items.entries()) {
       await repository.createBacklogItemIdempotently({
-        id: persistenceId('backlogItem', `e2e-backlog-item-${String(index + 1)}`),
+        id: persistenceId(
+          'backlogItem',
+          `e2e-backlog-item-${String(index + 1)}`,
+        ),
         backlogId,
         ordinal: index + 1,
         title,
         description: `${title}.`,
         status,
         ...(runId === undefined ? {} : { runId }),
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
+  }
+  // Opt in so the additional failed run doesn't change dashboard counts
+  // in the normal scaffold fixture.
+  if (new URL(request.url).searchParams.get('recovery') === '1') {
+    const failedId = persistenceId('run', 'e2e-failed-export');
+    const queueId = persistenceId('backlog', 'e2e-recovery');
+    const task = {
+      title: 'Export completed todos',
+      description: 'Download a CSV with one row for each completed todo.',
+    };
+    if (!(await repository.getRun(failedId)))
+      await repository.createRun({
+        id: failedId,
+        projectId,
+        pipeline: 'feature',
+        status: 'failed',
+        input: task,
+        createdAt: at,
+        updatedAt: at,
+        completedAt: at,
+      });
+    if (!(await repository.getBacklog(queueId))) {
+      await repository.createBacklog({
+        id: queueId,
+        projectId,
+        title: 'CSV export',
+        status: 'paused',
+        pausedReason: 'item_run_failed',
+        createdAt: at,
+        updatedAt: at,
+      });
+      await repository.createBacklogItemIdempotently({
+        ...task,
+        id: persistenceId('backlogItem', 'e2e-recovery-item'),
+        backlogId: queueId,
+        ordinal: 1,
+        runId: failedId,
+        attempts: [failedId],
+        status: 'failed',
         createdAt: at,
         updatedAt: at,
       });

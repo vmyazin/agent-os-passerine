@@ -76,10 +76,13 @@ function pausedCopy(
     case 'item_failed':
       return {
         sentence: 'The item that was running did not finish successfully.',
-        action: 'Read its run, then resume to try the next item.',
+        action: 'Review the run, then retry this task or skip it to continue.',
       };
     case 'item_run_cancelled':
-      return { sentence: 'The item that was running was cancelled.' };
+      return {
+        sentence: 'The task was cancelled.',
+        action: 'Retry the task or skip it to continue.',
+      };
     case 'project_unconfigured':
       return {
         sentence:
@@ -113,11 +116,13 @@ export function backlogView(
     ...itemState(item, waitingRunIds),
   }));
   const done = items.filter((item) => item.emphasis === 'done').length;
+  const skipped = backlog.items.filter((i) => i.status === 'skipped').length;
   const active = items.find((item) => item.emphasis === 'active');
   const attention = items.find((item) => item.emphasis === 'attention');
   const current = attention ?? active;
   const progress =
     `${String(done)} of ${String(items.length)} done` +
+    (skipped ? ` · ${String(skipped)} skipped` : '') +
     (current === undefined ? '' : ` · ${current.state}: ${current.title}`);
   return {
     items,

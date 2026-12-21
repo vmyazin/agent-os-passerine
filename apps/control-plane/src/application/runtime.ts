@@ -609,20 +609,24 @@ function localDirectDispatchFromEnv() {
   const handlerOnce = () =>
     (composed ??= createLocalDirectFeatureWorkflowFromEnv(process.env));
 
-  const localDispatcher = createLocalDirectDispatcher({
-    handler: {
-      // The dispatcher builds the very payload and execution context the
-      // Trigger task builds (`feature-task-payload-v1`); the structural
-      // `unknown` on its side only keeps the Trigger types out of a process
-      // that has left Trigger behind.
-      run: async (payload, execution) =>
-        (await handlerOnce()).run(
-          payload as Parameters<LocalDirectFeatureWorkflow['run']>[0],
-          execution as Parameters<LocalDirectFeatureWorkflow['run']>[1],
-        ),
-    },
-  });
-  localDispatcherSlot().current = localDispatcher;
+  // API requests and reconciliation build separate outboxes. Replacing the
+  // dispatcher here would lose active references and multiply the worker cap.
+  const configured = process.env.AGENTOS_LOCAL_CONCURRENCY?.trim();
+  const maxConcurrentProjects = configured ? Number(configured) : 2;
+  if (!Number.isSafeInteger(maxConcurrentProjects) || maxConcurrentProjects < 1)
+    throw new Error('AGENTOS_LOCAL_CONCURRENCY must be a positive integer');
+  const localDispatcher = (localDispatcherSlot().current ??=
+    createLocalDirectDispatcher({
+      maxConcurrentProjects,
+      handler: {
+        // Keep the adapter's structural handler independent of the workflow types.
+        run: async (payload, execution) =>
+          (await handlerOnce()).run(
+            payload as Parameters<LocalDirectFeatureWorkflow['run']>[0],
+            execution as Parameters<LocalDirectFeatureWorkflow['run']>[1],
+          ),
+      },
+    }));
   const outbox = createDurableTriggerOutbox({
     checkpoints,
     trigger: localDispatcher,
@@ -798,5 +802,7 @@ export function resetControlPlaneServiceForTests(): void {
     throw new Error('control-plane service reset is test-only');
   }
   service = undefined;
+  delete localDispatcherSlot().current;
+  delete recoveryStarted().current;
   githubProjectSources = undefined;
 }

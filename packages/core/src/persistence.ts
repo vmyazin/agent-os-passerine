@@ -41,6 +41,7 @@ export type BacklogItemId = PersistenceId<'backlogItem'>;
 
 import type {
   Backlog,
+  BacklogCommit,
   BacklogItem,
   BacklogItemStatus,
   BacklogStatus,
@@ -720,6 +721,7 @@ export interface DomainRepository {
     page?: ListPage<TimestampListCursor<GoalProgressId>>,
   ): Promise<readonly GoalProgress[]>;
 
+  commitBacklog(request: BacklogCommit): Promise<boolean>;
   createBacklog(backlog: Backlog): Promise<Backlog>;
   getBacklog(id: BacklogId): Promise<Backlog | undefined>;
   listBacklogs(

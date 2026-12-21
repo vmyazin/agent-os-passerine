@@ -3000,6 +3000,26 @@ describe('three-step pipeline', () => {
     expect(stepKeys).not.toContain('review-after-fix');
   });
 
+  it('stops before publication if a Codex review fails', async () => {
+    const f = await fixture();
+    const outputs = [...f.stepOutputs];
+    outputs[4] = { artifacts: [], data: { not: 'a review' } };
+    const runtime = new FakeRuntime(outputs);
+    const published: unknown[] = [];
+    const subscriptionRoles = {
+      ...roles,
+      review: {
+        ...roles.review!,
+        agent: { ...roles.review!.agent, modelProvider: 'codex' },
+      },
+    };
+    const result = await createDurableFeatureWorkflow(
+      dependenciesFor(f, runtime, subscriptionRoles, published),
+    ).run(input);
+    expect(result.status).toBe('failed');
+    expect(published).toHaveLength(0);
+  });
+
   it('publishes verified work when the review session fails, and records why', async () => {
     const f = await fixture();
     const outputs = [...f.stepOutputs];

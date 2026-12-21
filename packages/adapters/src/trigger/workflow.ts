@@ -2741,7 +2741,9 @@ export function createDurableFeatureWorkflow(
         // shows it. A run is not failed for a reviewer's opinion -- the
         // 2026-09-02 run that motivated this was blocked by a claim about
         // `??` that was true of `||` -- nor for a review session that dies.
-        // Cancellation is the one thing that still stops the run here.
+        // Cancellation still stops the run. A subscription worker also
+        // stops on a failed review session so loss of login or quota
+        // cannot turn into permission to publish without a review.
         if (dependencies.roles.review !== undefined) {
           try {
             const review = await runAgentStep(
@@ -2777,6 +2779,8 @@ export function createDurableFeatureWorkflow(
               error instanceof WorkflowPermanentError &&
               error.message === 'run_cancelled'
             )
+              throw error;
+            if (dependencies.roles.review.agent.modelProvider === 'codex')
               throw error;
             await recordAdvisoryReviewFailure(dependencies, workflow, error);
             await assertContinuable(dependencies, workflow, deadlineMs);

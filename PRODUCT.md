@@ -1,5 +1,8 @@
 # Product
 
+See the [vision](docs/vision.md) and [roadmap](docs/roadmap.md) for how
+the current feature workflow grows into project-level delegation.
+
 ## Register
 
 product

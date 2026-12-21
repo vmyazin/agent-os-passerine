@@ -1,18 +1,20 @@
 // packages/core/src/backlog.ts
-import type { BacklogId, BacklogItemId, IsoTimestamp, ProjectId } from './persistence.js';
+import type {
+  BacklogId,
+  BacklogItemId,
+  IsoTimestamp,
+  ProjectId,
+} from './persistence.js';
 
 export type BacklogStatus = 'active' | 'paused' | 'completed';
 
 export type BacklogItemStatus =
-  | 'pending'
-  | 'running'
-  | 'succeeded'
-  | 'skipped'
-  | 'failed';
+  'pending' | 'running' | 'succeeded' | 'skipped' | 'failed';
 
 export interface Backlog {
   readonly id: BacklogId;
   readonly projectId: ProjectId;
+  readonly revision?: number;
   readonly title: string;
   readonly status: BacklogStatus;
   readonly pausedReason?: string;
@@ -28,6 +30,7 @@ export interface BacklogItem {
   readonly description: string;
   readonly status: BacklogItemStatus;
   readonly runId?: string;
+  readonly attempts?: readonly string[];
   readonly createdAt: IsoTimestamp;
   readonly updatedAt: IsoTimestamp;
 }
@@ -41,12 +44,7 @@ export interface BacklogItem {
 export interface BacklogItemRun {
   readonly runId: string;
   readonly status:
-    | 'pending'
-    | 'running'
-    | 'waiting'
-    | 'succeeded'
-    | 'failed'
-    | 'cancelled';
+    'pending' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled';
   readonly publishedBranch?: string;
   readonly publishedCommitSha?: string;
 }
@@ -124,7 +122,8 @@ export function advanceBacklog(
     if (previousRunId === undefined) return { kind: 'dispatch', item };
 
     const base = runs.get(previousRunId);
-    if (base === undefined) return { kind: 'pause', reason: 'base_run_missing' };
+    if (base === undefined)
+      return { kind: 'pause', reason: 'base_run_missing' };
     if (
       base.publishedBranch === undefined ||
       base.publishedCommitSha === undefined
@@ -134,4 +133,76 @@ export function advanceBacklog(
   }
 
   return { kind: 'complete' };
+}
+
+export type BacklogAction =
+  | { action: 'edit'; title: string; description: string }
+  | { action: 'up' | 'down' | 'skip' | 'retry' };
+
+export interface BacklogCommit {
+  readonly id: BacklogId;
+  readonly revision: number;
+  readonly status: BacklogStatus;
+  readonly pausedReason?: string;
+  readonly updatedAt: IsoTimestamp;
+  readonly changes: readonly BacklogItem[];
+}
+
+/** Only the server chooses which rows to replace. A move swaps pending
+ * neighbors and cannot move a task across a failed or running dependency. */
+export function changeBacklogItem(
+  items: readonly BacklogItem[],
+  id: string,
+  action: BacklogAction,
+): BacklogItem[] | undefined {
+  const item = items.find((entry) => entry.id === id);
+  if (!item) return;
+  if (item.status === 'failed') {
+    if (action.action === 'skip') return [{ ...item, status: 'skipped' }];
+    if (action.action !== 'retry') return;
+    const { runId, ...rest } = item;
+    return [
+      {
+        ...rest,
+        attempts: item.attempts ?? (runId ? [runId] : []),
+        status: 'pending',
+      },
+    ];
+  }
+  if (item.status !== 'pending' || item.runId !== undefined) return;
+  switch (action.action) {
+    case 'skip':
+      return [{ ...item, status: 'skipped' }];
+    case 'retry':
+      return;
+    case 'edit': {
+      const title = action.title.trim(),
+        description = action.description.trim();
+      if (
+        !title ||
+        !description ||
+        title.length > 200 ||
+        description.length > 10000
+      )
+        return;
+      return [{ ...item, title, description }];
+    }
+    case 'up':
+    case 'down': {
+      const step = action.action === 'up' ? -1 : 1;
+      const neighbor = items.find(
+        (entry) => entry.ordinal === item.ordinal + step,
+      );
+      if (
+        !neighbor ||
+        neighbor.status !== 'pending' ||
+        neighbor.runId !== undefined
+      )
+        return;
+      return [
+        { ...item, ordinal: neighbor.ordinal },
+        { ...neighbor, ordinal: item.ordinal },
+      ];
+    }
+  }
 }

@@ -127,6 +127,19 @@ export const SELECTABLE_MODELS: readonly SelectableModel[] = [
   },
 ];
 
+// A local worker uses the signed-in plan. It has no API key form or
+// metered token prices. The CLI selects the account's default model.
+export const CODEX_SUBSCRIPTION: SelectableModel = {
+  id: 'codex/chatgpt',
+  label: 'Codex · ChatGPT subscription',
+  providerId: 'codex',
+  model: 'codex-default',
+  inputMicrodollarsPerMillionTokens: 0,
+  outputMicrodollarsPerMillionTokens: 0,
+  runtimeMicrodollarsPerMinute: 0,
+};
+
 export function findSelectableModel(id: string): SelectableModel | undefined {
+  if (id === CODEX_SUBSCRIPTION.id) return CODEX_SUBSCRIPTION;
   return SELECTABLE_MODELS.find((entry) => entry.id === id);
 }

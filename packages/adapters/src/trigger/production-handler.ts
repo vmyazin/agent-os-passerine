@@ -571,28 +571,6 @@ export async function createProductionFeatureWorkflowFromEnv(
           transports: modelProviderTransports(environment, repository),
         })
       : undefined;
-  // The local profile's one runtime. Same provider implementation as `kimi`,
-  // but serving every model provider the environment has a key for, and
-  // reaching the artifact MCP through a function call rather than the network.
-  const processProvider =
-    local === undefined
-      ? undefined
-      : createKimiRuntimeProvider({
-          ownershipSecret,
-          sandboxRoot: local.sandboxRoot,
-          transports: modelProviderTransports(environment, repository),
-          resolveFile: kimiAccessStore.resolveFile,
-          artifactMcp: {
-            url: artifactMcpUrl,
-            resolveCredential: kimiAccessStore.resolveCredential,
-            fetchImpl: local.artifactMcpFetch,
-          },
-          accessCleanup: (input) =>
-            kimiAccessStore.discard({
-              fileIds: input.resources.map((resource) => resource.fileId),
-              credentialRefs: input.credentialRefs,
-            }),
-        });
   const verificationRegistryHosts = z
     .array(
       z
@@ -751,13 +729,23 @@ export async function createProductionFeatureWorkflowFromEnv(
         }))(await loadSource(projectId, runId, repositorySha)),
     },
     workflowForSnapshot: async (storedSnapshot: ConfigSnapshot, execution) => {
+      const run = await repository.getRun(storedSnapshot.runId);
+      if (run === undefined) throw new Error('workflow run is unavailable');
+      const { modelOverride } = z
+        .object({ modelOverride: z.string().nullable().optional() })
+        .parse(run.input);
       // The globally selected model, applied to the snapshot rather than to
       // either reader of it, so the parsed config and the role definitions
       // below cannot disagree about which model this run uses.
-      const snapshot = withGlobalRunModel(
-        storedSnapshot,
-        (await repository.getAppSettings())?.runModelId,
-      );
+      const selectedModel =
+        modelOverride === undefined
+          ? (await repository.getAppSettings())?.runModelId
+          : (modelOverride ?? undefined);
+      if (selectedModel === 'codex/chatgpt' && !local)
+        throw new Error(
+          'Codex subscription requires the local-direct executor.',
+        );
+      const snapshot = withGlobalRunModel(storedSnapshot, selectedModel);
       const config = parseAgentOsConfig(snapshot.config);
       // Per-snapshot selection between the GitHub-backed and local-git
       // publication paths (see composePublicationTarget). Neither branch
@@ -776,6 +764,37 @@ export async function createProductionFeatureWorkflowFromEnv(
         deploymentVerificationPolicy,
       );
       const allowedCommands = new Set(verification.trustedTestCommands);
+      // Isolate agent and environment registries. Two projects can both name
+      // a role "implementer" but select different providers and prompts.
+      const processProvider =
+        local === undefined
+          ? undefined
+          : createKimiRuntimeProvider({
+              ownershipSecret,
+              sandboxRoot: local.sandboxRoot,
+              ...(environment.AGENTOS_CODEX_BIN?.trim()
+                ? {
+                    codex: {
+                      bin: environment.AGENTOS_CODEX_BIN.trim(),
+                      policy: policy(config),
+                      testCommands: allowedCommands,
+                    },
+                  }
+                : {}),
+              transports: modelProviderTransports(environment, repository),
+              resolveFile: kimiAccessStore.resolveFile,
+              artifactMcp: {
+                url: artifactMcpUrl,
+                resolveCredential: kimiAccessStore.resolveCredential,
+                fetchImpl: local.artifactMcpFetch,
+              },
+              accessCleanup: (input) =>
+                kimiAccessStore.discard({
+                  fileIds: input.resources.map((resource) => resource.fileId),
+                  credentialRefs: input.credentialRefs,
+                }),
+            });
+
       const verifier = createTrustedWorkflowVerifier({
         policy: policy(config),
         artifacts,
@@ -893,8 +912,6 @@ export async function createProductionFeatureWorkflowFromEnv(
           ? {}
           : { verificationCapableKeys: new Set(['process']) }),
       });
-      const run = await repository.getRun(snapshot.runId);
-      if (run === undefined) throw new Error('workflow run is unavailable');
       const projectManagedProvider = managedProvider?.forProject(run.projectId);
       // Only wrap the managed provider in the routing facade when this run's
       // config actually routes at least one role to kimi -- the facade

@@ -15,6 +15,7 @@ import type {
   Approval,
   ApprovalId,
   Backlog,
+  BacklogCommit,
   BacklogId,
   BacklogItem,
   BacklogItemId,
@@ -1842,6 +1843,48 @@ export class InMemoryDomainRepository implements DomainRepository {
     );
   }
 
+  async commitBacklog(request: BacklogCommit): Promise<boolean> {
+    const current = this.#backlogs.get(request.id);
+    if (!current || (current.revision ?? 0) !== request.revision) return false;
+    const ids = new Set<string>(request.changes.map((item) => item.id));
+    if (ids.size !== request.changes.length) return false;
+    const positions = new Set<number>();
+    for (const item of request.changes) {
+      const previous = this.#backlogItems.get(item.id);
+      if (item.backlogId !== request.id || previous?.backlogId !== request.id)
+        return false;
+      const owner = this.#backlogItemOrdinals.get(
+        request.id + '\u0000' + String(item.ordinal),
+      );
+      if (positions.has(item.ordinal) || (owner && !ids.has(owner)))
+        return false;
+      positions.add(item.ordinal);
+      const other = item.runId && this.#backlogItemRuns.get(item.runId);
+      if (other && other !== item.id) return false;
+    }
+    const updated = {
+      ...current,
+      revision: request.revision + 1,
+      status: request.status,
+      updatedAt: request.updatedAt,
+    };
+    if (request.pausedReason === undefined) delete updated.pausedReason;
+    else updated.pausedReason = request.pausedReason;
+    this.#backlogs.set(request.id, updated);
+    for (const item of request.changes) {
+      this.#backlogItems.set(
+        item.id,
+        copy({ ...item, updatedAt: request.updatedAt }),
+      );
+      this.#backlogItemOrdinals.set(
+        request.id + '\u0000' + String(item.ordinal),
+        item.id,
+      );
+      if (item.runId) this.#backlogItemRuns.set(item.runId, item.id);
+    }
+    return true;
+  }
+
   async createBacklog(backlog: Backlog): Promise<Backlog> {
     requireEntry(this.#projects, backlog.projectId, 'Project');
     return insertUnique(this.#backlogs, backlog.id, backlog, 'Backlog');
@@ -1887,6 +1930,7 @@ export class InMemoryDomainRepository implements DomainRepository {
       return undefined;
     const updated: Backlog = {
       ...existing,
+      revision: (existing.revision ?? 0) + 1,
       status: request.status,
       // A backlog that is no longer paused carries no stale reason.
       ...(request.status === 'paused' && request.pausedReason !== undefined
@@ -1952,7 +1996,15 @@ export class InMemoryDomainRepository implements DomainRepository {
     const items = [...this.#backlogItems.values()].filter(
       (item) => item.backlogId === id,
     );
-    if (items.some((item) => item.runId !== undefined)) return false;
+    if (
+      items.some(
+        (item) =>
+          item.runId !== undefined ||
+          item.status === 'running' ||
+          item.attempts?.length,
+      )
+    )
+      return false;
     for (const item of items) {
       this.#backlogItems.delete(item.id);
       this.#backlogItemOrdinals.delete(

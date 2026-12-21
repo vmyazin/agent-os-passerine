@@ -28,7 +28,13 @@ function normalizeTimestampDriverValue(value: Date | string): IsoTimestamp {
     /(T\d{2}:\d{2}:\d{2})(?=Z|[+-])/,
     '$1.000000',
   );
-  return isoTimestamp(withFraction.replace(/\+00:00$/, 'Z'));
+  // Date normalizes the offset but discards sub-millisecond digits.
+  const fraction = withFraction.split('.')[1]!.split(/[Z+-]/)[0]!;
+  return isoTimestamp(
+    new Date(withFraction).toISOString().slice(0, -1) +
+      fraction.padEnd(6, '0').slice(3) +
+      'Z',
+  );
 }
 
 const instantType = customType<{
@@ -860,6 +866,7 @@ export const backlogs = pgTable(
       .references(() => projects.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
     status: backlogStatus('status').notNull(),
+    revision: integer('revision').notNull().default(0),
     pausedReason: text('paused_reason'),
     createdAt: instant('created_at').notNull(),
     updatedAt: instant('updated_at').notNull(),
@@ -884,6 +891,10 @@ export const backlogItems = pgTable(
     title: text('title').notNull(),
     description: text('description').notNull(),
     status: backlogItemStatus('status').notNull(),
+    attempts: jsonb('attempts')
+      .$type<readonly string[]>()
+      .notNull()
+      .default([]),
     // One run per item, and one item per run: the second constraint is what
     // makes a racing dispatch produce one run instead of two.
     runId: text('run_id').references(() => workflowRuns.id, {

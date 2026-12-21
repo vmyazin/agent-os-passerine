@@ -1158,6 +1158,32 @@ runtime: { provider: local }
     ).rejects.toMatchObject({ code: 'unknown_model_provider', status: 422 });
   });
 
+  it('requires an explicit subscription and pins the selected model across replay', async () => {
+    const repository = new InMemoryDomainRepository();
+    await repository.createProject({
+      id: persistenceId('project', feature.projectId),
+      name: 'Project',
+      createdAt: now,
+      updatedAt: now,
+    });
+    const service = createService(repository, undefined, {
+      OPENAI_API_KEY: 'irrelevant',
+    });
+    await expect(service.updateRunModel('codex/chatgpt')).rejects.toMatchObject(
+      { code: 'run_model_unavailable' },
+    );
+    await repository.upsertAppSettings({
+      runModelId: 'codex/chatgpt',
+      updatedAt: now,
+    });
+    const run = await service.createFeatureRun('pin', feature);
+    await service.updateRunModel(undefined);
+    expect(await service.createFeatureRun('pin', feature)).toEqual(run);
+    expect(
+      (await repository.getRun(persistenceId('run', run.id)))?.input,
+    ).toMatchObject({ modelOverride: 'codex/chatgpt' });
+  });
+
   it('offers the model catalog and remembers the chosen one', async () => {
     const repository = new InMemoryDomainRepository();
     const service = createService(repository);
@@ -2842,6 +2868,133 @@ runtime: { provider: local }
     });
     return { repository, service, applied, backlog };
   };
+
+  it('reclaims a dispatch interrupted before run creation exactly once', async () => {
+    const { service, applied, backlog, repository } = await configured();
+    const id = persistenceId('backlog', backlog.id);
+    const [item] = await repository.listBacklogItems(id);
+    await repository.commitBacklog({
+      id,
+      revision: 0,
+      status: 'active',
+      updatedAt: isoTimestamp('2026-08-17T11:58:00.000Z'),
+      changes: [{ ...item!, status: 'running' }],
+    });
+    await Promise.all([
+      service.advanceBacklogs(applied.projectId),
+      service.advanceBacklogs(applied.projectId),
+    ]);
+    const [queue] = await service.listBacklogs(applied.projectId);
+    expect(queue!.items[0]!.attempts).toHaveLength(1);
+    expect(
+      await repository.listRuns({
+        projectId: persistenceId('project', applied.projectId),
+      }),
+    ).toHaveLength(1);
+  });
+
+  it('keeps task identity through edits and claims exactly the reordered task', async () => {
+    const { service, applied, backlog, repository } = await configured();
+    const id = backlog.items[1]!.id;
+    const edited = await service.changeBacklog(backlog.id, id, 0, {
+      action: 'edit',
+      title: 'First now',
+      description: 'Updated',
+    });
+    await expect(
+      service.changeBacklog(backlog.id, id, 0, { action: 'skip' }),
+    ).rejects.toMatchObject({ status: 409 });
+    const ordered = await service.changeBacklog(
+      backlog.id,
+      id,
+      edited.revision,
+      { action: 'up' },
+    );
+    expect(ordered.items[0]).toMatchObject({ id, title: 'First now' });
+    await Promise.all([
+      service.advanceBacklogs(applied.projectId),
+      service.advanceBacklogs(applied.projectId),
+    ]);
+    const queue = (await service.listBacklogs(applied.projectId))[0]!;
+    expect(queue.items[0]).toMatchObject({ status: 'running', id });
+    await expect(
+      service.changeBacklog(queue.id, id, queue.revision, { action: 'skip' }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      await repository.listRuns({
+        projectId: persistenceId('project', applied.projectId),
+      }),
+    ).toHaveLength(1);
+  });
+
+  it('retains cancelled attempts and retries on the last verified commit', async () => {
+    const { service, repository, applied } = await configured();
+    const read = async () =>
+      (await service.listBacklogs(applied.projectId))[0]!;
+    await service.advanceBacklogs(applied.projectId);
+    const base = (await read()).items[0]!.runId!;
+    await repository.transitionRun(
+      persistenceId('run', base),
+      ['pending'],
+      {
+        status: 'succeeded',
+        output: {
+          publishedBranch: 'agentos/base',
+          publishedCommitSha: 'c'.repeat(40),
+        },
+        updatedAt: now,
+        completedAt: now,
+      },
+      0,
+    );
+    await service.advanceBacklogs(applied.projectId);
+    const first = (await read()).items[1]!;
+    await repository.transitionRun(
+      persistenceId('run', first.runId!),
+      ['pending'],
+      { status: 'cancelled', updatedAt: now, completedAt: now },
+      0,
+    );
+    await service.advanceBacklogs(applied.projectId);
+    const failed = await read();
+    expect(failed.status).toBe('paused');
+    await service.changeBacklog(failed.id, first.id, failed.revision, {
+      action: 'retry',
+    });
+    await service.advanceBacklogs(applied.projectId);
+    const next = (await read()).items[1]!;
+    expect(next.runId).not.toBe(first.runId);
+    expect(next.attempts).toEqual([first.runId, next.runId]);
+    expect(
+      (await repository.getRun(persistenceId('run', next.runId!)))?.input,
+    ).toMatchObject({
+      chain: { baseRunId: base, baseCommitSha: 'c'.repeat(40) },
+    });
+  });
+
+  it('skips a failed task only on explicit request', async () => {
+    const { service, repository, applied } = await configured();
+    const read = async () =>
+      (await service.listBacklogs(applied.projectId))[0]!;
+    await service.advanceBacklogs(applied.projectId);
+    const first = (await read()).items[0]!;
+    await repository.transitionRun(
+      persistenceId('run', first.runId!),
+      ['pending'],
+      { status: 'failed', updatedAt: now, completedAt: now },
+      0,
+    );
+    await service.advanceBacklogs(applied.projectId);
+    const failed = await read();
+    await service.changeBacklog(failed.id, first.id, failed.revision, {
+      action: 'skip',
+    });
+    await service.advanceBacklogs(applied.projectId);
+    expect((await read()).items.map((i) => i.status)).toEqual([
+      'skipped',
+      'running',
+    ]);
+  });
 
   it('dispatches the first item, and only the first, until it finishes', async () => {
     const { service, backlog, applied } = await configured();

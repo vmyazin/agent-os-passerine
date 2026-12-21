@@ -1,5 +1,6 @@
 import { persistenceId, type DomainRepository } from '@agentos/core';
 
+import { waitForLocalApproval } from './project-scheduler.js';
 import type { TriggerApprovalWaiter } from '../trigger/types.js';
 
 export interface LocalApprovalWaiterOptions {
@@ -60,7 +61,6 @@ export function createLocalApprovalWaiter(
     1,
     options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
   );
-  const abortSignal = options.signal;
   // Keyed by the waiter id so a wake for an id nobody waits on is a no-op.
   const listeners = new Map<string, Set<() => void>>();
 
@@ -101,7 +101,7 @@ export function createLocalApprovalWaiter(
    * One quiet interval: resolves on a wake, on the poll tick, or on shutdown.
    * `dispose` clears the timer and the listeners, so nothing outlives the wait.
    */
-  const quietInterval = (id: string) => {
+  const quietInterval = (id: string, abortSignal?: AbortSignal) => {
     let settle: () => void = () => undefined;
     const promise = new Promise<void>((resolve) => {
       settle = resolve;
@@ -133,19 +133,25 @@ export function createLocalApprovalWaiter(
     },
     async wait(id) {
       const approvalId = approvalIdFromWaiterId(id);
-      for (;;) {
-        if (abortSignal?.aborted === true)
-          throw new Error('local approval wait was aborted during shutdown');
-        // Subscribed before the read so a wake that lands mid-read is not lost.
-        const quiet = quietInterval(id);
-        try {
-          const outcome = await evaluate(approvalId);
-          if (outcome !== undefined) return outcome;
-          await quiet.promise;
-        } finally {
-          quiet.dispose();
+      return waitForLocalApproval(async (signal) => {
+        const abortSignal =
+          signal && options.signal
+            ? AbortSignal.any([signal, options.signal])
+            : (signal ?? options.signal);
+        for (;;) {
+          if (abortSignal?.aborted === true)
+            throw new Error('local approval wait was aborted during shutdown');
+          // Subscribed before the read so a wake that lands mid-read is not lost.
+          const quiet = quietInterval(id, abortSignal);
+          try {
+            const outcome = await evaluate(approvalId);
+            if (outcome !== undefined) return outcome;
+            await quiet.promise;
+          } finally {
+            quiet.dispose();
+          }
         }
-      }
+      });
     },
     async wake(id) {
       // Wake-only. The resumed workflow reads the authoritative decision.

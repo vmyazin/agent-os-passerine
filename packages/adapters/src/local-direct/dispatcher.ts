@@ -15,6 +15,7 @@ import {
   type WorkflowCheckpointStore,
 } from '../trigger/types.js';
 import { RUN_RESUMED_EVENT } from '../trigger/workflow.js';
+import { createProjectScheduler } from './project-scheduler.js';
 
 /**
  * The feature task handler, seen through the narrowest hole that lets this
@@ -29,6 +30,8 @@ export interface LocalDirectTaskHandler {
 
 export interface LocalDirectDispatcherOptions {
   readonly handler: LocalDirectTaskHandler;
+  /** Active projects in this process. Approval waits do not use capacity. */
+  readonly maxConcurrentProjects?: number;
   readonly clock?: () => string | Date;
   readonly deploymentVersion?: string;
   /** Delay before the single transient retry. Defaults to one second. */
@@ -165,10 +168,8 @@ export function createLocalDirectDispatcher(
   const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
   const deploymentVersion =
     options.deploymentVersion ?? DEFAULT_DEPLOYMENT_VERSION;
-  // One execution at a time. The budget admission function is the real
-  // authority on concurrency; this chain is only a runaway guard, so a queue
-  // of promises is enough.
-  let queue: Promise<void> = Promise.resolve();
+  const schedule = createProjectScheduler(options.maxConcurrentProjects ?? 2);
+  const pending = new Set<Promise<void>>();
   let closed = false;
 
   const now = (): string => {
@@ -243,20 +244,9 @@ export function createLocalDirectDispatcher(
     }
   }
 
-  function schedule(ref: string, execution: LocalDirectExecution): void {
-    // Nothing may escape into an unhandled rejection: this promise is the tail
-    // of a chain no caller awaits.
-    queue = queue.then(async () => {
-      try {
-        await invoke(ref, execution);
-      } catch (error) {
-        fail(execution, errorMessage(error));
-      }
-    });
-  }
-
   function start(
     runId: string,
+    projectId: string,
     resumeGeneration: number,
   ): { readonly externalRunRef: string } {
     if (closed) throw new LocalDirectDispatcherClosedError(runId);
@@ -274,7 +264,12 @@ export function createLocalDirectDispatcher(
       attempts: 0,
     };
     executions.set(ref, execution);
-    schedule(ref, execution);
+    const task = schedule(projectId, execution.controller.signal, () =>
+      invoke(ref, execution),
+    )
+      .catch((error) => fail(execution, errorMessage(error)))
+      .finally(() => pending.delete(task));
+    pending.add(task);
     return { externalRunRef: ref };
   }
 
@@ -282,8 +277,8 @@ export function createLocalDirectDispatcher(
     // `attempt` is part of the port and deliberately unused: Trigger needs it
     // to mint a fresh idempotency key, while a local reference is already
     // unique per run and generation.
-    async startFeature(runId, _projectId, _attempt, resumeGeneration = 0) {
-      return start(runId, resumeGeneration);
+    async startFeature(runId, projectId, _attempt, resumeGeneration = 0) {
+      return start(runId, projectId, resumeGeneration);
     },
     async startGoal(runId) {
       throw new LocalDirectGoalUnsupportedError(runId);
@@ -309,10 +304,10 @@ export function createLocalDirectDispatcher(
       executions.get(externalRunRef)?.controller.abort();
     },
     async settled() {
-      await queue;
+      await Promise.all(pending);
     },
     async idle() {
-      await queue;
+      await Promise.all(pending);
     },
     isRunActive(runId) {
       for (const [ref, execution] of executions) {
@@ -338,7 +333,7 @@ export function createLocalDirectDispatcher(
       closed = true;
       for (const execution of executions.values())
         if (execution.status === 'executing') execution.controller.abort();
-      await queue;
+      await Promise.all(pending);
     },
   };
   return Object.freeze(dispatcher);

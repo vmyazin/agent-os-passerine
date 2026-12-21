@@ -190,10 +190,28 @@ export const configurationPlanSchema = z
   })
   .strict();
 
+export const changeBacklogSchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    itemId: id,
+    change: z.union([
+      z
+        .object({
+          action: z.literal('edit'),
+          title: z.string().trim().min(1).max(200),
+          description: z.string().trim().min(1).max(10000),
+        })
+        .strict(),
+      z.object({ action: z.enum(['up', 'down', 'skip', 'retry']) }).strict(),
+    ]),
+  })
+  .strict();
+
 export const backlogProjectionSchema = z
   .object({
     id: id,
     projectId: id,
+    revision: z.number().int().nonnegative(),
     title: z.string(),
     status: z.enum(['active', 'paused', 'completed']),
     pausedReason: z.string().max(200).optional(),
@@ -201,6 +219,8 @@ export const backlogProjectionSchema = z
       z
         .object({
           id: id,
+          attempts: z.array(z.string()),
+          description: z.string(),
           ordinal: z.number().int().positive(),
           title: z.string(),
           status: z.enum([

@@ -18,6 +18,7 @@ import {
 import { z } from 'zod';
 
 import { ARTIFACT_MCP_PROTOCOL_VERSION } from '../artifacts/mcp.js';
+import { runCodexWorker, type CodexWorkerConfig } from '../codex/worker.js';
 import { runKimiAgentLoop } from './loop.js';
 import { createKimiSandbox, type KimiSandbox } from './sandbox.js';
 import { createKimiHttpTransport } from './transport.js';
@@ -47,6 +48,7 @@ export class KimiRuntimeProviderError extends Error {
 }
 
 export interface KimiRuntimeProviderOptions {
+  readonly codex?: CodexWorkerConfig;
   /**
    * Credential for the default transport. Required unless `transports`
    * supplies at least one model-provider transport, because then every
@@ -311,6 +313,7 @@ interface KimiSession {
   readonly agentId: string;
   readonly sandbox: KimiSandbox;
   readonly controller: AbortController;
+  readonly codex: boolean;
   readonly startedAtMs: number;
   readonly credentialRef: string | undefined;
   events: RuntimeEvent[];
@@ -333,6 +336,7 @@ interface ResolvedArtifactMcp {
 }
 
 interface ValidatedOptions {
+  readonly codex: CodexWorkerConfig | undefined;
   readonly transport: KimiTransport | undefined;
   readonly transports: ReadonlyMap<string, KimiTransport>;
   readonly sandboxRoot: string;
@@ -373,6 +377,7 @@ function isTrustedVerificationRequest(input: unknown): boolean {
 }
 
 class KimiRuntimeProviderImpl implements RuntimeProvider {
+  readonly #codex: CodexWorkerConfig | undefined;
   readonly #transport: KimiTransport | undefined;
   readonly #transports: ReadonlyMap<string, KimiTransport>;
   readonly #sandboxRoot: string;
@@ -391,6 +396,7 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
   readonly #sessions = new Map<string, KimiSession>();
 
   constructor(options: ValidatedOptions) {
+    this.#codex = options.codex;
     this.#transport = options.transport;
     this.#transports = options.transports;
     this.#sandboxRoot = options.sandboxRoot;
@@ -444,7 +450,12 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
     }
     // Resolved before any session, sandbox, or upstream call exists, so a
     // misrouted agent fails free rather than half-way through a paid start.
-    const transport = this.#transportFor(agent);
+    const codex = agent.modelProvider === 'codex';
+    if (codex && !this.#codex)
+      throw new KimiRuntimeProviderError(
+        'Codex subscription worker is disabled. Set AGENTOS_CODEX_BIN.',
+      );
+    const transport = codex ? undefined : this.#transportFor(agent);
     const resources = request.resources ?? [];
     if (resources.length > 0 && this.#resolveFile === undefined) {
       throw new KimiRuntimeProviderError(
@@ -518,6 +529,7 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       agentId: request.agentId,
       sandbox,
       controller,
+      codex,
       startedAtMs: Date.parse(this.#clock()),
       credentialRef: credentialRefs[0],
       events: [],
@@ -574,37 +586,54 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       });
       return handle;
     }
-    session.loopPromise = runKimiAgentLoop({
-      transport,
-      model: agent.model,
-      ...(agent.instructions === undefined
-        ? {}
-        : { system: agent.instructions }),
-      initialInput: request.input,
-      tools,
-      executor,
-      ...(request.outputSchema === undefined
-        ? {}
-        : { outputSchema: request.outputSchema }),
-      signal: controller.signal,
-      onEvent: (event) =>
-        this.#emit(session, event.type, {
-          detail: event.detail,
-          ...(event.name === undefined ? {} : { name: event.name }),
-          ...(event.isError === undefined ? {} : { isError: event.isError }),
-        }),
-      // Per-turn, not just at settlement: a cancelled session's usage() has
-      // to report the tokens it actually spent. Assigned unconditionally --
-      // the totals are cumulative and monotonic for the life of the loop, so
-      // a turn that lands after cancellation only ever adds real spend (it
-      // can never revive or lower a terminal session's snapshot).
-      onUsage: (usage) => {
-        session.usage = {
-          inputTokens: usage.inputTokens,
-          outputTokens: usage.outputTokens,
-        };
-      },
-    }).then(
+    if (codex)
+      this.#emit(session, 'message', {
+        detail: 'Starting Codex with the local ChatGPT sign-in.',
+      });
+    const loop =
+      transport === undefined
+        ? runCodexWorker({
+            ...this.#codex!,
+            cwd: sandbox.workdir,
+            request,
+            instructions: agent.instructions ?? '',
+            signal: controller.signal,
+            executor,
+          })
+        : runKimiAgentLoop({
+            transport,
+            model: agent.model,
+            ...(agent.instructions === undefined
+              ? {}
+              : { system: agent.instructions }),
+            initialInput: request.input,
+            tools,
+            executor,
+            ...(request.outputSchema === undefined
+              ? {}
+              : { outputSchema: request.outputSchema }),
+            signal: controller.signal,
+            onEvent: (event) =>
+              this.#emit(session, event.type, {
+                detail: event.detail,
+                ...(event.name === undefined ? {} : { name: event.name }),
+                ...(event.isError === undefined
+                  ? {}
+                  : { isError: event.isError }),
+              }),
+            // Per-turn, not just at settlement: a cancelled session's usage() has
+            // to report the tokens it actually spent. Assigned unconditionally --
+            // the totals are cumulative and monotonic for the life of the loop, so
+            // a turn that lands after cancellation only ever adds real spend (it
+            // can never revive or lower a terminal session's snapshot).
+            onUsage: (usage) => {
+              session.usage = {
+                inputTokens: usage.inputTokens,
+                outputTokens: usage.outputTokens,
+              };
+            },
+          });
+    session.loopPromise = loop.then(
       (result) => {
         // A concurrent cancel()/cleanup()/timeout may have already
         // finalized this session (and emitted its own terminal event)
@@ -791,6 +820,7 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       // harmless).
       void session.loopPromise.catch(() => undefined);
     }
+    if (session.codex) await session.loopPromise.catch(() => undefined);
     // Run destroy() under the same mutex as tool calls / observeCommand so
     // it can't race an in-flight bash/file operation still using workdir.
     await withMutex(session, () => session.sandbox.destroy());
@@ -1278,7 +1308,12 @@ function validateOptions(
     typeof options.apiKey === 'string' && options.apiKey.trim().length > 0;
   // A registry can serve every session on its own, so the default credential
   // is only required when there is no registry to fall back on.
-  if (!hasApiKey && transports.size === 0 && options.transport === undefined) {
+  if (
+    !options.codex &&
+    !hasApiKey &&
+    transports.size === 0 &&
+    options.transport === undefined
+  ) {
     throw new KimiRuntimeProviderError('apiKey is required');
   }
   if (options.apiKey !== undefined && !hasApiKey) {
@@ -1324,6 +1359,7 @@ function validateOptions(
   return {
     transport,
     transports,
+    codex: options.codex,
     sandboxRoot: options.sandboxRoot,
     ownershipSecret: options.ownershipSecret,
     resolveFile: options.resolveFile,
