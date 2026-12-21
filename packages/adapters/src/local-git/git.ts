@@ -187,10 +187,8 @@ async function runGitBuffer(
   return new Promise<Buffer>((resolvePromise, rejectPromise) => {
     const child = spawn('git', ['-C', repository, ...args], {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env:
-        options.env === undefined
-          ? process.env
-          : { ...process.env, ...options.env },
+      // A local replacement ref must never change what a pinned SHA means.
+      env: { ...process.env, ...options.env, GIT_NO_REPLACE_OBJECTS: '1' },
     });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
