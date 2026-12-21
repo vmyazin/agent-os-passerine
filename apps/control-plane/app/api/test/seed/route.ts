@@ -1,3 +1,7 @@
+import {
+  demoEnabled,
+  reviewSample,
+} from '../../../../src/local-system/review-sample';
 import { NextResponse } from 'next/server';
 import { isoTimestamp, persistenceId } from '@agentos/core';
 
@@ -302,6 +306,51 @@ export async function POST(request: Request): Promise<Response> {
         createdAt: at,
         updatedAt: at,
       });
+    }
+  }
+  if (
+    demoEnabled() &&
+    new URL(request.url).searchParams.get('review') === '1'
+  ) {
+    for (const current of [false, true]) {
+      const sample = reviewSample(current);
+      const id = persistenceId('run', sample.id);
+      const date = isoTimestamp(
+        new Date(Date.now() - (current ? 0 : 86400000)).toISOString(),
+      );
+      const branch = 'agentos/' + sample.id;
+      const previous = reviewSample(false);
+      if (!(await repository.getRun(id)))
+        await repository.createRun({
+          id,
+          projectId,
+          pipeline: 'feature',
+          status: 'succeeded',
+          input: {
+            title: current
+              ? 'Show progress toward five sessions'
+              : 'Log a focus session',
+            description:
+              'Select Add a session and check that the count increases.',
+            ...(current
+              ? {
+                  chain: {
+                    baseRunId: previous.id,
+                    baseBranch: 'agentos/' + previous.id,
+                    baseCommitSha: previous.sha,
+                  },
+                }
+              : {}),
+          },
+          output: {
+            status: 'succeeded',
+            publishedBranch: branch,
+            publishedCommitSha: sample.sha,
+          },
+          createdAt: date,
+          updatedAt: date,
+          completedAt: date,
+        });
     }
   }
   const messageId = persistenceId('inboxMessage', 'e2e-message');

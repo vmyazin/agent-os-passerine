@@ -236,7 +236,7 @@ export default async function ProjectDetailPage({
           backlogs.map((backlog) => {
             const view = backlogView(backlog, { waitingRunIds });
             return (
-              <article className="backlog" key={backlog.id}>
+              <article className="backlog" key={backlog.id} id={backlog.id}>
                 <div className="backlog-header">
                   <strong>{backlog.title}</strong>
                   <span className="backlog-header-controls">
