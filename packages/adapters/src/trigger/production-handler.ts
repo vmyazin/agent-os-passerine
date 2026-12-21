@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   MODEL_PROVIDERS,
+  isSubscriptionModel,
   type DomainRepository,
   calculateUsageCost,
   canonicalPublicationManifestDigest,
@@ -33,6 +34,7 @@ import { createDomainArtifactManifestStore } from '../artifacts/manifest.js';
 import { createR2ArtifactStore } from '../artifacts/r2.js';
 import type { TrustedPublicationPolicyResolver } from '../github/service.js';
 import { createModelCredentialResolver } from '../model-credentials.js';
+import { claudeSubscriptionBin } from '../codex/claude.js';
 import { withGlobalRunModel } from './global-model.js';
 import { createKimiLocalAccessStore } from '../kimi/access.js';
 import {
@@ -741,9 +743,9 @@ export async function createProductionFeatureWorkflowFromEnv(
         modelOverride === undefined
           ? (await repository.getAppSettings())?.runModelId
           : (modelOverride ?? undefined);
-      if (selectedModel === 'codex/chatgpt' && !local)
+      if (isSubscriptionModel(selectedModel) && !local)
         throw new Error(
-          'Codex subscription requires the local-direct executor.',
+          'Subscription worker requires the local-direct executor.',
         );
       const snapshot = withGlobalRunModel(storedSnapshot, selectedModel);
       const config = parseAgentOsConfig(snapshot.config);
@@ -766,12 +768,22 @@ export async function createProductionFeatureWorkflowFromEnv(
       const allowedCommands = new Set(verification.trustedTestCommands);
       // Isolate agent and environment registries. Two projects can both name
       // a role "implementer" but select different providers and prompts.
+      const claudeBin = claudeSubscriptionBin(environment);
       const processProvider =
         local === undefined
           ? undefined
           : createKimiRuntimeProvider({
               ownershipSecret,
               sandboxRoot: local.sandboxRoot,
+              ...(claudeBin
+                ? {
+                    claude: {
+                      bin: claudeBin,
+                      policy: policy(config),
+                      testCommands: allowedCommands,
+                    },
+                  }
+                : {}),
               ...(environment.AGENTOS_CODEX_BIN?.trim()
                 ? {
                     codex: {

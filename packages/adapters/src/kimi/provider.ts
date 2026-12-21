@@ -18,7 +18,10 @@ import {
 import { z } from 'zod';
 
 import { ARTIFACT_MCP_PROTOCOL_VERSION } from '../artifacts/mcp.js';
-import { runCodexWorker, type CodexWorkerConfig } from '../codex/worker.js';
+import {
+  runSubscriptionWorker,
+  type SubscriptionWorkerConfig,
+} from '../codex/worker.js';
 import { runKimiAgentLoop } from './loop.js';
 import { createKimiSandbox, type KimiSandbox } from './sandbox.js';
 import { createKimiHttpTransport } from './transport.js';
@@ -48,7 +51,8 @@ export class KimiRuntimeProviderError extends Error {
 }
 
 export interface KimiRuntimeProviderOptions {
-  readonly codex?: CodexWorkerConfig;
+  readonly codex?: SubscriptionWorkerConfig;
+  readonly claude?: SubscriptionWorkerConfig;
   /**
    * Credential for the default transport. Required unless `transports`
    * supplies at least one model-provider transport, because then every
@@ -313,7 +317,7 @@ interface KimiSession {
   readonly agentId: string;
   readonly sandbox: KimiSandbox;
   readonly controller: AbortController;
-  readonly codex: boolean;
+  readonly subscription: boolean;
   readonly startedAtMs: number;
   readonly credentialRef: string | undefined;
   events: RuntimeEvent[];
@@ -336,7 +340,8 @@ interface ResolvedArtifactMcp {
 }
 
 interface ValidatedOptions {
-  readonly codex: CodexWorkerConfig | undefined;
+  readonly codex: SubscriptionWorkerConfig | undefined;
+  readonly claude: SubscriptionWorkerConfig | undefined;
   readonly transport: KimiTransport | undefined;
   readonly transports: ReadonlyMap<string, KimiTransport>;
   readonly sandboxRoot: string;
@@ -377,7 +382,8 @@ function isTrustedVerificationRequest(input: unknown): boolean {
 }
 
 class KimiRuntimeProviderImpl implements RuntimeProvider {
-  readonly #codex: CodexWorkerConfig | undefined;
+  readonly #codex: SubscriptionWorkerConfig | undefined;
+  readonly #claude: SubscriptionWorkerConfig | undefined;
   readonly #transport: KimiTransport | undefined;
   readonly #transports: ReadonlyMap<string, KimiTransport>;
   readonly #sandboxRoot: string;
@@ -397,6 +403,7 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
 
   constructor(options: ValidatedOptions) {
     this.#codex = options.codex;
+    this.#claude = options.claude;
     this.#transport = options.transport;
     this.#transports = options.transports;
     this.#sandboxRoot = options.sandboxRoot;
@@ -451,11 +458,16 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
     // Resolved before any session, sandbox, or upstream call exists, so a
     // misrouted agent fails free rather than half-way through a paid start.
     const codex = agent.modelProvider === 'codex';
+    const claude = agent.modelProvider === 'claude-code';
+    if (claude && !this.#claude)
+      throw new KimiRuntimeProviderError(
+        'Claude Code subscription worker is disabled. Check AGENTOS_CLAUDE_BIN and usage credit settings.',
+      );
     if (codex && !this.#codex)
       throw new KimiRuntimeProviderError(
         'Codex subscription worker is disabled. Set AGENTOS_CODEX_BIN.',
       );
-    const transport = codex ? undefined : this.#transportFor(agent);
+    const transport = codex || claude ? undefined : this.#transportFor(agent);
     const resources = request.resources ?? [];
     if (resources.length > 0 && this.#resolveFile === undefined) {
       throw new KimiRuntimeProviderError(
@@ -529,7 +541,7 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       agentId: request.agentId,
       sandbox,
       controller,
-      codex,
+      subscription: codex || claude,
       startedAtMs: Date.parse(this.#clock()),
       credentialRef: credentialRefs[0],
       events: [],
@@ -586,14 +598,17 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       });
       return handle;
     }
-    if (codex)
+    if (codex || claude)
       this.#emit(session, 'message', {
-        detail: 'Starting Codex with the local ChatGPT sign-in.',
+        detail: claude
+          ? 'Starting Claude Code with the local subscription.'
+          : 'Starting Codex with the local ChatGPT sign-in.',
       });
     const loop =
       transport === undefined
-        ? runCodexWorker({
-            ...this.#codex!,
+        ? runSubscriptionWorker({
+            ...(claude ? this.#claude! : this.#codex!),
+            provider: claude ? 'claude-code' : 'codex',
             cwd: sandbox.workdir,
             request,
             instructions: agent.instructions ?? '',
@@ -820,7 +835,7 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       // harmless).
       void session.loopPromise.catch(() => undefined);
     }
-    if (session.codex) await session.loopPromise.catch(() => undefined);
+    if (session.subscription) await session.loopPromise.catch(() => undefined);
     // Run destroy() under the same mutex as tool calls / observeCommand so
     // it can't race an in-flight bash/file operation still using workdir.
     await withMutex(session, () => session.sandbox.destroy());
@@ -1310,6 +1325,7 @@ function validateOptions(
   // is only required when there is no registry to fall back on.
   if (
     !options.codex &&
+    !options.claude &&
     !hasApiKey &&
     transports.size === 0 &&
     options.transport === undefined
@@ -1360,6 +1376,7 @@ function validateOptions(
     transport,
     transports,
     codex: options.codex,
+    claude: options.claude,
     sandboxRoot: options.sandboxRoot,
     ownershipSecret: options.ownershipSecret,
     resolveFile: options.resolveFile,

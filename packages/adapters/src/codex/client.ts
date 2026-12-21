@@ -6,7 +6,7 @@ import { isAbsolute, join } from 'node:path';
 export type CodexStatus =
   'ready' | 'missing' | 'login_required' | 'unavailable';
 
-function clientEnv(): NodeJS.ProcessEnv {
+function clientEnv(name: string): NodeJS.ProcessEnv {
   // The CLI manages sign-in. Never give its process API keys, the database
   // URL, publisher tokens, or the control plane's other environment values.
   const env: NodeJS.ProcessEnv = {};
@@ -19,31 +19,34 @@ function clientEnv(): NodeJS.ProcessEnv {
     'LANG',
     'SystemRoot',
   ]) {
+    if (key === 'CODEX_HOME' && name !== 'Codex') continue;
     if (process.env[key]) env[key] = process.env[key];
   }
   return env;
 }
 
-function execute(
+export function execute(
   bin: string,
   args: string[],
   cwd: string,
   timeout: number,
   signal?: AbortSignal,
   prompt?: string,
+  name: 'Codex' | 'Claude Code' = 'Codex',
 ) {
   return new Promise<string>((resolve, reject) => {
-    if (signal?.aborted) return reject(new Error('Codex cancelled'));
+    if (signal?.aborted) return reject(new Error(name + ' cancelled'));
     const group = process.platform !== 'win32';
     const child = spawn(bin, args, {
       cwd,
-      env: clientEnv(),
+      env: clientEnv(name),
       detached: group,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let reason: string | undefined;
     let bytes = 0;
-    let output = '';
+    let stdout = '',
+      stderr = '';
     function stop(message: string) {
       if (reason) return;
       reason = message;
@@ -55,8 +58,8 @@ function execute(
         /* Already closed. */
       }
     }
-    const abort = () => stop('Codex cancelled');
-    const timer = setTimeout(() => stop('Codex timed out'), timeout);
+    const abort = () => stop(name + ' cancelled');
+    const timer = setTimeout(() => stop(name + ' timed out'), timeout);
     signal?.addEventListener('abort', abort, { once: true });
     function cleanup() {
       clearTimeout(timer);
@@ -67,18 +70,19 @@ function execute(
       reject(
         new Error(
           error.code === 'ENOENT'
-            ? 'Codex CLI missing'
-            : 'Codex could not start',
+            ? name + ' CLI missing'
+            : name + ' could not start',
         ),
       );
     });
-    const collect = (chunk: string) => {
+    const collect = (stream: 'stdout' | 'stderr') => (chunk: string) => {
       bytes += Buffer.byteLength(chunk);
-      if (bytes > 4 * 1024 * 1024) stop('Codex output limit exceeded');
-      else output += chunk;
+      if (bytes > 4 * 1024 * 1024) stop(name + ' output limit exceeded');
+      else if (stream === 'stdout') stdout += chunk;
+      else stderr += chunk;
     };
-    for (const stream of [child.stdout, child.stderr])
-      stream.setEncoding('utf8').on('data', collect);
+    child.stdout.setEncoding('utf8').on('data', collect('stdout'));
+    child.stderr.setEncoding('utf8').on('data', collect('stderr'));
     child.stdin.on('error', () => {
       /* The exit status reports early refusal. */
     });
@@ -86,13 +90,16 @@ function execute(
     child.once('close', (code) => {
       cleanup();
       if (reason) return reject(new Error(reason));
-      if (code === 0) return resolve(output);
+      const output = stdout + '\n' + stderr;
+      if (code === 0) return resolve(name === 'Codex' ? output : stdout);
       if (
-        /usage limit|quota|rate.limit|insufficient credits|429\b/i.test(output)
+        /usage limit|hit your .*limit|quota|rate.limit|insufficient credits|429\b/i.test(
+          output,
+        )
       )
         return reject(
           new Error(
-            'Codex subscription limit reached. Check usage before retrying.',
+            name + ' subscription limit reached. Check usage before retrying.',
           ),
         );
       if (
@@ -102,7 +109,26 @@ function execute(
       )
         return reject(
           new Error(
-            'Codex requires ChatGPT sign-in. Run codex login on the worker.',
+            name === 'Codex'
+              ? 'Codex requires ChatGPT sign-in. Run codex login on the worker.'
+              : 'Claude Code requires a Claude subscription sign-in on the worker.',
+          ),
+        );
+      if (
+        /overloaded|service unavailable|connection refused|ECONNRESET|50[0234]\b/i.test(
+          output,
+        )
+      )
+        return reject(
+          new Error(
+            name +
+              ' service unavailable. Retry later. No API fallback was used.',
+          ),
+        );
+      if (name === 'Claude Code')
+        return reject(
+          new Error(
+            'Claude Code CLI failed. Check the installed version and sign-in.',
           ),
         );
       if (/sandbox-exec|sandbox helper|operation not permitted/i.test(output))

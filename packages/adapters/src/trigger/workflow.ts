@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import {
   AcceptancePathReservedError,
+  SUBSCRIPTION_MODELS,
   delegatedTask,
   fixedSpecification,
   asObject,
@@ -2698,17 +2699,35 @@ export function createDurableFeatureWorkflow(
           { stepId: 'implementation', artifactId: 'changes' },
           changeSetSchema,
         );
-        const testEvidence = await parseArtifact(
+        const submittedTest = await parseArtifact(
           dependencies,
           workflow,
           implementation.testEvidence,
           { stepId: 'implementation', artifactId: 'tests' },
-          testEvidenceSchema,
+          z.union([
+            testEvidenceSchema,
+            z
+              .object({
+                version: z.literal('test-request-v1'),
+                command: z.string().min(1).max(2000),
+              })
+              .strict(),
+          ]),
         );
+        // A tool-free worker cannot have run tests. Only the independent
+        // observer below may turn its request into passing evidence.
+        if (
+          (submittedTest.version === 'test-request-v1') !==
+          (dependencies.roles.implementation.agent.modelProvider ===
+            'claude-code')
+        )
+          throw new WorkflowPermanentError(
+            'unexpected test artifact for worker',
+          );
         if (
           authority &&
           (!validChanges(authority.task, changeSet.changes) ||
-            testEvidence.command !== authority.grant.command)
+            submittedTest.command !== authority.grant.command)
         )
           throw new WorkflowPermanentError('delegation_scope_mismatch');
         let sealedChanges;
@@ -2750,7 +2769,7 @@ export function createDurableFeatureWorkflow(
             'isolated trusted verification runtime is not configured',
           );
         const exactCommand = dependencies.resolveTestCommand(
-          testEvidence.command,
+          submittedTest.command,
         );
         if (exactCommand.length < 1 || exactCommand.length > 8_000)
           throw new WorkflowPermanentError('trusted test command is invalid');
@@ -2790,6 +2809,23 @@ export function createDurableFeatureWorkflow(
             };
           },
         );
+        if (
+          submittedTest.version === 'test-request-v1' &&
+          (trustedCommandObservation.exitCode !== 0 ||
+            trustedCommandObservation.command !== exactCommand)
+        )
+          throw new WorkflowPermanentError(
+            'trusted test command failed or did not match the approved command',
+          );
+        const testEvidence =
+          submittedTest.version === 'test-request-v1'
+            ? {
+                version: 'test-evidence-v1',
+                command: submittedTest.command,
+                passed: true,
+                exitCode: 0,
+              }
+            : submittedTest;
         const verification = await dependencies.verifier.verify({
           runId: workflow.runId,
           workflow,
@@ -2865,7 +2901,13 @@ export function createDurableFeatureWorkflow(
               error.message === 'run_cancelled'
             )
               throw error;
-            if (dependencies.roles.review.agent.modelProvider === 'codex')
+            if (
+              SUBSCRIPTION_MODELS.some(
+                (model) =>
+                  model.providerId ===
+                  dependencies.roles.review?.agent.modelProvider,
+              )
+            )
               throw error;
             await recordAdvisoryReviewFailure(dependencies, workflow, error);
             await assertContinuable(dependencies, workflow, deadlineMs);

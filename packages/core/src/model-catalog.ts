@@ -139,7 +139,27 @@ export const CODEX_SUBSCRIPTION: SelectableModel = {
   runtimeMicrodollarsPerMinute: 0,
 };
 
+export const CLAUDE_SUBSCRIPTION: SelectableModel = {
+  id: 'claude-code/subscription',
+  label: 'Claude Code · Claude subscription',
+  providerId: 'claude-code',
+  model: 'claude-default',
+  inputMicrodollarsPerMillionTokens: 0,
+  outputMicrodollarsPerMillionTokens: 0,
+  runtimeMicrodollarsPerMinute: 0,
+};
+
+export const SUBSCRIPTION_MODELS = [
+  CODEX_SUBSCRIPTION,
+  CLAUDE_SUBSCRIPTION,
+] as const;
+
+export function isSubscriptionModel(id: string | undefined): boolean {
+  return SUBSCRIPTION_MODELS.some((model) => model.id === id);
+}
+
 export function findSelectableModel(id: string): SelectableModel | undefined {
-  if (id === CODEX_SUBSCRIPTION.id) return CODEX_SUBSCRIPTION;
-  return SELECTABLE_MODELS.find((entry) => entry.id === id);
+  return [...SUBSCRIPTION_MODELS, ...SELECTABLE_MODELS].find(
+    (entry) => entry.id === id,
+  );
 }

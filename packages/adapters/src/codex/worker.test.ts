@@ -25,11 +25,27 @@ async function fixture(
   result: unknown,
   script = '',
   version = 'implementation-request-v1',
+  claude = false,
 ) {
   const bin = join(root, 'fake-cli');
   await writeFile(
     bin,
-    `#!/usr/bin/env node
+    claude
+      ? `#!/usr/bin/env node
+ const fs=require('node:fs'), args=process.argv;
+ if (args[2]==='auth' && args[3]==='status') {
+    console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'max'}));
+    process.exit(0);
+ }
+ if(fs.existsSync('repo')||fs.existsSync('inputs')||!args.includes('--tools')||args[args.indexOf('--tools')+1]!==''||
+    !args.includes('--restricted')||!args.includes('--strict-mcp-config')||!args.includes('mcp__*')||
+    !args.includes('--safe-mode')||!args.includes('--no-session-persistence')||!args.includes('--disable-slash-commands'))process.exit(1);
+ const prompt=fs.readFileSync(0,'utf8');
+ if(!prompt.includes('a.txt')||!prompt.includes('old')||prompt.includes('bearer-secret')||args.join(' ').includes('a.txt'))process.exit(2);
+ ${script}
+ console.error('diagnostics that must not be parsed as JSON');
+ console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:JSON.stringify({result:${JSON.stringify(result)}}),usage:{input_tokens:10, output_tokens:3}}));`
+      : `#!/usr/bin/env node
  if(process.argv[2]==='login'){console.error('Logged in using ChatGPT');process.exit(0)}
  const fs=require('node:fs');
  if(!process.argv.includes('--output-schema')||fs.readFileSync(0,'utf8').includes('bearer-secret'))process.exit(1);
@@ -46,7 +62,7 @@ async function fixture(
     throw new Error('unexpected fallback');
   });
   const provider = createKimiRuntimeProvider({
-    codex: {
+    [claude ? 'claude' : 'codex']: {
       bin,
       policy: {
         ...DEFAULT_PUBLICATION_POLICY,
@@ -92,8 +108,8 @@ async function fixture(
   });
   await provider.syncAgent({
     id: 'worker',
-    model: 'codex-default',
-    modelProvider: 'codex',
+    model: claude ? 'claude-default' : 'codex-default',
+    modelProvider: claude ? 'claude-code' : 'codex',
     tools: [],
     mcps: [],
   });
@@ -227,3 +243,104 @@ it('rejects evidence for a command outside the project allowlist', async () => {
   await expect(task.collect()).rejects.toThrow('outside the approved list');
   expect(task.stored.size).toBe(0);
 });
+
+const proposal = {
+  version: 'change-set-v1',
+  changes: [
+    { operation: 'modify', path: 'a.txt', mode: '100644', content: 'updated' },
+  ],
+};
+it('accepts a tool-free Claude proposal and only requests verification', async () => {
+  const task = await fixture(
+    { proposal, command: 'node --test' },
+    '',
+    undefined,
+    true,
+  );
+  expect(await task.collect()).toMatchObject({
+    version: 'implementation-output-v1',
+  });
+  expect(task.stored.get('changes')).toEqual(proposal);
+  expect(task.stored.get('tests')).toEqual({
+    version: 'test-request-v1',
+    command: 'node --test',
+  });
+});
+it('forwards read-only role output from Claude Code', async () => {
+  const plan = { version: 'implementation-plan-v1', steps: ['edit'] };
+  const task = await fixture({ plan }, '', 'plan-request-v1', true);
+  expect(await task.collect()).toMatchObject({ version: 'plan-output-v1' });
+  expect(task.stored.get('plan')).toEqual(plan);
+});
+it.each([
+  [{ proposal, command: 'other' }, '', 'outside the approved list'],
+  [
+    { proposal, command: 'node --test', tests: evidence },
+    '',
+    'invalid role result',
+  ],
+  [
+    {
+      proposal: {
+        ...proposal,
+        changes: [...proposal.changes, ...proposal.changes],
+      },
+      command: 'node --test',
+    },
+    '',
+    'invalid or protected',
+  ],
+  [
+    {
+      proposal: {
+        ...proposal,
+        changes: [
+          {
+            operation: 'add',
+            path: 'custom.txt',
+            mode: '100644',
+            content: 'new',
+          },
+        ],
+      },
+      command: 'node --test',
+    },
+    '',
+    'policy denied',
+  ],
+  [
+    {
+      proposal: {
+        ...proposal,
+        changes: [
+          {
+            operation: 'add',
+            path: 'test/acceptance/fake.js',
+            mode: '100644',
+            content: 'new',
+          },
+        ],
+      },
+      command: 'node --test',
+    },
+    '',
+    'invalid or protected',
+  ],
+  [
+    { proposal, command: 'node --test' },
+    'console.error("quota secret");process.exit(1)',
+    'subscription limit',
+  ],
+  [
+    { proposal, command: 'node --test' },
+    'console.error("503 secret");process.exit(1)',
+    'service unavailable',
+  ],
+])(
+  'rejects unsafe or failed Claude execution %# without fallback or upload',
+  async (result, script, error) => {
+    const task = await fixture(result, script, undefined, true);
+    await expect(task.collect()).rejects.toThrow(error);
+    expect(task.stored.size).toBe(0);
+  },
+);
