@@ -15,6 +15,11 @@ import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { it, expect, vi } from 'vitest';
 import { canonicalConfigHash, canonicalConfigJson } from '@agentos/core';
+import { revisionHtml } from '../../../apps/control-plane/src/local-system/review.ts';
+import {
+  requestChange,
+  saveMemory,
+} from '../../../apps/control-plane/src/application/supervision.ts';
 import { ControlPlaneService } from '../../../apps/control-plane/src/application/control-plane-service.ts';
 import { buildLocalSetupConfig } from '../../../apps/control-plane/src/application/local-setup-config.ts';
 import { NeonDomainRepository } from '../src/persistence/neon-repository.ts';
@@ -327,6 +332,45 @@ it.skipIf(!root)(
         );
         await service.advanceBacklogs(p.projectId);
         expect((await read(p)).status).toBe('completed');
+        if (!live) {
+          const projection = await service.getRun(next);
+          expect(await revisionHtml(repo, projection, final, root)).toContain(
+            'background:coral',
+          );
+          expect(projection.chain.baseCommitSha).toBe(sha);
+          expect(
+            projection.steps.some(
+              (step) =>
+                step.stepKey === 'verification' && step.status === 'succeeded',
+            ),
+          ).toBe(true);
+          if (p === held) {
+            const change = (text) =>
+              requestChange(service, projection, final, text, 'review-once');
+            const { queueId } = await change('Use a larger button.');
+            expect((await change('Use a larger button.')).queueId).toBe(
+              queueId,
+            );
+            await expect(
+              change('A conflicting request.'),
+            ).rejects.toMatchObject({ code: 'feedback_conflict' });
+            await saveMemory(repo, p.projectId, 0, 'Large type.');
+            await expect(
+              saveMemory(repo, p.projectId, 0, 'Small type.'),
+            ).rejects.toMatchObject({ code: 'stale_memory' });
+            await service.setBacklogStatus(queueId, 'active');
+            await service.advanceBacklogs(p.projectId);
+            const review = (await service.listBacklogs(p.projectId)).find(
+              (q) => q.id === queueId,
+            );
+            const feedback = await repo.getRun(review.items[0].runId);
+            expect(feedback.input).toMatchObject({
+              chain: { baseRunId: next, baseCommitSha: final },
+              projectMemory: 'Large type.',
+            });
+            expect(feedback.input.delegation).toBeUndefined();
+          }
+        }
         expect(git(p.path, 'rev-parse', 'HEAD')).toBe(p.head);
         expect(git(p.path, 'status', '--porcelain')).toBe('');
         expect(

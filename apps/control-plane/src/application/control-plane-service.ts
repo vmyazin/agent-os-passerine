@@ -2550,13 +2550,47 @@ export class ControlPlaneService {
         readonly description: string;
       }[];
     },
+    origin?: { runId: string; sha: string; text: string },
   ): Promise<BacklogProjection> {
     const projectId = persistenceId('project', input.projectId);
     if ((await this.repository.getProject(projectId)) === undefined)
       throw new ServiceError('project_not_found', 'project not found', 404);
     const now = this.clock();
-    const id = this.generateId('backlog', `backlog:${idempotencyKey}`);
+    const id = this.generateId(
+      'backlog',
+      origin
+        ? `feedback:${origin.runId}:${idempotencyKey}`
+        : `backlog:${idempotencyKey}`,
+    );
+    // A recovery after an interrupted write must never expose an unbound
+    // task that could run against the project default instead of its source.
+    if (origin) {
+      const key = 'origin:' + id;
+      if (
+        !(await this.repository.saveProjectDocument(projectId, key, 0, origin))
+      ) {
+        const previous = asObject(
+          (await this.repository.getProjectDocument(projectId, key))?.data,
+        );
+        if (
+          previous?.runId !== origin.runId ||
+          previous.sha !== origin.sha ||
+          previous.text !== origin.text
+        )
+          throw new ServiceError(
+            'feedback_conflict',
+            'Feedback has already changed.',
+            409,
+          );
+      }
+    }
     const existing = await this.repository.getBacklog(id);
+    if (existing && existing.projectId !== projectId)
+      throw new ServiceError(
+        'backlog_conflict',
+        'This request belongs to another project.',
+        409,
+      );
     const backlog =
       existing ??
       (await this.repository.createBacklog({
@@ -2852,7 +2886,25 @@ export class ControlPlaneService {
             'origin:' + backlog.id,
           ),
         ]);
-        const parent = asObject(origin?.data)?.runId;
+        const source = asObject(origin?.data);
+        const parent = source?.runId;
+        if (origin) {
+          const prior =
+            typeof parent === 'string'
+              ? await this.repository.getRun(persistenceId('run', parent))
+              : undefined;
+          if (
+            !prior ||
+            prior.projectId !== backlog.projectId ||
+            !source?.sha ||
+            asObject(prior.output)?.publishedCommitSha !== source.sha
+          )
+            throw new ServiceError(
+              'base_run_unpublished',
+              'The reviewed commit is no longer available.',
+              409,
+            );
+        }
         const base =
           baseRunId ?? (typeof parent === 'string' ? parent : undefined);
         const grant = doc?.data ? delegationSchema.parse(doc.data) : undefined;

@@ -2,7 +2,7 @@ import {
   asObject,
   delegationKey,
   delegationSchema,
-  parseAgentOsConfig,
+  AgentOsConfigSchema,
   persistenceId,
   type DomainRepository,
 } from '@agentos/core';
@@ -39,7 +39,7 @@ export async function projectBrief(
     ),
   ]);
   const text = asObject(memory?.data)?.text;
-  const cfg = config ? parseAgentOsConfig(config.config) : null;
+  const cfg = AgentOsConfigSchema.safeParse(config?.config).data;
   return {
     text: typeof text === 'string' ? text : '',
     memoryRevision: memory?.revision ?? 0,
@@ -77,7 +77,6 @@ export async function saveMemory(
 
 export async function requestChange(
   service: ControlPlaneService,
-  repo: DomainRepository,
   run: RunProjection,
   sha: string,
   text: string,
@@ -95,33 +94,15 @@ export async function requestChange(
     );
   const projectId = persistenceId('project', run.projectId);
   const title = ('Revise ' + (run.input?.title ?? 'delivery')).slice(0, 200);
-  const queue = await service.createBacklog('feedback:' + run.id + ':' + key, {
-    projectId,
-    title,
-    paused: true,
-    items: [{ title, description: text }],
-  });
-  const docKey = 'origin:' + queue.id;
-  if (
-    !(await repo.saveProjectDocument(projectId, docKey, 0, {
-      runId: run.id,
-      sha,
-      text,
-    }))
-  ) {
-    const previous = asObject(
-      (await repo.getProjectDocument(projectId, docKey))?.data,
-    );
-    if (
-      previous?.runId !== run.id ||
-      previous.sha !== sha ||
-      previous.text !== text
-    )
-      throw new ServiceError(
-        'feedback_conflict',
-        'Feedback has already changed.',
-        409,
-      );
-  }
+  const queue = await service.createBacklog(
+    key,
+    {
+      projectId,
+      title,
+      paused: true,
+      items: [{ title, description: text }],
+    },
+    { runId: run.id, sha, text },
+  );
   return { queueId: queue.id, projectId };
 }

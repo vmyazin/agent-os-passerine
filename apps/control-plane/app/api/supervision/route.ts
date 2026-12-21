@@ -67,7 +67,6 @@ export function POST(request: Request) {
         case 'feedback':
           return requestChange(
             service,
-            repo,
             await service.getRun(input.runId),
             input.sha,
             input.text,
