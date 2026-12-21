@@ -534,7 +534,11 @@ export interface DomainRepository {
   getUserPreferences(login: string): Promise<UserPreferences | undefined>;
   upsertUserPreferences(preferences: UserPreferences): Promise<UserPreferences>;
   getAppSettings(): Promise<AppSettings | undefined>;
-  upsertAppSettings(settings: AppSettings): Promise<AppSettings>;
+  /** An unconfirmed change away from a subscription must fail at the write, even across tabs. */
+  upsertAppSettings(
+    settings: AppSettings,
+    allowPaid?: boolean,
+  ): Promise<AppSettings | undefined>;
   getProviderCredential(
     providerId: string,
   ): Promise<ProviderCredential | undefined>;

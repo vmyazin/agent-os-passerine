@@ -91,9 +91,21 @@ export function execute(
       cleanup();
       if (reason) return reject(new Error(reason));
       const output = stdout + '\n' + stderr;
-      if (code === 0) return resolve(name === 'Codex' ? output : stdout);
+      // Print mode can return a structured error despite an exit status of
+      // zero. Inspect only the outer envelope so valid generated code that
+      // mentions a quota never changes the result.
+      let structuredError = false;
+      if (code === 0 && name === 'Claude Code') {
+        try {
+          structuredError = JSON.parse(stdout)?.is_error === true;
+        } catch {
+          /* The role parser rejects malformed data. */
+        }
+      }
+      if (code === 0 && !structuredError)
+        return resolve(name === 'Codex' ? output : stdout);
       if (
-        /usage limit|hit your .*limit|quota|rate.limit|insufficient credits|429\b/i.test(
+        /usage.limit|hit your .*limit|quota|rate.limit|insufficient credits|429\b/i.test(
           output,
         )
       )

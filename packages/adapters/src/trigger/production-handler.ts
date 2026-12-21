@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   MODEL_PROVIDERS,
+  SUBSCRIPTION_MODELS,
   isSubscriptionModel,
   type DomainRepository,
   calculateUsageCost,
@@ -388,6 +389,13 @@ export function resolveRoleRuntimeKeys(
   let requiresKimi = false;
   for (const [roleName, role] of Object.entries(roles)) {
     const runtimeKey = resolveRuntimeKey(config, role.agent);
+    if (
+      runtimeKey !== 'process' &&
+      SUBSCRIPTION_MODELS.some((m) => m.providerId === role.agent.modelProvider)
+    )
+      throw new Error(
+        'Subscription worker requires the local-direct process runtime.',
+      );
     runtimeKeys.set(role.agent.id, runtimeKey);
     if (runtimeKey === 'kimi' && !options.kimiConfigured) {
       throw new Error(

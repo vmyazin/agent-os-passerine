@@ -47,7 +47,6 @@ import type {
 } from '@agentos/core';
 import {
   SUBSCRIPTION_MODELS,
-  isSubscriptionModel,
   MODEL_PROVIDERS,
   sealSecret,
   secretHint,
@@ -1270,20 +1269,19 @@ export class ControlPlaneService {
         );
     }
     // Clearing the override may restore a project's metered provider.
-    if (
-      !allowPaid &&
-      !isSubscriptionModel(modelId) &&
-      isSubscriptionModel((await this.repository.getAppSettings())?.runModelId)
-    )
+    const saved = await this.repository.upsertAppSettings(
+      {
+        ...(modelId === undefined ? {} : { runModelId: modelId }),
+        updatedAt: this.clock(),
+      },
+      allowPaid,
+    );
+    if (!saved)
       throw new ServiceError(
         'paid_model_confirmation_required',
         'Confirm that future runs may incur API charges before leaving the subscription.',
         409,
       );
-    await this.repository.upsertAppSettings({
-      ...(modelId === undefined ? {} : { runModelId: modelId }),
-      updatedAt: this.clock(),
-    });
     return this.getRunModelSettings();
   }
 

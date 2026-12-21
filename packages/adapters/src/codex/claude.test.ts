@@ -21,7 +21,10 @@ const login = {
   subscriptionType: 'pro',
 };
 
-async function install(account: object) {
+async function install(
+  account: object,
+  output = 'invalid output secret-value',
+) {
   await writeFile(
     bin,
     `#!/usr/bin/env node
@@ -31,7 +34,7 @@ async function install(account: object) {
     console.log(JSON.stringify(${JSON.stringify(account)}));
     process.exit(0);
   }
-  console.log('invalid output secret-value');
+  console.log(${JSON.stringify(output)});
   `,
     { mode: 0o700 },
   );
@@ -79,5 +82,21 @@ it('drops parent credentials and rejects malformed output without leaking diagno
     }),
   ).rejects.toThrow(
     /^Claude Code returned an invalid role response. Check CLI compatibility\.$/,
+  );
+});
+
+it('maps structured quota failures without echoing the provider message', async () => {
+  await install(
+    login,
+    JSON.stringify({ is_error: true, result: 'usage_limit secret-value' }),
+  );
+  await expect(
+    invokeClaude(bin, {
+      prompt: 'task',
+      signal: new AbortController().signal,
+      timeoutMs: 3000,
+    }),
+  ).rejects.toThrow(
+    /^Claude Code subscription limit reached. Check usage before retrying.$/,
   );
 });

@@ -135,6 +135,33 @@ export function repositoryParityContract(
       expect(await repository.getAppSettings()).toEqual({ updatedAt: second });
     });
 
+    it('guards subscription switches at write time, including stale clears', async () => {
+      const repository = await createRepository();
+      await repository.upsertAppSettings({
+        updatedAt: at,
+        runModelId: 'codex/chatgpt',
+      });
+      await repository.upsertAppSettings({
+        updatedAt: at,
+        runModelId: 'claude-code/subscription',
+      });
+      expect(
+        await repository.upsertAppSettings({ updatedAt: at }),
+      ).toBeUndefined();
+      expect(
+        await repository.upsertAppSettings({
+          updatedAt: at,
+          runModelId: 'kimi/kimi-k2.7-code',
+        }),
+      ).toBeUndefined();
+      expect((await repository.getAppSettings())?.runModelId).toBe(
+        'claude-code/subscription',
+      );
+      expect(
+        await repository.upsertAppSettings({ updatedAt: at }, true),
+      ).toEqual({ updatedAt: at });
+    });
+
     it('keeps durable preferences isolated by operator login', async () => {
       const repository = await createRepository();
       const first = isoTimestamp('2026-08-17T07:00:00.000Z');

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  isSubscriptionModel,
   ARTIFACT_CAPABILITY_MAX_CALLS,
   ARTIFACT_CAPABILITY_MAX_CUMULATIVE_BYTES,
   canonicalJsonValue,
@@ -361,10 +362,19 @@ export class InMemoryDomainRepository implements DomainRepository {
       : copy(this.#appSettings);
   }
 
-  async upsertAppSettings(settings: AppSettings): Promise<AppSettings> {
+  async upsertAppSettings(
+    settings: AppSettings,
+    allowPaid = false,
+  ): Promise<AppSettings | undefined> {
     if (settings.runModelId !== undefined && settings.runModelId.trim() === '')
       throw new TypeError('app settings runModelId must not be blank');
     assertPersistenceTimestamps(settings);
+    if (
+      !allowPaid &&
+      isSubscriptionModel(this.#appSettings?.runModelId) &&
+      !isSubscriptionModel(settings.runModelId)
+    )
+      return undefined;
     this.#appSettings = copy(settings);
     return copy(settings);
   }

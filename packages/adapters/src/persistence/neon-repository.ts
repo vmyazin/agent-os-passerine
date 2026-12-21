@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { neon, types } from '@neondatabase/serverless';
 import {
+  SUBSCRIPTION_MODELS,
+  isSubscriptionModel,
   ARTIFACT_CAPABILITY_MAX_CALLS,
   ARTIFACT_CAPABILITY_MAX_CUMULATIVE_BYTES,
   canonicalJsonValue,
@@ -87,6 +89,7 @@ import {
   or,
   sql,
   notExists,
+  notInArray,
   isNotNull,
 } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
@@ -476,20 +479,31 @@ export class NeonDomainRepository implements DomainRepository {
     return row === undefined ? undefined : mapAppSettingsRow(row);
   }
 
-  async upsertAppSettings(settings: AppSettings): Promise<AppSettings> {
+  async upsertAppSettings(
+    settings: AppSettings,
+    allowPaid = false,
+  ): Promise<AppSettings | undefined> {
     const runModelId = settings.runModelId ?? null;
-    return mappedOne(
-      await this.database
-        .insert(appSettings)
-        .values({ id: APP_SETTINGS_ID, runModelId, ...settings })
-        .onConflictDoUpdate({
-          target: appSettings.id,
-          set: { runModelId, updatedAt: settings.updatedAt },
-        })
-        .returning(appSettingsSelection),
-      'App settings',
-      mapAppSettingsRow,
-    );
+    const [row] = await this.database
+      .insert(appSettings)
+      .values({ id: APP_SETTINGS_ID, runModelId, ...settings })
+      .onConflictDoUpdate({
+        target: appSettings.id,
+        set: { runModelId, updatedAt: settings.updatedAt },
+        ...(!allowPaid && !isSubscriptionModel(settings.runModelId)
+          ? {
+              setWhere: or(
+                isNull(appSettings.runModelId),
+                notInArray(
+                  appSettings.runModelId,
+                  SUBSCRIPTION_MODELS.map((model) => model.id),
+                ),
+              )!,
+            }
+          : {}),
+      })
+      .returning(appSettingsSelection);
+    return row && mapAppSettingsRow(row);
   }
 
   async getProviderCredential(
