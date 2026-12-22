@@ -22,9 +22,13 @@ Do not modify generated wiki pages, old migrations, existing credentials, deploy
 - [x] Check local merge evidence in resolveChain and correct paused guidance. Verify with node scripts/phase-one-trial.mjs --fixture.
 - [x] Add an isolated browser trial under scripts and packages/adapters/scripts. Verify with pnpm test:supervision.
 - [x] Assert the second subscription fixture uses saved memory in the same trial. Verify with pnpm test:supervision.
-- [ ] Repair the CI workflow, run pnpm format:check, pnpm lint, pnpm typecheck, pnpm test, pnpm test:integration and pnpm test:e2e. Update the roadmap and record remote check results.
+- [x] Repair the CI workflow, run pnpm format:check, pnpm lint, pnpm typecheck, pnpm test, pnpm test:integration and pnpm test:e2e. Update the roadmap and record remote check results.
 - [x] Review README.md:1-51, correct stale setup instructions, describe execution and preview limits, and verify links and the local launch.
 
 ## Local verification · 2026-12-22
 
 The workspace checks passed on Node.js 24.18.0 and pnpm 11.12.0. The default suite passed 1,601 tests with 46 database cases skipped. All 44 integration cases passed separately on temporary PostgreSQL 16. The two publisher cases also passed using the test-only local Neon transport. The production build with temporary auth settings, 15 Playwright scenarios, eleven-call Git fixture and [cross-worker trial](../phase-two-trial.md) passed. The README migration command applied all 29 migrations to an empty disposable database. The sample loaded on port 3271 and its comparison displayed both revisions.
+
+## Hosted verification · 2026-12-22
+
+[GitHub Actions](https://github.com/vmyazin/agent-os-passerine/actions/runs/50975624666) passed PostgreSQL integration, baseline sandbox tests and the production build. Three browser scenarios failed on Ubuntu. The import test now owns a 26-commit repository, folder selection follows the host platform and CI checks sandboxed Chromium with a synthetic page. All 15 browser cases passed locally after these changes. The [PR checks](https://github.com/vmyazin/agent-os-passerine/pull/2/checks) track both hosted jobs for the latest revision.

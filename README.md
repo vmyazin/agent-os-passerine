@@ -12,6 +12,8 @@ pnpm exec playwright install chromium
 npm run dev
 ```
 
+On Linux, the preview renderer needs permission to create user namespaces for Chromium’s sandbox. The [CI workflow](.github/workflows/ci.yml) shows the per-executable AppArmor setup on Ubuntu 24.04.
+
 Open [Home on port 3271](http://localhost:3271/auth/local?returnTo=/) and choose **Load sample project**. Find the failed task, open an approval, then try **Test this flow** on the focus counter. Compare the two sample revisions on desktop and mobile.
 
 The preview uses an in-memory store. **Request a change** creates a paused task. This preview cannot execute it. Restarting clears the records. Repositories created under `.turbo/preview-workspaces` stay on disk. Stop the server before running another Next.js development server in the same checkout.
@@ -42,7 +44,7 @@ node --env-file=.env.local node_modules/drizzle-kit/bin.cjs migrate
 pnpm --filter @agentos/control-plane dev --hostname 127.0.0.1 --port 3010
 ```
 
-Open [local sign-in](http://127.0.0.1:3010/auth/local?returnTo=/setup). In **Setup**, create a project or select a committed local repository. [Import](docs/architecture/project-sources.md) grants inspection only. Review the source, test command, agent and budget before **Run baseline and configure**. The baseline requires macOS sandbox-exec or Linux Bubblewrap. Start a feature or backlog separately. Local publication creates a branch without pushing. GitHub draft pull requests require separate GitHub App configuration. You decide when to merge and deploy.
+Open [local sign-in](http://127.0.0.1:3010/auth/local?returnTo=/setup). In **Setup**, create a project or select a committed local repository. Enter the path manually or use the folder picker on macOS. [Import](docs/architecture/project-sources.md) grants inspection only. Review the source, test command, agent and budget before **Run baseline and configure**. The baseline requires macOS sandbox-exec or Linux Bubblewrap. Start a feature or backlog separately. Local publication creates a branch without pushing. GitHub draft pull requests require separate GitHub App configuration. You decide when to merge and deploy.
 
 ## Supervise work
 

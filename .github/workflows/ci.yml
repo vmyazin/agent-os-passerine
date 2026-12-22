@@ -55,6 +55,22 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm exec playwright install --with-deps chromium
+      # The preview subprocess uses Chromium's own sandbox. Grant user
+      # namespaces only to the installed Playwright headless shell, then
+      # exercise the real renderer with synthetic input for clear diagnostics.
+      - name: Verify sandboxed preview capture
+        run: |
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+            shell_path="$(find "$HOME/.cache/ms-playwright" -type f -name chrome-headless-shell -print -quit)"
+            test -x "$shell_path"
+            sudo apparmor_parser --replace <<PROFILE
+          abi <abi/4.0>,
+          profile passerine-chromium "$shell_path" flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
+          echo '{"html":"<button>Test</button>","actions":[],"viewport":"desktop"}' | node scripts/capture-preview.mjs > /dev/null
       - run: pnpm test:e2e
       - run: node scripts/phase-one-trial.mjs --fixture
       - run: pnpm test:supervision
