@@ -23,6 +23,7 @@ interface SubcommandRule {
 }
 
 const SUBCOMMAND_RULES: Record<string, SubcommandRule> = {
+  'merge-base': { flags: [], allowPositional: true },
   'rev-parse': { flags: [], allowPositional: true },
   'ls-tree': { flags: ['-r', '-l', '-z'], allowPositional: true },
   'cat-file': {
@@ -113,6 +114,14 @@ function assertSafeArguments(
     throw new LocalGitError(
       'forbidden_subcommand',
       `git subcommand is not allowed: ${subcommand}`,
+    );
+  if (
+    subcommand === 'merge-base' &&
+    (rest.length !== 2 || !rest.every((arg) => SHA_PATTERN.test(arg)))
+  )
+    throw new LocalGitError(
+      'forbidden_argument',
+      'merge-base requires two commit SHAs',
     );
   for (const arg of rest) {
     if (arg.length > MAX_ARGUMENT_LENGTH || /[\0\n]/.test(arg))

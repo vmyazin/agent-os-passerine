@@ -119,7 +119,10 @@ export function MilestoneScope({
     return (
       <p>
         Feedback on <a href={'/runs/' + link.origin}>the previous revision</a>.
-        Resume to start a supervised change.
+        {queue.status === 'paused' &&
+          !queue.pausedReason &&
+          !queue.items.some((item) => item.runId) &&
+          ' Resume to start a supervised change.'}
       </p>
     );
   if (!config || (!grant && !editable)) return null;

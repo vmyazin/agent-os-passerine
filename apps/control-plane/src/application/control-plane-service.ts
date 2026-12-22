@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 
 import {
+  assertContainedRepository,
+  runGit,
   codexStatus,
   claudeStatus,
   claudeSubscriptionBin,
@@ -1115,9 +1117,7 @@ export class ControlPlaneService {
     private readonly projectSources?: ProjectSourceGateway,
     private readonly runResumption?: RunResumptionStore,
     /**
-     * Read only to tell which model providers this deployment holds a key
-     * for. Nothing here reads a secret's value; presence is the whole
-     * question.
+     * Deployment capabilities, including subscription clients and the local workspace boundary.
      */
     private readonly environment: Readonly<
       Record<string, string | undefined>
@@ -2417,25 +2417,64 @@ export class ControlPlaneService {
         );
     }
     const maxDepth = chainDepthLimit(configRevision);
-    // Count the runs already in the chain, base included; the run being
-    // created is the one after them, so the chain it would produce is
-    // `existing + 1`. The walk is bounded by the limit it is checking.
-    let existing = 1;
-    let ancestor: string | undefined = record(record(base.input)?.chain)
-      ?.baseRunId as string | undefined;
-    while (typeof ancestor === 'string' && existing <= maxDepth) {
-      existing += 1;
+    // Only outstanding deliveries count. Keep the original parent link for
+    // comparison even when its commit has landed on the default branch.
+    const stack = [baseCommitSha];
+    let ancestor = record(record(base.input)?.chain)?.baseRunId;
+    while (typeof ancestor === 'string' && stack.length < maxDepth) {
       const run = await this.repository.getRun(persistenceId('run', ancestor));
-      ancestor = record(record(run?.input)?.chain)?.baseRunId as
-        string | undefined;
+      const sha = record(run?.output)?.publishedCommitSha;
+      if (
+        !run ||
+        run.projectId !== projectId ||
+        run.status !== 'succeeded' ||
+        typeof sha !== 'string'
+      ) {
+        throw new ServiceError(
+          'base_run_unavailable',
+          'the chain has an unavailable predecessor',
+          422,
+        );
+      }
+      stack.push(sha);
+      ancestor = record(record(run.input)?.chain)?.baseRunId;
     }
-    if (existing + 1 > maxDepth)
+    if (
+      stack.length >= maxDepth &&
+      !(await this.hasMergedDelivery(configRevision, stack))
+    )
       throw new ServiceError(
         'chain_too_deep',
         `a chain may not exceed ${String(maxDepth)} runs`,
         422,
       );
     return { baseRunId, baseBranch, baseCommitSha };
+  }
+
+  private async hasMergedDelivery(
+    revision: ConfigRevision | undefined,
+    stack: readonly string[],
+  ): Promise<boolean> {
+    const root = this.environment.AGENTOS_LOCAL_WORKSPACES_ROOT?.trim();
+    if (!root || !revision || !this.repositoryHead) return false;
+    try {
+      const config = parseAgentOsConfig(revision.config);
+      if (!config.project.localPath) return false;
+      const path = await assertContainedRepository(
+        config.project.localPath,
+        root,
+      );
+      const head = await this.repositoryHead.resolve(config);
+      // At most maxDepth commits. Any merged prefix leaves room for one
+      // more run. Never substitute the new head for the reviewed source.
+      for (const sha of stack) {
+        if ((await runGit(path, ['merge-base', head, sha])) === sha)
+          return true;
+      }
+    } catch {
+      // An absent branch, unrelated history or failed inspection grants no space.
+    }
+    return false;
   }
 
   async grantMilestone(

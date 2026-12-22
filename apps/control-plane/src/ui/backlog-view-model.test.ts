@@ -77,7 +77,7 @@ describe('backlogView', () => {
     );
     expect(depth.paused?.sentence).toMatch(/as deep as the project allows/);
     expect(depth.paused?.action).toBe(
-      'Merge agentos/run-3-abcdef01, then resume.',
+      'Merge agentos/run-3-abcdef01 into the local default branch, keeping its commits and delivery branch, then resume.',
     );
 
     const changed = backlogView(

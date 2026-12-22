@@ -295,7 +295,7 @@ it.skipIf(!root)(
         return item.runId;
       };
       const wait = async (p, runId) => {
-        for (let i = 0; i < 4200; i++) {
+        for (let i = 0; i < (live ? 4200 : 300); i++) {
           if (state.errors.length) throw state.errors[0];
           const run = await repo.getRun(runId);
           if (run.status === 'succeeded') {
@@ -317,6 +317,31 @@ it.skipIf(!root)(
           await delay(100);
         }
         throw new Error('task timeout');
+      };
+      const deliverFeedback = async (p, runId, parent, expected) => {
+        await dispatch.startFeature(runId, p.projectId);
+        let approval;
+        for (let i = 0; i < 150; i++) {
+          if (state.errors.length) throw state.errors[0];
+          if ((await repo.getRun(runId)).status === 'waiting') {
+            [approval] = await repo.listApprovals(runId, { status: 'pending' });
+            if (approval) break;
+          }
+          await delay(100);
+        }
+        expect(approval?.scope).toBe('feature-spec-and-dod');
+        await service.consumeApproval(
+          approval.id,
+          'approve',
+          'approve-' + runId,
+          approval.fingerprint,
+        );
+        const sha = await wait(p, runId);
+        expect(git(p.path, 'rev-parse', sha + '^')).toBe(parent);
+        const run = await service.getRun(runId);
+        expect(await revisionHtml(repo, run, sha, root)).toContain(expected);
+        await service.advanceBacklogs(p.projectId);
+        return { run, sha };
       };
       const finish = async (p) => {
         const first = await queue(p);
@@ -369,13 +394,50 @@ it.skipIf(!root)(
               projectMemory: 'Large type.',
             });
             expect(feedback.input.delegation).toBeUndefined();
+            const third = await deliverFeedback(
+              p,
+              feedback.id,
+              final,
+              'padding:32px',
+            );
+            const secondRequest = await requestChange(
+              service,
+              third.run,
+              third.sha,
+              'Use rounded button corners.',
+              'review-twice',
+            );
+            const resume = async () => {
+              await service.setBacklogStatus(secondRequest.queueId, 'active');
+              await service.advanceBacklogs(p.projectId);
+              return (await service.listBacklogs(p.projectId)).find(
+                (q) => q.id === secondRequest.queueId,
+              );
+            };
+            expect(await resume()).toMatchObject({
+              status: 'paused',
+              pausedReason: 'chain_too_deep',
+            });
+            expect(git(p.path, 'rev-parse', 'HEAD')).toBe(p.head);
+            // Simulate the owner's merge in this disposable repository only.
+            git(p.path, 'merge', '--ff-only', third.sha);
+            const fourth = (await resume()).items[0];
+            expect(fourth.status).toBe('running');
+            await deliverFeedback(
+              p,
+              fourth.runId,
+              third.sha,
+              'border-radius:24px',
+            );
+            expect(git(p.path, 'rev-parse', 'HEAD')).toBe(third.sha);
           }
         }
-        expect(git(p.path, 'rev-parse', 'HEAD')).toBe(p.head);
+        if (live || p !== held)
+          expect(git(p.path, 'rev-parse', 'HEAD')).toBe(p.head);
         expect(git(p.path, 'status', '--porcelain')).toBe('');
         expect(
           git(p.path, 'branch', '--list', 'agentos/*').split('\n'),
-        ).toHaveLength(2);
+        ).toHaveLength(!live && p === held ? 4 : 2);
       };
       await queue(held);
       await Promise.all(projects.slice(1).map(finish));
@@ -417,7 +479,7 @@ it.skipIf(!root)(
       const usage = await Promise.all(
         (await repo.listRuns({ limit: 20 })).map((r) => repo.listUsage(r.id)),
       );
-      expect(driver.calls).toBe(live ? 6 : 7);
+      expect(driver.calls).toBe(live ? 6 : 11);
       console.log(
         'Trial complete',
         JSON.stringify({
