@@ -1,5 +1,9 @@
 # Phase 2 completion plan
 
+## Follow-up decision · 2026-12-22
+
+The owner added a sixth priority. Extend the documentation review to README.md and verify its commands and stated capabilities against the implementation.
+
 ## File map
 
 - packages/core/src/persistence.ts:580-660 and packages/adapters/src/persistence/{in-memory.ts:1012-1128,neon-repository.ts:1315-1436} supply pending records independent of history.
@@ -17,3 +21,4 @@ Do not modify generated wiki pages, old migrations, existing credentials, deploy
 - [ ] Add an isolated browser trial under scripts and packages/adapters/scripts. Verify with pnpm test:supervision.
 - [ ] Assert the second subscription fixture uses saved memory in the same trial. Verify with pnpm test:supervision.
 - [ ] Repair the CI workflow, run pnpm format:check, pnpm lint, pnpm typecheck, pnpm test, pnpm test:integration and pnpm test:e2e. Update the roadmap and record remote check results.
+- [ ] Review README.md:1-51, correct stale setup instructions, describe execution and preview limits, and verify links and the local launch.

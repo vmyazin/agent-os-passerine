@@ -75,7 +75,9 @@ const secret = () => randomBytes(32).toString('hex');
 const keys = () => JSON.stringify([{ keyId: 'local-key', secret: secret() }]);
 const labels = ['Orchid', 'Cedar', 'Maple'];
 it.skipIf(!root)(
-  'delivers six tasks and recovers a held project',
+  process.env.PASSERINE_SUPERVISION === '1'
+    ? 'reviews, switches workers and compares a new delivery from Home'
+    : 'delivers six tasks and recovers a held project',
   async () => {
     const client = postgres({
       host: root,
@@ -142,7 +144,7 @@ it.skipIf(!root)(
         });
         writeFileSync(
           join(path, 'index.html'),
-          '<html><head><meta name="viewport" content="width=device-width"><style>body{font:20px system-ui;padding:30px}button{background:navy;color:white;padding:16px}</style></head><body><h1>Ready</h1><button onclick="this.textContent=Number(this.textContent)+1">0</button></body></html>',
+          '<html><head><meta name="viewport" content="width=device-width"><style>body{font:20px system-ui;padding:30px}h1{height:70px;margin:0}button{background:navy;color:white;padding:16px}</style></head><body><h1>Ready</h1><button onclick="this.textContent=Number(this.textContent)+1">0</button></body></html>',
         );
         writeFileSync(
           join(path, 'test/page.test.mjs'),
@@ -439,6 +441,25 @@ it.skipIf(!root)(
           git(p.path, 'branch', '--list', 'agentos/*').split('\n'),
         ).toHaveLength(!live && p === held ? 4 : 2);
       };
+      if (!live && process.env.PASSERINE_SUPERVISION === '1') {
+        const project = projects[1];
+        for (const other of [held, projects[2]])
+          await service.setBacklogStatus(other.q.id, 'paused');
+        await finish(project);
+        await dispatch.settled();
+        const origin = await repo.getRun((await read(project)).items[1].runId);
+        const { superviseTrial } = await import('./supervision.mjs');
+        await superviseTrial({
+          root,
+          env,
+          repo,
+          project,
+          origin,
+          git,
+          otherProject: held.projectId,
+        });
+        return;
+      }
       await queue(held);
       await Promise.all(projects.slice(1).map(finish));
       expect(state.held).toBe(true);
