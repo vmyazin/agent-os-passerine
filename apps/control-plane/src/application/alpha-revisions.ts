@@ -55,6 +55,8 @@ export function declineAlpha(
     const original = await alphaRevision(repo, id, current.replaces);
     return {
       ...original,
+      calls: current.calls,
+      usage: current.usage,
       status: 'paused',
       message:
         'Scope change declined. Completed work and the original plan are preserved. No further work is authorized.',

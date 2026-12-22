@@ -78,11 +78,17 @@ export async function generateAlpha(
                 result.plan.tasks.length * source.perTaskMicrodollars,
               ),
             };
-  } catch {
+  } catch (error) {
+    const oversized =
+      error instanceof Error &&
+      error.message.startsWith(
+        'This plan exceeds the remaining delivery depth.',
+      );
     update = {
       status: 'draft',
-      message:
-        'No valid proposal returned. Check Codex sign-in, quota and scope. A retry uses another subscription call.',
+      message: oversized
+        ? 'The proposal exceeds the remaining delivery depth. Narrow the brief or merge previous work.'
+        : 'No valid proposal returned. Check Codex sign-in, quota and scope. A retry uses another subscription call.',
     };
   }
   return (

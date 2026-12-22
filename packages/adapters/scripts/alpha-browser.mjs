@@ -243,6 +243,20 @@ export async function alphaBrowser({ root, env, repo }) {
       .locator('#alpha')
       .screenshot({ path: join(evidence, 'proposal.png') });
     const proposal = await current(id);
+    const details = await page.locator('#alpha').innerText();
+    for (const expected of [
+      '30.00',
+      'PDF export',
+      '2 ordered tasks',
+      'ChatGPT subscription',
+      'node --test',
+      'one attempt per task',
+      'expires',
+      proposal.source.sha,
+    ])
+      assert.ok(details.includes(expected), expected);
+    await page.getByText('Inspect 2 ordered tasks', { exact: false }).click();
+    await page.getByText('index.html', { exact: true }).first().waitFor();
     await action('Approve and start');
     const stale = await page.evaluate(
       async ({ projectId, proposalId, revision }) =>
@@ -300,6 +314,7 @@ export async function alphaBrowser({ root, env, repo }) {
     await action('Approve change and start');
     const updated = await advance(id, 'manual');
     assert.equal(updated.source.sha, delivery.finalSha);
+    assert.equal(updated.calls, 4);
     const revisionRun = await repo.getRun(updated.finalRunId);
     assert.equal(revisionRun.input.chain.baseCommitSha, delivery.finalSha);
     console.log('Approved replacement built on', delivery.finalSha);

@@ -25,7 +25,11 @@ export function AlphaReview({
   const [observation, setObservation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { plan, finalRunId, finalSha, projectId, status } = record;
+  const { plan, finalRunId, finalSha, projectId } = record;
+  const status =
+    !evidence && (record.status === 'ready' || record.status === 'manual')
+      ? 'failed'
+      : record.status;
   async function decide(action: string, fields: object = {}) {
     if (busy) return;
     setBusy(true);
@@ -186,7 +190,13 @@ export function AlphaReview({
           )}
         </>
       )}
-      {status === 'failed' && (
+      {!evidence && status === 'failed' && (
+        <p>
+          Matching evidence is unavailable. Check the branch and refresh after
+          reconciliation.
+        </p>
+      )}
+      {record.status === 'failed' && (
         <Button variant="secondary" onClick={() => decide('recheck')}>
           Retry verification
         </Button>

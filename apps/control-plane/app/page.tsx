@@ -44,7 +44,20 @@ export default async function HomePage() {
       const previous = chain
         ? { runId: chain.baseRunId, sha: chain.baseCommitSha }
         : undefined;
-      alphas.push({ project, record, evidence, previous });
+      const queue = queues.find((q) => q.id === record.backlogId);
+      const remaining = queue?.items.find(
+        (item) => item.status !== 'succeeded',
+      );
+      const milestoneId =
+        remaining && record.plan?.tasks[remaining.ordinal - 1]?.milestoneId;
+      const milestone = record.plan?.milestones.find(
+        (m) => m.id === milestoneId,
+      )?.title;
+      const next =
+        remaining && milestone
+          ? milestone + ' · ' + remaining.title
+          : undefined;
+      alphas.push({ project, record, evidence, previous, next });
     }
     for (const q of queues) {
       if (q.status === 'completed') continue;
@@ -201,13 +214,21 @@ export default async function HomePage() {
           </div>
         </section>
       </div>
-      {alphas.map(({ project, record, evidence, previous }) => (
+      {alphas.map(({ project, record, evidence, previous, next }) => (
         <article
           key={project.id}
           className="owner-panel alpha-plan"
           aria-label={project.name + ' alpha'}
         >
           <h2>{project.name}</h2>
+          {next && (
+            <p>
+              {record.status === 'paused'
+                ? 'Remaining work'
+                : 'Current milestone'}{' '}
+              · {next}
+            </p>
+          )}
           <AlphaReview
             record={record}
             evidence={evidence}

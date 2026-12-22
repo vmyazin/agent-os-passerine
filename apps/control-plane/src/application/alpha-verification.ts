@@ -47,7 +47,7 @@ export async function readEvidence(
     parsed.data.sha !== finalSha ||
     parsed.data.runId !== finalRunId
   )
-    alphaConflict('This delivery has no matching evidence.');
+    return null;
   return parsed.data;
 }
 
