@@ -1,0 +1,365 @@
+import { seedTaskList } from './alpha-existing.mjs';
+import { chromium } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { join, resolve } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import process from 'node:process';
+import console from 'node:console';
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+const { fetch } = globalThis;
+const port = 3293;
+const url = 'http://127.0.0.1:' + port;
+const evidence = resolve('../../.turbo/alpha');
+const secret = () => randomBytes(32).toString('hex');
+async function until(check, label, timeout = 45000) {
+  const end = Date.now() + timeout;
+  do {
+    const result = await check();
+    if (result) return result;
+    await delay(350);
+  } while (Date.now() < end);
+  throw new Error('Timed out waiting for ' + label);
+}
+export async function alphaBrowser({ root, env, repo }) {
+  mkdirSync(evidence, { recursive: true });
+  const cron = secret();
+  const settings = {
+    ...env,
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    TMPDIR: process.env.TMPDIR,
+    NODE_OPTIONS:
+      '--import=' + pathToFileURL(resolve('scripts/trial-postgres.mjs')).href,
+    NEXT_TELEMETRY_DISABLED: '1',
+    PASSERINE_TRIAL_DIR: root,
+    AGENTOS_PUBLIC_URL: url,
+    AGENTOS_SESSION_SECRET: secret(),
+    GITHUB_ALLOWED_LOGIN: 'operator',
+    AGENTOS_REPOSITORY: 'neon',
+    DATABASE_URL: 'postgresql://trial:test@db.passerine.invalid/postgres',
+    CRON_SECRET: cron,
+  };
+  let server, browser, page;
+  async function start() {
+    server = spawn(
+      process.execPath,
+      [
+        'node_modules/next/dist/bin/next',
+        'dev',
+        '--hostname',
+        '127.0.0.1',
+        '--port',
+        String(port),
+      ],
+      {
+        cwd: resolve('../../apps/control-plane'),
+        stdio: 'inherit',
+        detached: true,
+        env: settings,
+      },
+    );
+    await until(async () => {
+      if (server.exitCode !== null) throw new Error('Next exited');
+      return fetch(url + '/api/health').then(
+        (r) => r.ok,
+        () => false,
+      );
+    }, 'local server');
+  }
+  async function stop() {
+    if (server && server.exitCode === null && server.signalCode === null) {
+      const stopped = new Promise((ok) => server.once('exit', ok));
+      process.kill(-server.pid, 'SIGTERM');
+      await stopped;
+    }
+  }
+  async function sweep() {
+    const r = await fetch(url + '/api/internal/workflows/reconcile', {
+      headers: { authorization: 'Bearer ' + cron },
+    });
+    assert.ok(r.ok);
+    assert.equal((await r.json()).failed, 0);
+  }
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const field = (name) => page.getByLabel(name);
+  async function action(name) {
+    const pending = page.waitForResponse((r) => r.url().endsWith('/api/alpha'));
+    const loaded = page.waitForEvent('domcontentloaded').catch(() => null);
+    await button(name).click();
+    const r = await pending;
+    if (!r.ok()) throw new Error(name + ' failed: ' + (await r.text()));
+    await loaded;
+  }
+  async function generate() {
+    await field('Allow one read-only').check();
+    await action('Generate proposal');
+  }
+  async function configure() {
+    await field('Test command').waitFor();
+    await page
+      .getByRole('combobox', { name: 'Agent', exact: true })
+      .selectOption('codex/chatgpt');
+    await field('Allow this workspace').check();
+    await button('Run baseline and configure').click();
+    await page.getByRole('link', { name: 'Open project' }).click();
+    await page.waitForURL('**/projects/*');
+    return page.url().split('/projects/')[1];
+  }
+  async function draft(text) {
+    await button('Start from a brief').click();
+    await field('Project brief').fill(text);
+    await action('Save draft');
+    await generate();
+  }
+  const current = async (id) =>
+    (await repo.getProjectDocument(id, 'alpha:current'))?.data;
+  async function advance(id, expected, restart = false) {
+    const record = await current(id);
+    assert.equal(record.status, 'running');
+    const items = await repo.listBacklogItems(record.backlogId);
+    for (const [i, item] of items.entries()) {
+      await sweep();
+      const run = await until(async () => {
+        const live = (await repo.listBacklogItems(record.backlogId)).find(
+          (t) => t.id === item.id,
+        );
+        if (
+          live.status === 'failed' ||
+          (await repo.getBacklog(record.backlogId)).status === 'paused'
+        )
+          throw new Error('Task paused ' + JSON.stringify(live));
+        const result = live.runId && (await repo.getRun(live.runId));
+        if (['failed', 'waiting', 'cancelled'].includes(result?.status))
+          throw new Error(
+            'Unexpected run ' +
+              JSON.stringify([result.status, result.error, result.output]),
+          );
+        return result?.status === 'succeeded' && result;
+      }, 'publication ' + i);
+      console.log('Published', run.id, run.output.publishedCommitSha);
+      if (restart && i === 0) {
+        await page.goto('about:blank');
+        await stop();
+        await start();
+      }
+    }
+    await sweep();
+    const done = await current(id);
+    assert.equal(
+      done.status,
+      expected,
+      JSON.stringify([done.status, done.message]),
+    );
+    return done;
+  }
+  try {
+    await start();
+    browser = await chromium.launch();
+    page = await browser.newPage({
+      baseURL: url,
+      viewport: { width: 1280, height: 2400 },
+    });
+    page.setDefaultTimeout(16000);
+    await page.goto('/auth/local?returnTo=/setup');
+    await field('New project name').fill('invoices');
+    await button('Create project').click();
+    const id = await configure();
+    await draft(
+      'Create invoices for a client, calculate totals and mark them paid. Exclude PDF export and online payments.',
+    );
+    await field('How should tax').waitFor();
+    const at = new Date().toISOString();
+    await repo.createProject({
+      id: 'other',
+      name: 'Other',
+      createdAt: at,
+      updatedAt: at,
+    });
+    for (let i = 0; i < 50; i++)
+      await repo.createRun({
+        id: 'other-' + i,
+        projectId: 'other',
+        pipeline: 'feature',
+        status: 'succeeded',
+        createdAt: at,
+        updatedAt: at,
+        completedAt: at,
+      });
+    await page.goto('/');
+    await page.getByText('How should tax affect the total?').waitFor();
+    await page.goto('/inbox');
+    await page.getByText('How should tax affect the total?').click();
+    await field('How should tax').fill(
+      'No tax. Use one currency and session-only data.',
+    );
+    await action('Save answer');
+    await generate();
+    await button('Approve and start').waitFor();
+    assert.equal((await repo.listBacklogs(id)).length, 0);
+    await page
+      .locator('#alpha')
+      .screenshot({ path: join(evidence, 'proposal.png') });
+    const proposal = await current(id);
+    await action('Approve and start');
+    const stale = await page.evaluate(
+      async ({ projectId, proposalId, revision }) =>
+        (
+          await fetch('/api/alpha', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'approve',
+              key: globalThis.crypto.randomUUID(),
+              projectId,
+              proposalId,
+              revision,
+            }),
+          })
+        ).status,
+      { projectId: id, proposalId: proposal.id, revision: proposal.revision },
+    );
+    assert.equal(stale, 409);
+    assert.equal((await repo.listBacklogs(id)).length, 1);
+    await page.getByRole('link', { name: 'View backlog' }).waitFor();
+    const delivery = await advance(id, 'manual', true);
+    await page.goto('/');
+    const panel = page.getByRole('region', { name: 'Alpha evidence' });
+    await panel.getByText('Needs your test', { exact: true }).waitFor();
+    assert.ok(await button('Accept alpha').isDisabled());
+    await panel.getByRole('button', { name: 'Mobile', exact: true }).click();
+    await panel.locator('img').first().waitFor();
+    await panel.screenshot({ path: join(evidence, 'checks.png') });
+    await field('Test result for layout').fill(
+      'Reviewed the mobile form in the synthetic trial.',
+    );
+    await action('Record passing test');
+    await panel.getByText('Ready for review', { exact: true }).waitFor();
+    await action('Accept alpha');
+    assert.equal((await current(id)).status, 'accepted');
+    console.log('Invoice alpha accepted', delivery.finalSha);
+
+    await page.goto('/projects/' + id);
+    await page.getByText('Request a scope change', { exact: true }).click();
+    await field('What should change in this alpha?').fill(
+      'Change the title to Studio invoice',
+    );
+    await action('Draft scope change');
+    await generate();
+    await action('Decline scope change');
+    assert.equal((await current(id)).status, 'paused');
+    await page.getByText('Request a scope change', { exact: true }).click();
+    await field('What should change in this alpha?').fill(
+      'Use Studio invoice as the heading',
+    );
+    await action('Draft scope change');
+    await generate();
+    await action('Approve change and start');
+    const updated = await advance(id, 'manual');
+    assert.equal(updated.source.sha, delivery.finalSha);
+    const revisionRun = await repo.getRun(updated.finalRunId);
+    assert.equal(revisionRun.input.chain.baseCommitSha, delivery.finalSha);
+    console.log('Approved replacement built on', delivery.finalSha);
+
+    const existing = await seedTaskList(root);
+    await page.goto('/setup');
+    await field('Existing Git directory').fill(existing.localPath);
+    await button('Inspect project').click();
+    await field('Test command').waitFor();
+    const imported = new globalThis.URL(page.url()).searchParams.get(
+      'projectId',
+    );
+    await page.goto('/projects/' + imported);
+    await button('Start from a brief').click();
+    await field('Project brief').fill('Show unfinished items.');
+    await action('Save draft');
+    assert.ok(await button('Generate proposal').isDisabled());
+    await page.goto('/setup?projectId=' + imported);
+    const tasks = await configure();
+    assert.equal(tasks, imported);
+    await generate();
+    const planned = await current(tasks);
+    assert.equal(planned.source.sha, existing.sha);
+    existing.git(
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'Advance source after planning',
+    );
+    await button('Approve and start').click();
+    await page
+      .getByRole('alert')
+      .filter({ hasText: 'starting branch moved' })
+      .waitFor();
+    assert.equal((await repo.listBacklogs(tasks)).length, 0);
+    existing.git(
+      'update-ref',
+      'refs/heads/main',
+      existing.sha,
+      existing.git('rev-parse', 'HEAD'),
+    );
+    await action('Approve and start');
+    const feature = await advance(tasks, 'ready');
+    existing.verify(feature.finalSha);
+    await page.goto('/');
+    const taskPanel = page
+      .locator('article.alpha-plan')
+      .filter({ hasText: 'Filter the existing list' });
+    await taskPanel.getByText('Ready for review', { exact: true }).waitFor();
+    await taskPanel.locator('img').first().waitFor();
+    await taskPanel.screenshot({ path: join(evidence, 'existing.png') });
+    await taskPanel.getByRole('button', { name: 'Accept alpha' }).click();
+    await until(
+      async () => (await current(tasks)).status === 'accepted',
+      'feature acceptance',
+    );
+    assert.equal((await current(id)).status, 'manual');
+    console.log('Task list alpha accepted', feature.finalSha);
+    await page.goto('/setup');
+    await field('New project name').fill('negative');
+    await button('Create project').click();
+    const bad = await configure();
+    await draft('Invoice tracker regression case');
+    await field('How should tax').fill('No tax');
+    await action('Save answer');
+    await generate();
+    await action('Approve and start');
+    const broken = await advance(bad, 'failed');
+    const checks = (
+      await repo.getProjectDocument(
+        bad,
+        'alpha:evidence:' +
+          broken.approvedId +
+          ':' +
+          broken.finalSha +
+          ':' +
+          broken.evidenceId,
+      )
+    ).data;
+    assert.equal(checks.baseline, 'passed');
+    assert.equal(checks.checks[0].passed, false);
+    assert.match(checks.checks[0].observed, /25.00/);
+    await page.goto('/projects/' + bad);
+    assert.ok(await button('Accept alpha').isDisabled());
+    console.log(
+      'Rejected hidden total and earlier journey regression',
+      broken.finalSha,
+    );
+  } catch (error) {
+    if (page)
+      console.error(
+        (
+          await page
+            .locator('body')
+            .innerText({ timeout: 2000 })
+            .catch(() => '')
+        ).slice(0, 1700),
+      );
+    throw error;
+  } finally {
+    await browser?.close();
+    await stop();
+  }
+}

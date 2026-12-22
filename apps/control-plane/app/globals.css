@@ -890,6 +890,18 @@ textarea {
   padding-block: 1.25rem 1.5rem;
 }
 
+/* Alpha decisions need their own bounded row above the scrollable mailbox.
+   Otherwise a long fourth row can collapse the links underneath it. */
+.inbox-page:has(> .pulse-list) {
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+.inbox-page > .pulse-list {
+  max-height: 25vh;
+  overflow: auto;
+  background: var(--surface-sheet);
+  border-radius: 0.75rem;
+}
+
 .inbox-page > .project-filter-chips {
   margin-bottom: 0;
 }
@@ -1994,7 +2006,8 @@ div.inbox-message-copy {
 
   /* Stacked mobile layout returns to natural document flow: the queue
      is capped and scrolls, the reading pane flows with the page. */
-  .inbox-page {
+  .inbox-page,
+  .inbox-page:has(> .pulse-list) {
     grid-template-rows: none;
   }
 

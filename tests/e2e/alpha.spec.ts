@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import {
   issueSession,
@@ -69,4 +70,38 @@ test('a brief is a durable draft and a stale tab cannot edit it', async ({
   await expect(
     page.getByRole('button', { name: 'Start from a brief' }),
   ).toBeVisible();
+});
+
+test('isolated journey evidence rejects hidden or ambiguous success text', () => {
+  const checks = JSON.parse(
+    execFileSync(process.execPath, ['scripts/verify-alpha.mjs'], {
+      input: JSON.stringify({
+        html: '<output aria-label="Total">25.00</output><span hidden>30.00</span><button>Save</button><button>Save</button>',
+        journeys: [
+          {
+            id: 'total',
+            steps: [{ action: 'expect', label: 'Total', value: '30.00' }],
+          },
+          {
+            id: 'ambiguous',
+            steps: [
+              { action: 'click', label: 'Save' },
+              { action: 'expect', label: 'Total', value: '25.00' },
+            ],
+          },
+          {
+            id: 'correct',
+            steps: [{ action: 'expect', label: 'Total', value: '25.00' }],
+          },
+        ],
+      }),
+      encoding: 'utf8',
+      timeout: 15000,
+    }),
+  );
+  expect(checks).toMatchObject([
+    { observed: 'Total = 25.00', passed: false },
+    { passed: false },
+    { passed: true },
+  ]);
 });

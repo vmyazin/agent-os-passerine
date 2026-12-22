@@ -18,6 +18,7 @@
     "lint": "turbo run lint",
     "test": "turbo run test",
     "test:integration": "pnpm --filter @agentos/adapters test:integration",
+    "test:alpha": "node scripts/phase-one-trial.mjs --alpha",
     "test:supervision": "node scripts/phase-one-trial.mjs --supervision",
     "test:e2e": "sh scripts/build-e2e.sh && playwright test",
     "typecheck": "turbo run typecheck",

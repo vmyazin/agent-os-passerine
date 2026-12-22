@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import process from 'node:process';
 
 const mode = process.argv[2];
-if (!['--fixture', '--live', '--supervision'].includes(mode))
-  throw new Error('Use --fixture, --supervision or --live');
+if (!['--fixture', '--live', '--supervision', '--alpha'].includes(mode))
+  throw new Error('Use --fixture, --supervision, --alpha or --live');
 const live = mode === '--live';
 if (
   live &&
@@ -61,7 +61,9 @@ try {
         'run',
         '--config',
         'scripts/trial.config.mjs',
-        'scripts/phase-one.test.mjs',
+        mode === '--alpha'
+          ? 'scripts/alpha.test.mjs'
+          : 'scripts/phase-one.test.mjs',
         '--disableConsoleIntercept',
       ],
       { env },

@@ -18,6 +18,14 @@ function reply(result) {
   );
   console.log(JSON.stringify({ type: 'turn.completed', usage }));
 }
+if (
+  task.version === 'alpha-proposal-v1' ||
+  task.requiredText?.startsWith('alpha-')
+) {
+  const { alphaFixture } = await import('./trial-alpha-fixture.mjs');
+  reply(alphaFixture(task));
+  process.exit(0);
+}
 const rounded = task.feature?.description?.includes('rounded');
 const required = rounded ? 'border-radius:24px' : 'padding:32px';
 if (task.version === 'specification-request-v1') {
