@@ -99,8 +99,7 @@ Today the terminal output carries `localBranch`/`localRepositoryUrl` or
 
 ### Task 4: Publish onto the chain base
 
-- [ ] `expectedBase` becomes `{ branch: chain.baseBranch, sha:
-    chain.baseCommitSha }` for a chained run, keeping
+- [ ] `expectedBase` becomes `{ branch: chain.baseBranch, sha: chain.baseCommitSha }` for a chained run, keeping
       `{ config.project.defaultBranch, workflow.source.repositorySha }`
       otherwise.
 - [ ] Test at the production-handler seam: the manifest names the base

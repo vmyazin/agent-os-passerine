@@ -45,8 +45,7 @@ every chain refusal and provenance check applies unchanged.
 
 ### Task 1: The decision, as a pure function
 
-- [ ] `Backlog`, `BacklogItem`, statuses, and `advanceBacklog(backlog,
-    items, runs)` returning `idle` | `dispatch` | `pause` | `complete`.
+- [ ] `Backlog`, `BacklogItem`, statuses, and `advanceBacklog(backlog, items, runs)` returning `idle` | `dispatch` | `pause` | `complete`.
 - [ ] Tests are the case table from the spec: empty, first item, after a
       success, while one is in flight, after each terminal non-success, base
       published nothing, depth bound reached, all succeeded.
@@ -55,8 +54,7 @@ every chain refusal and provenance check applies unchanged.
 ### Task 2: Persistence
 
 - [ ] Id kinds `backlog` / `backlogItem`; port methods per the spec.
-- [ ] Both adapters, then parity cases: ordering, `unique(backlog_id,
-    ordinal)`, `unique(run_id)`, and the CAS on `attachBacklogItemRun`.
+- [ ] Both adapters, then parity cases: ordering, `unique(backlog_id, ordinal)`, `unique(run_id)`, and the CAS on `attachBacklogItemRun`.
 - [ ] `drizzle/0021_project_backlogs.sql` **and** its `_journal.json` entry.
 - [ ] Verify: `pnpm --filter @agentos/adapters test`, and with
       `TEST_DATABASE_URL` when a database is available.

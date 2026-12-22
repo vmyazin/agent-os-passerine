@@ -52,8 +52,7 @@ first-run flow for a project with no applied configuration.
 
 ### Task 1: Start a run for a project (service + endpoint)
 
-- [ ] `startRunForProject(idempotencyKey, { projectId, title, description,
-    pipeline, criteria?, baseRunId? })`: resolve the latest applied
+- [ ] `startRunForProject(idempotencyKey, { projectId, title, description, pipeline, criteria?, baseRunId? })`: resolve the latest applied
       revision, fill provenance from it, delegate to the existing
       `createFeatureRun` / `createGoalRun`. No applied revision → 409
       `project_unconfigured` with a message naming Setup.
