@@ -17,7 +17,6 @@ The supervision review reproduced a hidden approval after 50 unrelated runs and 
 3. Demonstrate browser interaction, feedback, approval, delivery and both viewport comparisons against real local Git commits.
 4. Switch synthetic subscription workers and prove the new worker receives a decision saved before the switch.
 5. Restore CI and record the evidence and limitations in the roadmap.
-
 6. Update the README for operators and contributors.
 
 ## Non-goals

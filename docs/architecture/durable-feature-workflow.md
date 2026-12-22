@@ -138,14 +138,15 @@ from run creation, whose error code becomes the reason. The backlog never
 retries, never skips an item to keep going, and never dispatches past a
 non-success. Resuming is an explicit operator act.
 
-The chain depth bound is the release valve: when a stack reaches
-`config.chains.maxDepth`, the next dispatch would be refused, the backlog
-pauses, and the operator merges to continue. An unmerged stack of five
-features is five features' worth of conflict surface and review debt, and
-the bound is where the project said to stop.
+At `config.chains.maxDepth` the backlog pauses until the operator merges.
+For a local repository, a delivery reachable from the configured default
+branch ends the outstanding stack. The ancestry check reads at most the
+configured number of predecessors and leaves the reviewed SHA and branch
+pinned. Keep that branch available. A squash or rebase may erase the ancestry
+evidence. Remote projects retain the original depth limit.
 
 Two reconciliation passes over the same state start nothing twice: the
-dispatch idempotency key is `backlog:<id>:item:<ordinal>` and the attach of
+dispatch idempotency key is `backlog:<id>:task:<item-id>:attempt:<number>` and the attach of
 a run to an item is a CAS, backed by a `unique(run_id)` index.
 
 ## Replay and failure model

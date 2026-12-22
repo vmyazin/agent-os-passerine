@@ -1,8 +1,12 @@
 # Build progress
 
+## Phase 2 completion pass · 2026-12-22
+
+The [browser trial](codex/phase-two-trial.md) now exercises the full supervision loop. Open decisions survive a busy workspace and recent activity includes newly completed work that started earlier. A separate Git trial verifies recovery after merging at the depth limit.
+
 ## Delegation and supervision · 2026-12-21
 
-The [roadmap](roadmap.md) tracks the current project. Guided onboarding, recoverable queues, local subscription workers, bounded concurrency, scoped milestones, project decisions and visual feedback are implemented on the delegated-execution branch. See the [trial record](codex/phase-one-trial.md) for the live and offline results and [supervision guide](architecture/supervision.md) for the local review workflow.
+The [roadmap](roadmap.md) tracks the current project. Guided onboarding, recoverable queues, local subscription workers, bounded concurrency, scoped milestones, project decisions and visual feedback were merged in [PR #1](https://github.com/vmyazin/agent-os-passerine/pull/1). See the [trial record](codex/phase-one-trial.md) for the live and offline results and [supervision guide](architecture/supervision.md) for the local review workflow.
 
 ## Foundation snapshot · 2026-08-23
 
