@@ -151,10 +151,7 @@ function configurationResponse(value: unknown): {
     throw new ApiError('server returned an invalid configuration projection');
   }
   const record = value as { active: unknown; projectId?: unknown };
-  if (
-    record.projectId !== undefined &&
-    typeof record.projectId !== 'string'
-  ) {
+  if (record.projectId !== undefined && typeof record.projectId !== 'string') {
     throw new ApiError('server returned an invalid configuration projection');
   }
   const active = record.active;

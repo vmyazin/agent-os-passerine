@@ -25,10 +25,12 @@
 ### Task 1: Config schema — `project.localPath`
 
 **Files:**
+
 - Modify: `packages/core/src/config.ts:153-159`
 - Test: `packages/core/src/config.test.ts`
 
 **Interfaces:**
+
 - Produces: `AgentOsConfig['project']` gains optional `localPath: string`; parse rejects configs with both `repository` and `localPath`.
 
 - [ ] **Step 1: Write failing tests**
@@ -135,10 +137,12 @@ In `packages/core/src/config.ts`, replace the project object:
 ### Task 2: Core publication identity union
 
 **Files:**
+
 - Modify: `packages/core/src/publication.ts:98-105` (repository schema) and the exported types near it
 - Test: `packages/core/src/publication.test.ts`
 
 **Interfaces:**
+
 - Produces: `publicationRepositorySchema = z.union([githubRepositorySchema, localRepositorySchema])`; type `PublicationRepository = GitHubPublicationRepository | LocalPublicationRepository`; helper `isLocalRepository(value): value is LocalPublicationRepository`.
 - Consumers (Tasks 5, 6) narrow with `isLocalRepository`.
 
@@ -220,8 +224,8 @@ Then substitute `repositorySchema` with `publicationRepositorySchema` at every i
 - [ ] **Step 4: Verify the GitHub publisher still narrows.** `packages/adapters/src/github/publisher.ts` and `github-app.ts` consume `manifest.repository.installationId`; add one guard at the top of the publisher's `prepare` (Task 5 relies on it):
 
 ```ts
-    if (isLocalRepository(manifest.repository))
-      rejected('local publications must use the local publisher');
+if (isLocalRepository(manifest.repository))
+  rejected('local publications must use the local publisher');
 ```
 
 - [ ] **Step 5: Run tests** — `pnpm --filter @agentos/core test && pnpm --filter @agentos/adapters test` — all green.
@@ -232,12 +236,14 @@ Then substitute `repositorySchema` with `publicationRepositorySchema` at every i
 ### Task 3: Local git plumbing and containment helpers
 
 **Files:**
+
 - Create: `packages/adapters/src/local-git/git.ts`
 - Create: `packages/adapters/src/local-git/git.test.ts`
 - Create: `packages/adapters/src/local-git/index.ts`
 - Modify: `packages/adapters/src/index.ts` (re-export `./local-git/index.js`)
 
 **Interfaces:**
+
 - Produces:
   - `assertContainedRepository(localPath: string, workspacesRoot: string): Promise<string>` — returns the realpath or throws `LocalGitError`.
   - `runGit(repo: string, args: readonly string[], options?: { input?: Uint8Array | string }): Promise<string>` — spawns `git -C <repo> <args>`, trims stdout, throws `LocalGitError` with bounded stderr on non-zero exit. Allowlist of first arguments: `rev-parse`, `ls-tree`, `cat-file`, `hash-object`, `mktree`, `commit-tree`, `update-ref`, `init`, `status`, `config`, `add`, `commit` are NOT all allowed — the allowlist is exactly `['rev-parse', 'ls-tree', 'cat-file', 'hash-object', 'mktree', 'commit-tree', 'update-ref', 'status']`; anything else throws before spawning. (Repository seeding in Task 7 uses its own narrowly-scoped `initializeLocalRepository`, see below.)
@@ -247,7 +253,14 @@ Then substitute `repositorySchema` with `publicationRepositorySchema` at every i
 
 ```ts
 // packages/adapters/src/local-git/git.test.ts
-import { mkdtemp, mkdir, writeFile, realpath, rm, symlink } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  writeFile,
+  realpath,
+  rm,
+  symlink,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -278,7 +291,9 @@ async function seedRepo(root: string, name: string): Promise<string> {
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(
+    roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
+  );
 });
 
 describe('assertContainedRepository', () => {
@@ -467,12 +482,14 @@ export async function runGit(
 ### Task 4: Local source snapshot ingestor
 
 **Files:**
+
 - Create: `packages/adapters/src/local-git/source-snapshot.ts`
 - Create: `packages/adapters/src/local-git/source-snapshot.test.ts`
 - Modify: `packages/adapters/src/trigger/production-handler.ts:61-66` (bundle repository union)
 - Modify: `packages/adapters/src/github/source-snapshot.ts:163-167` (emit the GitHub identity unchanged; no code change needed if shape already matches — verify only)
 
 **Interfaces:**
+
 - Consumes: `runGit`, `assertContainedRepository` (Task 3); `ArtifactStore` and `TrustedSourceSnapshotBinding` from the GitHub ingestor module.
 - Produces: `createLocalSourceSnapshotIngestor(options: { artifacts: ArtifactStore; workspacesRoot: string; resolveBinding(runId): Promise<LocalSourceSnapshotBinding> }): TrustedSourceSnapshotIngestor` where `LocalSourceSnapshotBinding = { projectId; runId; localPath; baseBranch; repositorySha }`.
 - Bundle body emitted: `{ version: 'source-bundle-v1', repository: { kind: 'local', owner: 'local', name: basename(localPath) }, baseBranch, repositorySha, treeSha, files }` — same limits as the GitHub ingestor (`MAX_SOURCE_BUNDLE_BYTES`, `safePath`, text-only, modes `100644|100755`).
@@ -500,11 +517,13 @@ Reject any entry whose type is not `blob` or whose mode is not `100644`/`100755`
 ### Task 5: Local git publisher
 
 **Files:**
+
 - Create: `packages/adapters/src/local-git/publisher.ts`
 - Create: `packages/adapters/src/local-git/publisher.test.ts`
 - Modify: `packages/adapters/src/github/publisher.ts` (the Task 2 narrow guard, if not already landed there)
 
 **Interfaces:**
+
 - Consumes: `parsePublicationManifest`, `validatePublicationAuthorization`, `evaluatePublicationPolicy`, `isLocalRepository` from core; `PublicationStore` from `github/store.ts`; `runGit`/`assertContainedRepository`.
 - Produces: `createLocalGitPublisher(options: { workspacesRoot: string; localPath: string; verifier: AttestationVerifier<PublicationAuthorizationClaims>; policy: unknown; store: PublicationStore; now?: () => Date })` with `publish(input: unknown)` returning `{ status: 'succeeded', local: true, branch, commitSha, repositoryUrl: 'file://' + realLocalPath }`.
 
@@ -541,12 +560,14 @@ update-ref refs/heads/<branch> <commitSha> ""     # last arg guards create-only
 ### Task 6: Workflow result union and composition selection
 
 **Files:**
+
 - Modify: `packages/adapters/src/trigger/schemas.ts:96-108` (result union)
 - Modify: `packages/adapters/src/trigger/workflow.ts:1602,1637` (parse sites — rename schema import only)
 - Modify: `packages/adapters/src/trigger/production-handler.ts` (publisher + authority + ingest-validation selection by project kind)
 - Test: `packages/adapters/src/trigger/production-composition.test.ts` (extend), `packages/adapters/src/trigger/production-handler.test.ts` (extend)
 
 **Interfaces:**
+
 - Produces: `publicationResultSchema = z.union([draftPublicationResultSchema, localPublicationResultSchema])` where:
 
 ```ts
@@ -576,6 +597,7 @@ export const localPublicationResultSchema = z
 ### Task 7: Control-plane wiring, readiness, and setup routes
 
 **Files:**
+
 - Modify: `apps/control-plane/src/application/runtime.ts` (dispatch ingestor selection; head resolver local branch; export `localWorkspacesRootFromEnv()`)
 - Modify: `apps/control-plane/src/application/setup-readiness.ts` (GitHub group relabel + local group)
 - Create: `apps/control-plane/app/api/setup/local-repository/route.ts`
@@ -583,6 +605,7 @@ export const localPublicationResultSchema = z
 - Test: `apps/control-plane/src/http/setup-routes.test.ts` (extend)
 
 **Interfaces:**
+
 - `localWorkspacesRootFromEnv(): string | undefined` — trimmed `AGENTOS_LOCAL_WORKSPACES_ROOT` or undefined.
 - Dispatch: in `workflowDispatchFromEnv`'s `resolveBinding`, after parsing the config, branch: `config.project.localPath` → `createLocalSourceSnapshotIngestor` binding; else current GitHub ingestor. Structure as one ingestor facade `{ ensure(runId) }` that resolves the run's config first and delegates.
 - `POST /api/setup/local-repository` body `{ name: /^[a-z0-9][a-z0-9-]{0,63}$/ }`; session/API auth; requires workspaces root; creates `<root>/<name>` (409 if exists), runs `git init --initial-branch=main`, writes seed `package.json` (`{"name": name, "private": true, "type": "module", "scripts": {"test": "node --test"}}` plus `packageManager` matching the repo toolchain), `test/smoke.test.mjs` (one passing `node:test` case), an initial commit authored "Agent OS Setup <agentos@localhost>" via a narrowly-scoped `initializeLocalRepository` helper in `local-git` (this helper may use `init`/`add`/`commit` but only on a directory it just created inside the root — it never runs on pre-existing repositories); responds `{ localPath, headSha, branch: 'main' }`.
@@ -599,6 +622,7 @@ export const localPublicationResultSchema = z
 ### Task 8: Wizard project-type toggle
 
 **Files:**
+
 - Modify: `apps/control-plane/src/ui/setup-wizard.tsx`
 - Create: `apps/control-plane/src/ui/setup-template-local.ts` (template with `localPath: /REPLACE/WITH/ABSOLUTE/PATH` in place of `repository:`; generated the same way `setup-template.ts` was)
 - Modify: `apps/control-plane/src/ui/setup-wizard.tsx` step copy
@@ -617,6 +641,7 @@ export const localPublicationResultSchema = z
 ### Task 9: Documentation and final verification
 
 **Files:**
+
 - Modify: `README.md` (quick-start: local experiment lane sentence)
 - Modify: `docs/architecture/durable-feature-workflow.md` (local publication paragraph)
 - Modify: `docs/progress.md` (entry)

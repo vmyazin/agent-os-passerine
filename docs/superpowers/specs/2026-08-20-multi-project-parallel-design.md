@@ -20,7 +20,7 @@ carry `project_id`; revision numbering is per-project
 (`unique(project_id, revision)`); the budget-admission SQL sums spend per
 project; artifact keys embed the project (`artifacts/v1/<projectId>/…`) and
 are cross-checked against the run's project; run creation validates
-provenance against the *requested* project's revisions; the inbox already
+provenance against the _requested_ project's revisions; the inbox already
 attaches per-project names. What remains single-project is a set of
 deliberate narrowings, concentrated in four places.
 
@@ -31,7 +31,7 @@ deliberate narrowings, concentrated in four places.
    `applyConfiguration` reuses that global row's `projectId` or a constant
    deterministic id (`apps/control-plane/src/application/control-plane-service.ts:751-753`),
    so a second project can never be created. Worse, the optimistic-
-   concurrency precondition in both adapters compares against the *globally*
+   concurrency precondition in both adapters compares against the _globally_
    newest revision (`neon-repository.ts:427-433` `active_revision` CTE has
    no `project_id` filter; `in-memory.ts:344-361` mirrors it), while
    `next_revision` is per-project. With two projects, every apply to A after
@@ -49,12 +49,12 @@ deliberate narrowings, concentrated in four places.
    equivalent are asserted to exactly one repository in three places
    (`production-composition.ts:224-229`, control-plane `runtime.ts:110-129`),
    and the env-bound repo — not the config's — is what runs use. The
-   underlying publisher already matches manifests against a *list*
+   underlying publisher already matches manifests against a _list_
    (`github/publisher.ts:349-352`); only the composition layer narrows it.
    Local mode (`project.localPath` under `AGENTOS_LOCAL_WORKSPACES_ROOT`)
    is already per-project and needs nothing.
 
-Secondary findings, addressed in later phases: budget *limits* are the
+Secondary findings, addressed in later phases: budget _limits_ are the
 hardcoded `FEATURE_WORKFLOW_DEFAULTS` ($2 workflow / $5 daily) and never
 read `config.budgets`; Managed Agents remote resources are named by bare
 config-local ids (`agentos:implementer`), so two projects using template
@@ -74,7 +74,7 @@ never realpath, so identity is environment-independent — falling back to
 `project.name` for configs with no binding yet (a dev-only state; dispatch
 already requires a binding), via the existing deterministic
 `generateId('project', <binding>)` machinery. Applying a configuration whose binding has no project yet
-*creates* the project; applying to a known binding appends a revision to
+_creates_ the project; applying to a known binding appends a revision to
 that project's chain. No new "create project" endpoint is needed, and the
 CLI/wizard never have to know a project id before their first apply.
 
@@ -89,7 +89,7 @@ project.
 becomes `agent-session:<projectId>`; different projects proceed
 concurrently, and within a project the current one-session safety posture
 (never two paid sessions for overlapping work) is preserved. Honoring
-`config.budgets.concurrency > 1` *within* a project is explicitly deferred —
+`config.budgets.concurrency > 1` _within_ a project is explicitly deferred —
 the lease-key scheme (`agent-session:<projectId>:<slot>`) admits it later
 without another migration of meaning.
 

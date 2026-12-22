@@ -401,7 +401,10 @@ describe('publication manifest', () => {
     const localAuthorization = issuer.issue({
       subject: `${manifest.projectId}:${manifest.runId}:${manifestDigest}`,
       issuedAt: '2026-08-17T11:59:00.000Z',
-      claims: { ...authorize(manifest).claims, audience: 'local-git-publisher' },
+      claims: {
+        ...authorize(manifest).claims,
+        audience: 'local-git-publisher',
+      },
     });
     const parsedGithub = parsePublicationManifest({
       manifest,

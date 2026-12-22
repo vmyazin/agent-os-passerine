@@ -2,7 +2,7 @@
 
 Status: Approved design
 Date: 2026-08-23
-Approach: let a run declare a *base run* instead of a bare SHA; the control
+Approach: let a run declare a _base run_ instead of a bare SHA; the control
 plane derives the source SHA from that run's own publication record, so the
 chain is server-verified rather than caller-asserted
 
@@ -17,7 +17,7 @@ touching that check, the goal input validators that mirror it
 places, each one a fail-closed guard worth keeping exactly as written.
 
 So: **`provenance.repositorySha` stays required and keeps its meaning — the
-SHA of the applied configuration revision.** A chained run carries it *and*
+SHA of the applied configuration revision.** A chained run carries it _and_
 `baseRunId`. The chain does not replace provenance; it adds a separate,
 server-derived source override that redirects two things and nothing else:
 
@@ -39,7 +39,7 @@ the repository again — at a SHA the caller supplies — and never sees run N's
 work unless the operator has merged it first.
 
 That is the throughput ceiling for anything larger than one feature. A
-five-feature body of work costs five operator merges *interleaved with* the
+five-feature body of work costs five operator merges _interleaved with_ the
 runs, each one blocking the next. It also makes the goal loop's three
 attempts the only form of multi-run work the system can express, and those
 are retries of one feature, not successive features.
@@ -48,14 +48,14 @@ Three facts decide the design:
 
 1. **Run creation binds the source SHA to an applied configuration
    revision.** `createRun` searches the project's revisions for one whose
-   five provenance digests *and* `repositorySha` equal the request
+   five provenance digests _and_ `repositorySha` equal the request
    (`apps/control-plane/src/application/control-plane-service.ts:1130-1150`),
    and 409s otherwise. A caller cannot start a run at an arbitrary SHA
    today, and that is deliberate: what the agent sees is exactly the repo
    state the operator applied configuration against.
 2. **Head resolution only knows the default branch.**
    `repositoryHeadResolverFromEnv().resolve()` runs `rev-parse
-   <config.project.defaultBranch>` locally, and the GitHub path resolves the
+<config.project.defaultBranch>` locally, and the GitHub path resolves the
    selected repository's default branch
    (`apps/control-plane/src/application/runtime.ts:160-215`). So "apply
    configuration again to pick up run N's branch" is not expressible.
@@ -68,7 +68,7 @@ Three facts decide the design:
    (`packages/adapters/src/trigger/schemas.ts:100-120`) — required for local,
    optional for draft PRs.
 
-The invariant worth keeping is *not* "runs start from the default branch".
+The invariant worth keeping is _not_ "runs start from the default branch".
 It is **"a run's source state is one the operator approved, and the system
 can prove where it came from."** Chaining preserves that as long as the base
 is a commit this system itself published, under a configuration revision the
@@ -128,7 +128,7 @@ a chained run — `repositorySha` is rejected as mutually exclusive with
 **Provenance for a chained run.** The run still needs one applied
 configuration revision, matched on the five digests as today. The
 `repositorySha` equality check is replaced, for chained runs only, by:
-the base run's own config snapshot must name the *same* configuration
+the base run's own config snapshot must name the _same_ configuration
 revision the new run resolves. That is stronger than a SHA match — it says
 the whole chain executed under one applied configuration, which is the
 property the SHA check was standing in for. A configuration applied between
@@ -165,7 +165,7 @@ one that carries neither.
   `base_run_unavailable`;
 - base run's output carries a publication `branch` and `commitSha` — else 422
   `base_run_unpublished` (a draft-PR publication whose optional `commitSha`
-  is absent is *unchainable*, and says so rather than guessing);
+  is absent is _unchainable_, and says so rather than guessing);
 - base run's single config snapshot names the same revision the new run
   resolved — else 409 `chain_configuration_changed`;
 - no other non-terminal run in the project already names this base — else 409

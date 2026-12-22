@@ -131,7 +131,9 @@ export function POST(request: Request): Promise<Response> {
 
 export function GET(): Response {
   return NextResponse.json(
-    { error: { code: 'method_not_allowed', message: 'only POST is supported' } },
+    {
+      error: { code: 'method_not_allowed', message: 'only POST is supported' },
+    },
     { status: 405, headers: { allow: 'POST' } },
   );
 }

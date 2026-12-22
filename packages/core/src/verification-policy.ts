@@ -16,8 +16,7 @@ function assertSubset(
   allowlist: ReadonlySet<string> | readonly string[],
   label: string,
 ): void {
-  const allowed =
-    allowlist instanceof Set ? allowlist : new Set(allowlist);
+  const allowed = allowlist instanceof Set ? allowlist : new Set(allowlist);
   for (const value of values) {
     if (!allowed.has(value))
       throw new Error(`${label} ${value} is outside the deployment allowlist`);

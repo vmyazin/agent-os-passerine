@@ -48,7 +48,7 @@ before implementation starts. Waiting for that look does not consume the
   a verification-priced reservation against the $2 workflow cap. The inbox
   showing the file bodies is the tautology detector for this slice.
 - Do not add cross-attempt failure memory, resume-from-step, or `npm run
-  dev`. Those are real and out of this spec.
+dev`. Those are real and out of this spec.
 - Do not change goal-start command criteria. Operator-supplied allowlist
   keys on `POST /api/goals` stay. Feature-workflow children inherit frozen
   tests from their own specifier, the same as a directly started feature.
@@ -123,7 +123,7 @@ specifier that only writes prose cannot ship.
 Constraints, all schema-enforced:
 
 - `criteria` remains 1–100 entries; `id` / `description` / `verifier:
-  "test-report"` unchanged.
+"test-report"` unchanged.
 - `acceptanceTests` is 1–20 files.
 - Every `criteria[].id` has exactly one file whose path is
   `test/acceptance/<id>.test.mjs`. Every file maps to a criterion. Extra

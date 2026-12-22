@@ -24,29 +24,29 @@ every chain refusal and provenance check applies unchanged.
 
 ## File map
 
-| Path | Role |
-| --- | --- |
-| Create `packages/core/src/backlog.ts` | Types + pure `advanceBacklog` |
-| Create `packages/core/src/backlog.test.ts` | The decision table |
-| `packages/core/src/index.ts` | Export it |
-| `packages/core/src/persistence.ts` | Id kinds + port methods |
-| `packages/adapters/src/persistence/in-memory.ts` | In-memory adapter |
-| `packages/adapters/src/persistence/neon-repository.ts` | Postgres adapter |
-| `packages/adapters/src/persistence/repository-parity-contract.ts` | Parity cases |
-| Create `drizzle/0021_project_backlogs.sql` + journal entry | Schema |
-| `apps/control-plane/src/application/control-plane-service.ts` | create/list/pause/resume + `advanceBacklogs` |
-| `apps/control-plane/src/application/workflow-reconciliation.ts` | Call it per project |
-| `apps/control-plane/src/http/contracts.ts`, `app/api/backlogs/**` | API |
-| `apps/cli/src/{args,commands,types}.ts` | `backlog create` / `backlog show` |
-| `apps/control-plane/app/projects/[id]/page.tsx` | Render the list |
-| `docs/architecture/durable-feature-workflow.md`, `docs/progress.md` | Docs |
+| Path                                                                | Role                                         |
+| ------------------------------------------------------------------- | -------------------------------------------- |
+| Create `packages/core/src/backlog.ts`                               | Types + pure `advanceBacklog`                |
+| Create `packages/core/src/backlog.test.ts`                          | The decision table                           |
+| `packages/core/src/index.ts`                                        | Export it                                    |
+| `packages/core/src/persistence.ts`                                  | Id kinds + port methods                      |
+| `packages/adapters/src/persistence/in-memory.ts`                    | In-memory adapter                            |
+| `packages/adapters/src/persistence/neon-repository.ts`              | Postgres adapter                             |
+| `packages/adapters/src/persistence/repository-parity-contract.ts`   | Parity cases                                 |
+| Create `drizzle/0021_project_backlogs.sql` + journal entry          | Schema                                       |
+| `apps/control-plane/src/application/control-plane-service.ts`       | create/list/pause/resume + `advanceBacklogs` |
+| `apps/control-plane/src/application/workflow-reconciliation.ts`     | Call it per project                          |
+| `apps/control-plane/src/http/contracts.ts`, `app/api/backlogs/**`   | API                                          |
+| `apps/cli/src/{args,commands,types}.ts`                             | `backlog create` / `backlog show`            |
+| `apps/control-plane/app/projects/[id]/page.tsx`                     | Render the list                              |
+| `docs/architecture/durable-feature-workflow.md`, `docs/progress.md` | Docs                                         |
 
 ## Tasks
 
 ### Task 1: The decision, as a pure function
 
 - [ ] `Backlog`, `BacklogItem`, statuses, and `advanceBacklog(backlog,
-      items, runs)` returning `idle` | `dispatch` | `pause` | `complete`.
+    items, runs)` returning `idle` | `dispatch` | `pause` | `complete`.
 - [ ] Tests are the case table from the spec: empty, first item, after a
       success, while one is in flight, after each terminal non-success, base
       published nothing, depth bound reached, all succeeded.
@@ -56,7 +56,7 @@ every chain refusal and provenance check applies unchanged.
 
 - [ ] Id kinds `backlog` / `backlogItem`; port methods per the spec.
 - [ ] Both adapters, then parity cases: ordering, `unique(backlog_id,
-      ordinal)`, `unique(run_id)`, and the CAS on `attachBacklogItemRun`.
+    ordinal)`, `unique(run_id)`, and the CAS on `attachBacklogItemRun`.
 - [ ] `drizzle/0021_project_backlogs.sql` **and** its `_journal.json` entry.
 - [ ] Verify: `pnpm --filter @agentos/adapters test`, and with
       `TEST_DATABASE_URL` when a database is available.

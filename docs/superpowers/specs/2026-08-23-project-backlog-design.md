@@ -31,14 +31,14 @@ not a plain success.
 ## Non-goals
 
 - **No agent decomposition in this slice.** An agent that turns a goal into
-  a feature list is a separate, later producer *of* this list. Building the
+  a feature list is a separate, later producer _of_ this list. Building the
   list and the executor at once would make a model call load-bearing in a
   mechanism that should be testable without one.
 - **No auto-approval.** Each run still stops at its spec/DoD approval. The
-  backlog removes the operator's *clerical* work, not their judgment.
+  backlog removes the operator's _clerical_ work, not their judgment.
 - **No automatic merging**, ever. Merging stays the operator's release valve
   and is what unblocks a stack that hit its depth bound.
-- **No parallel items.** One run in flight per backlog. Cross-*project*
+- **No parallel items.** One run in flight per backlog. Cross-_project_
   parallelism is unchanged.
 - **No re-planning on failure.** A failed item pauses the backlog; the
   operator decides. Retry-with-modified-description is a later slice.
@@ -69,7 +69,7 @@ to the end of an `active` backlog is allowed.
 
 **Advance is a pure decision over durable state.** Given a backlog, its
 items, and the runs those items produced, `advanceBacklogs` answers one
-question: *is there an item to dispatch right now, and on what base?* It
+question: _is there an item to dispatch right now, and on what base?_ It
 dispatches when every earlier item has succeeded, none is in flight, and the
 previous item's run recorded a publication. Everything else pauses the
 backlog with a reason. Keeping this a pure function over fetched state is

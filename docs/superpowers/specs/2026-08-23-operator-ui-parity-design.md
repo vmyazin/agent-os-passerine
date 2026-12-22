@@ -11,25 +11,25 @@ the CLI for automation rather than as the only door
 The CLI is the complete surface. The browser is not — but the gap is
 narrower and stranger than it looks, so it is worth stating exactly.
 
-| CLI | In the browser today |
-| --- | --- |
-| `init` | n/a — writes a local file |
-| `config validate` | implicit: `/api/setup/apply` rejects invalid YAML |
-| `config plan` | **nothing** |
-| `config apply` | setup wizard step 2, paste-only (see below) |
-| `feature start` | setup wizard step 4 |
-| `feature start --base-run` | **nothing** |
-| `goal start` | setup wizard step 4, with a criteria picker |
-| `goal show` | run page renders the goal projection |
-| `runs list` / `show` / `cancel` | `/runs`, `/runs/[id]`, cancel action |
-| `inbox list` / `reply` / `approve` / `reject` | `/inbox` |
-| backlog create / pause / resume | **nothing** (API only) |
+| CLI                                           | In the browser today                              |
+| --------------------------------------------- | ------------------------------------------------- |
+| `init`                                        | n/a — writes a local file                         |
+| `config validate`                             | implicit: `/api/setup/apply` rejects invalid YAML |
+| `config plan`                                 | **nothing**                                       |
+| `config apply`                                | setup wizard step 2, paste-only (see below)       |
+| `feature start`                               | setup wizard step 4                               |
+| `feature start --base-run`                    | **nothing**                                       |
+| `goal start`                                  | setup wizard step 4, with a criteria picker       |
+| `goal show`                                   | run page renders the goal projection              |
+| `runs list` / `show` / `cancel`               | `/runs`, `/runs/[id]`, cancel action              |
+| `inbox list` / `reply` / `approve` / `reject` | `/inbox`                                          |
+| backlog create / pause / resume               | **nothing** (API only)                            |
 
 Three findings decide the shape of the work.
 
 **1. Starting work lives in a page called Setup.** The wizard can load an
 existing project's applied provenance and go straight to starting a run
-(`setup-wizard.tsx:213-240`), so a second feature *is* startable — behind a
+(`setup-wizard.tsx:213-240`), so a second feature _is_ startable — behind a
 four-step onboarding flow named after configuration. A returning operator
 looking at a project has no action that starts anything. This is an
 information-architecture problem, not a missing capability, and it is why
@@ -93,8 +93,8 @@ they think they replaced.
 workflow cap against its daily cap. The button that spends it says so.
 
 **Plan before apply, without moving secrets.** The browser cannot be shown
-the stored YAML, but it can be shown *the difference between what it is
-about to send and what is applied*. The operator pastes or edits YAML, the
+the stored YAML, but it can be shown _the difference between what it is
+about to send and what is applied_. The operator pastes or edits YAML, the
 server parses it, diffs it against the active revision, and returns a
 change summary — the same `planConfigChange` the CLI uses. Nothing sensitive
 leaves the server, and applying blind stops being the only option.
@@ -135,7 +135,7 @@ On the project page:
 - **Pause / resume** on the backlog card, through the existing status route.
 - **Progress**: "2 of 4 done · now running <item>", and the waiting state
   named for what it is — an item whose run is `waiting` on an approval reads
-  *waiting for your approval* and links to the inbox message, because that
+  _waiting for your approval_ and links to the inbox message, because that
   is the single most common state a backlog will be in and it currently
   reads as "running".
 - **Paused reasons in words.** Map each code to a sentence and its next

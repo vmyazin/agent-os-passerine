@@ -115,7 +115,7 @@ and removes timers and listeners.
 returns:
 
 ```json
-{"count": 3}
+{ "count": 3 }
 ```
 
 The route obtains messages and pending approvals through the control-plane

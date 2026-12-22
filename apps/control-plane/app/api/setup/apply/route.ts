@@ -9,7 +9,10 @@ import {
 
 import { controlPlaneService } from '../../../../src/application/runtime';
 import { ServiceError } from '../../../../src/application/control-plane-service';
-import { handleApi, MAX_CONFIG_APPLY_BODY_BYTES } from '../../../../src/http/api';
+import {
+  handleApi,
+  MAX_CONFIG_APPLY_BODY_BYTES,
+} from '../../../../src/http/api';
 import { requireApiAuthentication } from '../../../../src/http/authenticated';
 import {
   configurationProjectionSchema,
@@ -61,7 +64,9 @@ export function POST(request: Request): Promise<Response> {
       } catch (error) {
         throw new ServiceError(
           'invalid_configuration',
-          error instanceof Error ? error.message.slice(0, 2_000) : 'invalid configuration',
+          error instanceof Error
+            ? error.message.slice(0, 2_000)
+            : 'invalid configuration',
           422,
         );
       }

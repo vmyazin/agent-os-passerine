@@ -21,28 +21,28 @@
 
 ## File map
 
-| Path | Role |
-| --- | --- |
-| Create `packages/core/src/acceptance-tests.ts` | Prefix check, 1:1 pairing, `sealChangeSet` |
-| Create `packages/core/src/acceptance-tests.test.ts` | Core contract tests |
-| Modify `packages/core/src/index.ts:1-14` | Export the new module |
-| Modify `packages/adapters/src/trigger/schemas.ts:133-149` | `definition-of-done-v2` |
-| Modify `packages/adapters/src/trigger/schemas.test.ts` | Parse/reject cases |
-| Modify `packages/adapters/src/trigger/verifier.test.ts:50-55` | v2 fixture |
-| Modify `packages/adapters/src/trigger/goal-verifier.seam.test.ts:81-86` | v2 fixture |
-| Modify `packages/adapters/src/trigger/workflow.ts:1161-1234,1397-1604` | Seal, `sealed-changes`, post-consume deadline |
-| Modify `packages/adapters/src/trigger/workflow.test.ts:212-221,526-527` | v2 fixture, timeout, sealed artifact |
-| Modify `packages/adapters/src/trigger/types.ts:22-32` | `approvalTtlMs` |
-| Modify `packages/adapters/src/trigger/production-handler.ts:232-239,732-736` | Command suffix; remap `sealed-changes` |
-| Modify `packages/adapters/src/trigger/production-handler.test.ts:61-73` | Suffix assertion |
-| Modify `agentos/passerine.yaml:24-44,89-139` | Specifier/implementer/reviewer prompts |
-| Modify `apps/control-plane/src/ui/setup-template.ts` | Same prompt edits (generated mirror) |
-| Modify `apps/control-plane/src/ui/setup-template-local.ts` | Same prompt edits |
-| Modify `apps/control-plane/src/application/control-plane-service.ts:265-272,1610-1692` | Inbox summary includes test bodies |
-| Modify `apps/control-plane/src/http/contracts.ts:304-321` | `acceptanceTests` on approval schema |
-| Modify `apps/control-plane/src/ui/inbox-view.tsx:124-147` | Render test files |
-| Modify `apps/control-plane/src/application/workflow-reconciliation.ts:34-63,214-240` | Wait vs execute clock |
-| Modify `docs/architecture/durable-feature-workflow.md:18-40,110-120` | Execution path + limits |
+| Path                                                                                   | Role                                          |
+| -------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Create `packages/core/src/acceptance-tests.ts`                                         | Prefix check, 1:1 pairing, `sealChangeSet`    |
+| Create `packages/core/src/acceptance-tests.test.ts`                                    | Core contract tests                           |
+| Modify `packages/core/src/index.ts:1-14`                                               | Export the new module                         |
+| Modify `packages/adapters/src/trigger/schemas.ts:133-149`                              | `definition-of-done-v2`                       |
+| Modify `packages/adapters/src/trigger/schemas.test.ts`                                 | Parse/reject cases                            |
+| Modify `packages/adapters/src/trigger/verifier.test.ts:50-55`                          | v2 fixture                                    |
+| Modify `packages/adapters/src/trigger/goal-verifier.seam.test.ts:81-86`                | v2 fixture                                    |
+| Modify `packages/adapters/src/trigger/workflow.ts:1161-1234,1397-1604`                 | Seal, `sealed-changes`, post-consume deadline |
+| Modify `packages/adapters/src/trigger/workflow.test.ts:212-221,526-527`                | v2 fixture, timeout, sealed artifact          |
+| Modify `packages/adapters/src/trigger/types.ts:22-32`                                  | `approvalTtlMs`                               |
+| Modify `packages/adapters/src/trigger/production-handler.ts:232-239,732-736`           | Command suffix; remap `sealed-changes`        |
+| Modify `packages/adapters/src/trigger/production-handler.test.ts:61-73`                | Suffix assertion                              |
+| Modify `agentos/passerine.yaml:24-44,89-139`                                           | Specifier/implementer/reviewer prompts        |
+| Modify `apps/control-plane/src/ui/setup-template.ts`                                   | Same prompt edits (generated mirror)          |
+| Modify `apps/control-plane/src/ui/setup-template-local.ts`                             | Same prompt edits                             |
+| Modify `apps/control-plane/src/application/control-plane-service.ts:265-272,1610-1692` | Inbox summary includes test bodies            |
+| Modify `apps/control-plane/src/http/contracts.ts:304-321`                              | `acceptanceTests` on approval schema          |
+| Modify `apps/control-plane/src/ui/inbox-view.tsx:124-147`                              | Render test files                             |
+| Modify `apps/control-plane/src/application/workflow-reconciliation.ts:34-63,214-240`   | Wait vs execute clock                         |
+| Modify `docs/architecture/durable-feature-workflow.md:18-40,110-120`                   | Execution path + limits                       |
 
 ## Do not modify
 
@@ -111,9 +111,9 @@ import {
 describe('acceptance test paths', () => {
   it('reserves the prefix case-insensitively', () => {
     expect(ACCEPTANCE_TEST_PREFIX).toBe('test/acceptance/');
-    expect(isAcceptanceTestPath('test/acceptance/list-deep-copy.test.mjs')).toBe(
-      true,
-    );
+    expect(
+      isAcceptanceTestPath('test/acceptance/list-deep-copy.test.mjs'),
+    ).toBe(true);
     expect(isAcceptanceTestPath('TEST/ACCEPTANCE/x.test.mjs')).toBe(true);
     expect(isAcceptanceTestPath('test/todo-store.test.mjs')).toBe(false);
     expect(isAcceptanceTestPath('src/test/acceptance/x.test.mjs')).toBe(false);
@@ -124,19 +124,19 @@ describe('acceptance test paths', () => {
       'test/acceptance/list-deep-copy.test.mjs',
     );
     expect(
-      acceptanceTestsPairingError(['list-deep-copy'], [
-        'test/acceptance/list-deep-copy.test.mjs',
-      ]),
+      acceptanceTestsPairingError(
+        ['list-deep-copy'],
+        ['test/acceptance/list-deep-copy.test.mjs'],
+      ),
     ).toBeUndefined();
     expect(
-      acceptanceTestsPairingError(['list-deep-copy'], [
-        'test/acceptance/other.test.mjs',
-      ]),
+      acceptanceTestsPairingError(
+        ['list-deep-copy'],
+        ['test/acceptance/other.test.mjs'],
+      ),
     ).toMatch(/pairing/);
     expect(
-      acceptanceTestsPairingError(['a', 'b'], [
-        'test/acceptance/a.test.mjs',
-      ]),
+      acceptanceTestsPairingError(['a', 'b'], ['test/acceptance/a.test.mjs']),
     ).toMatch(/pairing/);
   });
 });
@@ -926,21 +926,23 @@ Include `acceptanceTests` in the returned `summary` when non-empty. Treat missin
 Above the "It counts as done when" list:
 
 ```tsx
-{summary.acceptanceTests === undefined ? null : (
-  <>
-    <p>
-      <strong>It is done when these tests pass:</strong>
-    </p>
-    {summary.acceptanceTests.map((file) => (
-      <div className="inbox-acceptance-test" key={file.path}>
-        <p>
-          <code>{file.path}</code>
-        </p>
-        <pre className="inbox-acceptance-test-body">{file.content}</pre>
-      </div>
-    ))}
-  </>
-)}
+{
+  summary.acceptanceTests === undefined ? null : (
+    <>
+      <p>
+        <strong>It is done when these tests pass:</strong>
+      </p>
+      {summary.acceptanceTests.map((file) => (
+        <div className="inbox-acceptance-test" key={file.path}>
+          <p>
+            <code>{file.path}</code>
+          </p>
+          <pre className="inbox-acceptance-test-body">{file.content}</pre>
+        </div>
+      ))}
+    </>
+  );
+}
 ```
 
 Add a class name; do not restyle the rest of the inbox.
@@ -1057,8 +1059,7 @@ if (consumed?.consumedAt === undefined) {
   throw new WorkflowPermanentError('approval_consumed_at_missing');
 }
 deadlineMs =
-  Date.parse(consumed.consumedAt) +
-  FEATURE_WORKFLOW_DEFAULTS.workflowTimeoutMs;
+  Date.parse(consumed.consumedAt) + FEATURE_WORKFLOW_DEFAULTS.workflowTimeoutMs;
 ```
 
 Do not auto-approve.
@@ -1265,7 +1266,7 @@ Replace "an absolute 60-minute domain deadline, including approval waits" with:
 
 Run: `rg -n "definition-of-done-v1|including approval waits" --glob '!docs/superpowers/**' --glob '!**/node_modules/**'`
 
-Expected: no remaining production hits. Superpowers spec/plan may still mention v1 as the *old* contract.
+Expected: no remaining production hits. Superpowers spec/plan may still mention v1 as the _old_ contract.
 
 - [ ] **Step 4: Full credential-free suites touched by this plan**
 
@@ -1294,18 +1295,18 @@ EOF
 
 ## Spec coverage
 
-| Spec requirement | Task |
-| --- | --- |
-| v2 schema, 1:1 pairing, prefix, size caps | 1, 2 |
-| Specifier writes files; no write/bash | 5 |
-| `sealChangeSet` + reserved-path error | 1, 4 |
-| `sealed-changes` artifact; digest binds sealed set | 4 |
-| `node --test test/acceptance/` suffix; remap | 3 |
-| Inbox shows file bodies, 8_000 bound | 6 |
-| `approvalTtlMs` 24h; waitpoint bound; consume starts clock | 7 |
-| Reconciliation waiting/expired/consumed/goal-child rules | 8 |
-| Architecture limits + execution path | 9 |
-| No `dod.ts`, no auto-approve, no red-phase | Global constraints |
+| Spec requirement                                           | Task               |
+| ---------------------------------------------------------- | ------------------ |
+| v2 schema, 1:1 pairing, prefix, size caps                  | 1, 2               |
+| Specifier writes files; no write/bash                      | 5                  |
+| `sealChangeSet` + reserved-path error                      | 1, 4               |
+| `sealed-changes` artifact; digest binds sealed set         | 4                  |
+| `node --test test/acceptance/` suffix; remap               | 3                  |
+| Inbox shows file bodies, 8_000 bound                       | 6                  |
+| `approvalTtlMs` 24h; waitpoint bound; consume starts clock | 7                  |
+| Reconciliation waiting/expired/consumed/goal-child rules   | 8                  |
+| Architecture limits + execution path                       | 9                  |
+| No `dod.ts`, no auto-approve, no red-phase                 | Global constraints |
 
 ## Self-review
 
