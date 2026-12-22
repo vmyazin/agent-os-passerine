@@ -98,7 +98,7 @@ describe('inbox count API route', () => {
 
   it('keeps service failures private and non-cacheable', async () => {
     const repository = repositoryFromEnv();
-    vi.spyOn(repository, 'listRuns').mockRejectedValue(
+    vi.spyOn(repository, 'listPendingInbox').mockRejectedValue(
       new Error('database connection included a private host'),
     );
 
