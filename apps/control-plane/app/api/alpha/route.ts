@@ -1,3 +1,7 @@
+import {
+  approveAlpha,
+  pauseAlpha,
+} from '../../../src/application/alpha-activation';
 import { z } from 'zod';
 import { persistenceId } from '@agentos/core';
 import { handleApi } from '../../../src/http/api';
@@ -36,6 +40,12 @@ const body = z.discriminatedUnion('action', [
     action: z.literal('answer'),
     answer: z.string().trim().min(1).max(1000),
   }),
+  z.strictObject({
+    ...base,
+    action: z.literal('approve'),
+    proposalId: z.uuid(),
+  }),
+  z.strictObject({ ...base, action: z.literal('pause') }),
   z.strictObject({ ...base, action: z.literal('discard') }),
 ]);
 
@@ -48,6 +58,12 @@ export function POST(request: Request) {
         id = persistenceId('project', input.projectId);
       const service = controlPlaneService();
       switch (input.action) {
+        case 'approve':
+          await approveAlpha(repo, service, id, input);
+          break;
+        case 'pause':
+          await pauseAlpha(repo, id, input);
+          break;
         case 'save':
           await saveBrief(repo, id, input);
           break;

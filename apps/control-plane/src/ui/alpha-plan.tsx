@@ -78,10 +78,12 @@ export function AlphaPanel({
   projectId,
   record,
   available,
+  timeZone,
 }: {
   projectId: string;
   record: AlphaRecord | null;
   available: boolean;
+  timeZone: string;
 }) {
   const ready = useSyncExternalStore(
     subscribe,
@@ -259,10 +261,39 @@ export function AlphaPanel({
           <p>
             Policy limits · ${current.source.perTaskMicrodollars / 1000000} per
             task · ${(current.totalMicrodollars ?? 0) / 1000000} total · expires{' '}
-            {current.expiresAt}
+            {current.expiresAt &&
+              new Intl.DateTimeFormat('en', {
+                timeZone,
+                dateStyle: 'medium',
+                timeStyle: 'long',
+              }).format(new Date(current.expiresAt))}
           </p>
         </>
       )}
+      {current?.status === 'proposal' && !changed && (
+        <>
+          <p>
+            Approve this exact scope to start the ordered backlog. Changed
+            permissions or a failed attempt will stop automatic work. Merging
+            stays with you.
+          </p>
+          <Button
+            disabled={!available}
+            onClick={() => send('approve', { proposalId: current.proposalId })}
+          >
+            {current.replaces
+              ? 'Approve change and start'
+              : 'Approve and start'}
+          </Button>
+        </>
+      )}
+      {current?.backlogId && <a href={'#' + current.backlogId}>View backlog</a>}
+      {current &&
+        ['running', 'activating', 'authorized'].includes(current.status) && (
+          <Button variant="secondary" onClick={() => send('pause')}>
+            Pause and withdraw approval
+          </Button>
+        )}
       {editable && current && !current.replaces && (
         <Button variant="quiet" onClick={() => send('discard')}>
           Discard draft

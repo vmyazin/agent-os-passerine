@@ -1,3 +1,4 @@
+import { isAlphaBacklog } from '@agentos/core';
 import { AlphaPanel } from '../../../src/ui/alpha-plan';
 import { readAlpha, alphaProject } from '../../../src/application/alpha-plans';
 import { localExecutionReadiness } from '../../../src/application/setup-readiness';
@@ -82,6 +83,7 @@ export default async function ProjectDetailPage({
         titleId="project-detail-title"
       />
       <AlphaPanel
+        timeZone={timeZone}
         projectId={project.id}
         record={alpha}
         available={
@@ -240,6 +242,7 @@ export default async function ProjectDetailPage({
           </EmptyState>
         ) : (
           backlogs.map((backlog) => {
+            const planned = isAlphaBacklog(backlog.id);
             const view = backlogView(backlog, { waitingRunIds });
             return (
               <article className="backlog" key={backlog.id} id={backlog.id}>
@@ -251,23 +254,29 @@ export default async function ProjectDetailPage({
                     >
                       {backlog.status}
                     </span>
-                    {!backlog.items.some(
-                      (item) => item.status === 'failed',
-                    ) && (
-                      <BacklogStatusAction
-                        backlogId={backlog.id}
-                        status={backlog.status}
-                      />
-                    )}
-                    <DeleteBacklogAction
-                      backlogId={backlog.id}
-                      deletable={backlog.items.every(
-                        (item) =>
-                          item.runId === undefined &&
-                          !item.attempts.length &&
-                          item.status !== 'running',
-                      )}
-                    />
+                    {planned ? (
+                      <a href="#alpha">Alpha plan</a>
+                    ) : (
+                      <>
+                        {!backlog.items.some(
+                          (item) => item.status === 'failed',
+                        ) && (
+                          <BacklogStatusAction
+                            backlogId={backlog.id}
+                            status={backlog.status}
+                          />
+                        )}
+                        <DeleteBacklogAction
+                          backlogId={backlog.id}
+                          deletable={backlog.items.every(
+                            (item) =>
+                              item.runId === undefined &&
+                              !item.attempts.length &&
+                              item.status !== 'running',
+                          )}
+                        />
+                      </>
+                    )}{' '}
                   </span>
                 </div>
                 <p className="backlog-progress">{view.progress}</p>
@@ -278,11 +287,13 @@ export default async function ProjectDetailPage({
                       'Nothing else starts until you resume it, and the work already published stays where it is.'}
                   </p>
                 )}
-                <MilestoneScope
-                  queue={backlog}
-                  brief={brief}
-                  agents={models.options}
-                />
+                {!planned && (
+                  <MilestoneScope
+                    queue={backlog}
+                    brief={brief}
+                    agents={models.options}
+                  />
+                )}
                 <ol className="backlog-items">
                   {view.items.map((item, index) => (
                     <li key={item.id}>
@@ -304,14 +315,16 @@ export default async function ProjectDetailPage({
                         ) : null}
                         {item.state}
                       </span>
-                      <BacklogItemActions
-                        backlogId={backlog.id}
-                        revision={backlog.revision}
-                        item={backlog.items[index]!}
-                        up={backlog.items[index - 1]?.status === 'pending'}
-                        down={backlog.items[index + 1]?.status === 'pending'}
-                        canRecover={backlog.status === 'paused'}
-                      />
+                      {!planned && (
+                        <BacklogItemActions
+                          backlogId={backlog.id}
+                          revision={backlog.revision}
+                          item={backlog.items[index]!}
+                          up={backlog.items[index - 1]?.status === 'pending'}
+                          down={backlog.items[index + 1]?.status === 'pending'}
+                          canRecover={backlog.status === 'paused'}
+                        />
+                      )}
                     </li>
                   ))}
                 </ol>
