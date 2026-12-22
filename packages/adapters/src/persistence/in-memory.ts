@@ -1009,6 +1009,27 @@ export class InMemoryDomainRepository implements DomainRepository {
     return value === undefined ? undefined : copy(value);
   }
 
+  async listPendingInbox(now: IsoTimestamp, projectId?: ProjectId) {
+    const open = <T extends Approval | InboxMessage>(items: Iterable<T>) =>
+      [...items].flatMap((item) => {
+        if (
+          item.status !== 'pending' ||
+          ('expiresAt' in item &&
+            isoTimestampEpochMicroseconds(item.expiresAt) <=
+              isoTimestampEpochMicroseconds(now))
+        )
+          return [];
+        const run = this.#runs.get(item.runId);
+        if (!run || (projectId !== undefined && projectId !== run.projectId))
+          return [];
+        return [{ ...item, projectId: run.projectId }];
+      });
+    return copy({
+      approvals: open(this.#approvals.values()),
+      messages: open(this.#inboxMessages.values()),
+    });
+  }
+
   async listApprovals(
     runId: WorkflowRunId,
     filter: ApprovalListFilter = {},

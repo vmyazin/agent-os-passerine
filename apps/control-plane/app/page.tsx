@@ -16,16 +16,14 @@ export const dynamic = 'force-dynamic';
 export default async function HomePage() {
   const session = await requirePageSession();
   const service = controlPlaneService();
-  const [runs, projects, timeZone, digest] = await Promise.all([
+  const [runs, projects, timeZone, digest, waitingRunIds] = await Promise.all([
     service.listRuns(20),
     service.listProjects(),
     loadUserTimeZone(session.login),
     service.inboxDigest(50),
+    service.waitingRunIds(),
   ]);
   const names = new Map(projects.map((p) => [p.id, p.name]));
-  const waitingRunIds = new Set(
-    runs.filter((r) => r.status === 'waiting').map((r) => r.id),
-  );
   const milestones = [];
   for (const project of projects) {
     const queues = await service.listBacklogs(project.id);

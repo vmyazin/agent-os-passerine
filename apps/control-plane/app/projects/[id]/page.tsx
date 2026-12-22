@@ -53,20 +53,12 @@ export default async function ProjectDetailPage({
     controlPlaneService().listBacklogs(project.id),
     loadUserTimeZone(session.login),
   ]);
-  const [brief, models] = await Promise.all([
+  const [brief, models, waitingRunIds] = await Promise.all([
     projectBrief(repositoryFromEnv(), project.id, backlogs),
     controlPlaneService().getRunModelSettings(),
+    controlPlaneService().waitingRunIds(project.id),
   ]);
   const setup = '/setup?projectId=' + encodeURIComponent(project.id);
-  // An item's run that is `waiting` is waiting on the operator's approval,
-  // which is the state a backlog spends most of its life in. The run list is
-  // already loaded for this page, so naming it costs nothing.
-  const waitingRunIds = new Set(
-    project.recentRuns
-      .filter((run) => run.status === 'waiting')
-      .map((run) => run.id),
-  );
-
   const runCountLabel =
     project.runCount === 1 ? '1 run' : `${project.runCount} runs`;
 

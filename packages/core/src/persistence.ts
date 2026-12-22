@@ -627,6 +627,14 @@ export interface DomainRepository {
 
   createApproval(approval: Approval): Promise<Approval>;
   getApproval(id: ApprovalId): Promise<Approval | undefined>;
+  /** Open work is independent of the history window, including on busy projects. */
+  listPendingInbox(
+    now: IsoTimestamp,
+    projectId?: ProjectId,
+  ): Promise<{
+    approvals: readonly (Approval & { projectId: ProjectId })[];
+    messages: readonly (InboxMessage & { projectId: ProjectId })[];
+  }>;
   listApprovals(
     runId: WorkflowRunId,
     filter?: ApprovalListFilter,

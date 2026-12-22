@@ -1312,6 +1312,41 @@ export class NeonDomainRepository implements DomainRepository {
     return row === undefined ? undefined : mapApprovalRow(row);
   }
 
+  async listPendingInbox(now: IsoTimestamp, projectId?: ProjectId) {
+    const scope =
+      projectId === undefined
+        ? undefined
+        : eq(workflowRuns.projectId, projectId);
+    const [decisions, questions] = await Promise.all([
+      this.database
+        .select({ ...approvalSelection, projectId: workflowRuns.projectId })
+        .from(approvals)
+        .innerJoin(workflowRuns, eq(workflowRuns.id, approvals.runId))
+        .where(
+          and(
+            scope,
+            eq(approvals.status, 'pending'),
+            gt(approvals.expiresAt, now),
+          ),
+        ),
+      this.database
+        .select({ ...inboxMessageSelection, projectId: workflowRuns.projectId })
+        .from(inboxMessages)
+        .innerJoin(workflowRuns, eq(workflowRuns.id, inboxMessages.runId))
+        .where(and(scope, eq(inboxMessages.status, 'pending'))),
+    ]);
+    return {
+      approvals: decisions.map(({ projectId, ...row }) => ({
+        ...mapApprovalRow(row),
+        projectId: projectId as ProjectId,
+      })),
+      messages: questions.map(({ projectId, ...row }) => ({
+        ...mapInboxMessageRow(row),
+        projectId: projectId as ProjectId,
+      })),
+    };
+  }
+
   async listApprovals(
     runId: WorkflowRunId,
     filter: ApprovalListFilter = {},

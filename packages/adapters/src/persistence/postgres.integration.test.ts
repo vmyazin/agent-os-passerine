@@ -172,6 +172,56 @@ describePostgres('PostgreSQL persistence integration', () => {
     expect(retainedGitHubProjects.filter(Boolean)).toHaveLength(1);
   });
 
+  it('finds actionable inbox records by project without scanning recent history', async () => {
+    const at = isoTimestamp('2026-08-17T12:00:00.000Z');
+    const expiresAt = isoTimestamp('2026-08-18T12:00:00.000Z');
+    const projectId = persistenceId('project', 'inbox-scope');
+    const runId = persistenceId('run', 'older');
+    await repository.createProject({
+      id: projectId,
+      name: 'Inbox',
+      createdAt: at,
+      updatedAt: at,
+    });
+    await repository.createRun({
+      id: runId,
+      projectId,
+      status: 'waiting',
+      pipeline: 'feature',
+      createdAt: at,
+      updatedAt: at,
+    });
+    const approval = await repository.createApproval({
+      id: persistenceId('approval', 'open'),
+      runId,
+      scope: 'review',
+      fingerprint: 'hash',
+      status: 'pending',
+      createdAt: at,
+      expiresAt,
+    });
+    const message = await repository.createInboxMessage({
+      id: persistenceId('inboxMessage', 'question'),
+      runId,
+      status: 'pending',
+      body: { question: 'Ready?' },
+      createdAt: at,
+    });
+    expect(await repository.listPendingInbox(at, projectId)).toEqual({
+      approvals: [{ ...approval, projectId }],
+      messages: [{ ...message, projectId }],
+    });
+    expect(
+      (await repository.listPendingInbox(expiresAt, projectId)).approvals,
+    ).toEqual([]);
+    expect(
+      await repository.listPendingInbox(
+        at,
+        persistenceId('project', 'different'),
+      ),
+    ).toEqual({ approvals: [], messages: [] });
+  });
+
   it('atomically checkpoints effects and enforces durable workflow admission', async () => {
     const suffix = randomUUID();
     const at = isoTimestamp('2026-08-17T12:00:00.000Z');
