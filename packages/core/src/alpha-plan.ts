@@ -127,3 +127,108 @@ export const alphaRevisionKey = (id: string) => 'alpha:revision:' + id;
 export const alphaQueueKey = (id: string) => 'alpha:queue:' + id;
 export const alphaBacklogId = (id: string) => 'backlog_alpha_' + id;
 export const isAlphaBacklog = (id: string) => id.startsWith('backlog_alpha_');
+
+export const alphaQuestionSchema = z.strictObject({
+  question: text,
+  suggestion: text,
+  impact: text,
+});
+export const alphaReplySchema = z.strictObject({
+  result: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('question'),
+      question: alphaQuestionSchema,
+    }),
+    z.strictObject({ kind: z.literal('proposal'), plan: alphaPlanSchema }),
+    z.strictObject({ kind: z.literal('blocked'), reason: text }),
+  ]),
+});
+export type AlphaReply = z.infer<typeof alphaReplySchema>['result'];
+
+const sha = z.string().regex(/^[0-9a-f]{40}$/);
+export const alphaSourceSchema = z.strictObject({
+  configId: z.string(),
+  sha,
+  branch: z.string(),
+  memoryRevision: z.number().int(),
+  memory: z.string(),
+  command: z.enum(['node --test', 'pnpm test', 'npm test']),
+  modelId: z.literal('codex/chatgpt'),
+  perTaskMicrodollars: z.number().int().positive(),
+  dailyMicrodollars: z.number().int().positive(),
+  available: z.number().int().nonnegative(),
+  parentRunId: z.string().nullable(),
+  parentBranch: z.string().nullable(),
+});
+export type AlphaSource = z.infer<typeof alphaSourceSchema>;
+
+export const alphaRecordSchema = z.strictObject({
+  projectId: z.string(),
+  revision: z.number().int().positive(),
+  id: z.uuid(),
+  previousId: z.uuid().nullable(),
+  updatedAt: z.iso.datetime(),
+  status: z.enum([
+    'draft',
+    'planning',
+    'question',
+    'proposal',
+    'activating',
+    'authorized',
+    'running',
+    'paused',
+    'verifying',
+    'failed',
+    'manual',
+    'ready',
+    'accepted',
+    'discarded',
+  ]),
+  brief: z.string().min(1).max(4000),
+  answers: z.array(z.strictObject({ question: text, answer: text })),
+  question: alphaQuestionSchema.nullable(),
+  plan: alphaPlanSchema.nullable(),
+  source: alphaSourceSchema.nullable(),
+  proposalId: z.uuid().nullable(),
+  approvedId: z.uuid().nullable(),
+  backlogId: z.string().nullable(),
+  replaces: z.uuid().nullable(),
+  reason: z.string().nullable(),
+  message: z.string().nullable(),
+  expiresAt: z.iso.datetime().nullable(),
+  totalMicrodollars: z.number().int().positive().nullable(),
+  calls: z.number().int().nonnegative(),
+  usage: z
+    .strictObject({ inputTokens: z.number(), outputTokens: z.number() })
+    .nullable(),
+  evidenceId: z.uuid().nullable(),
+  finalSha: sha.nullable(),
+  finalRunId: z.string().nullable(),
+});
+export type AlphaRecord = z.infer<typeof alphaRecordSchema>;
+export type AlphaDecision = {
+  projectId: string;
+  message: string;
+  revision: number;
+};
+export function alphaDecision(data: unknown): AlphaDecision | undefined {
+  const parsed = alphaRecordSchema.safeParse(data);
+  if (!parsed.success) return;
+  const { status, projectId, revision, question, message, replaces } =
+    parsed.data;
+  const label =
+    status === 'question'
+      ? question?.question
+      : status === 'proposal'
+        ? replaces
+          ? 'Review proposed scope change'
+          : 'Review proposed alpha'
+        : status === 'manual'
+          ? 'Needs your test'
+          : status === 'ready'
+            ? 'Review the verified alpha'
+            : status === 'failed' || status === 'paused'
+              ? message || 'Review paused alpha'
+              : null;
+  return label ? { projectId, message: label, revision } : undefined;
+}
