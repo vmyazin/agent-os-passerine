@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { LocalSetupReview } from '../application/local-setup';
 import { Button, ButtonLink } from './button';
+import { CheckIcon, ChevronRightIcon, GitCommitHorizontalIcon } from './icons';
 
 async function post<T>(path: string, input: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -159,10 +160,14 @@ function ExecutionNotice({ state }: { readonly state: Readiness }) {
   );
 }
 
+type SetupResult = Readiness & { readonly command: string };
+
 export function LocalSetupApproval({
   review,
+  onConfigured,
 }: {
   readonly review: LocalSetupReview;
+  readonly onConfigured: (result: SetupResult) => void;
 }) {
   const {
     agents,
@@ -185,14 +190,12 @@ export function LocalSetupApproval({
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [done, setDone] = useState<Readiness>();
   const selected = agents.options.find((option) => option.id === modelId);
   const available = agents.options.some(
     (option) =>
       option.available &&
       (!agents.selectedId || option.id === agents.selectedId),
   );
-  const target = '/projects/' + encodeURIComponent(projectId);
   const subscription = selected?.subscriptionStatus !== undefined;
   const inRange = (v: string, max: number) =>
     Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= max;
@@ -232,7 +235,7 @@ export function LocalSetupApproval({
             }),
         allowExecution: true,
       });
-      setDone(result);
+      onConfigured({ ...result, command });
     } catch (error) {
       setError(
         error instanceof Error
@@ -244,23 +247,6 @@ export function LocalSetupApproval({
       setPending(false);
     }
   }
-  if (done)
-    return (
-      <section className="action-stack">
-        <h2>{name} configured</h2>
-        <p role="status">
-          Baseline passed with <code>{command}</code> on{' '}
-          <code>{revision.slice(0, 12)}</code>.
-          {done.missingExecutorRequirements.length
-            ? ''
-            : ' Open the project to add tasks or start a feature.'}
-        </p>
-        <ExecutionNotice state={done} />
-        <div className="button-row">
-          <ButtonLink href={target}>Open project</ButtonLink>
-        </div>
-      </section>
-    );
   return (
     <section className="settings-panel">
       <div className="settings-panel-copy" style={{ overflowWrap: 'anywhere' }}>
@@ -480,6 +466,11 @@ export function LocalSetupApproval({
 
 export function LocalSetup({ projectId }: { readonly projectId: string }) {
   const [review, setReview] = useState<LocalSetupReview>();
+  const [result, setResult] = useState<SetupResult>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (result) heading.current?.focus();
+  }, [result]);
   const [error, setError] = useState('');
   useEffect(() => {
     if (!projectId) return;
@@ -505,24 +496,56 @@ export function LocalSetup({ projectId }: { readonly projectId: string }) {
     };
   }, [projectId]);
   return (
-    <div className="page-stack">
-      <section className="page-heading">
-        <p className="eyebrow">Local setup</p>
-        <h1>{projectId ? 'Review project access' : 'Set up a project'}</h1>
-      </section>
-      {!projectId ? (
-        <ProjectPicker />
-      ) : review ? (
-        <LocalSetupApproval review={review} />
-      ) : error ? (
-        <p role="alert">
-          {error}{' '}
-          <a href={'/projects/' + encodeURIComponent(projectId)}>
-            Open project
-          </a>
-        </p>
+    <div className={result ? 'setup-complete' : 'page-stack'}>
+      {result && review ? (
+        <section className="setup-confirmation">
+          <p className="setup-outcome">
+            <CheckIcon size={20} /> Project configured
+          </p>
+          <h1 ref={heading} tabIndex={-1}>
+            {review.name}
+          </h1>
+          {result.missingExecutorRequirements.length ? (
+            <ExecutionNotice state={result} />
+          ) : (
+            <p>Open the project to start from a brief or add tasks.</p>
+          )}
+          <p role="status" className="setup-baseline">
+            <span>
+              Baseline passed with <code>{result.command}</code>
+            </span>
+            <span>
+              <GitCommitHorizontalIcon size={18} />
+              <code title={review.revision}>
+                {review.revision.slice(0, 12)}
+              </code>
+            </span>
+          </p>
+          <ButtonLink block href={'/projects/' + encodeURIComponent(projectId)}>
+            Open project <ChevronRightIcon size={18} />
+          </ButtonLink>
+        </section>
       ) : (
-        <p role="status">Inspecting the repository…</p>
+        <>
+          <section className="page-heading">
+            <p className="eyebrow">Local setup</p>
+            <h1>{projectId ? 'Review project access' : 'Set up a project'}</h1>
+          </section>
+          {!projectId ? (
+            <ProjectPicker />
+          ) : review ? (
+            <LocalSetupApproval review={review} onConfigured={setResult} />
+          ) : error ? (
+            <p role="alert">
+              {error}{' '}
+              <a href={'/projects/' + encodeURIComponent(projectId)}>
+                Open project
+              </a>
+            </p>
+          ) : (
+            <p role="status">Inspecting the repository…</p>
+          )}
+        </>
       )}
       <div className="button-row">
         {projectId ? (

@@ -16,6 +16,7 @@ describe('local setup entry points', () => {
   it('shows the unavailable global agent, required sign-in and unrun baseline instead of a paid replacement', () => {
     const html = renderToStaticMarkup(
       <LocalSetupApproval
+        onConfigured={() => {}}
         review={{
           defaultSubscriptionLimits: {
             tasksPerDay: 10,

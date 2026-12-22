@@ -146,7 +146,8 @@ test('local setup requires explicit consent, then an operator can grant and with
   test.setTimeout(32000);
   page.setDefaultTimeout(6500);
   await page.goto('/setup');
-  await page.getByLabel('New project name').fill('trial-' + Date.now());
+  const projectName = 'trial-' + Date.now();
+  await page.getByLabel('New project name').fill(projectName);
   await page.getByRole('button', { name: 'Create project' }).click();
   const testCommand = page.getByLabel('Test command');
   await expect(testCommand).toHaveValue('node --test', { timeout: 15000 });
@@ -169,7 +170,18 @@ test('local setup requires explicit consent, then an operator can grant and with
   await expect(page.getByText(/Baseline passed with/)).toBeVisible({
     timeout: 16000,
   });
-  await page.getByRole('link', { name: 'Open project' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(projectName);
+  const open = page.getByRole('link', { name: 'Open project' });
+  await expect(open).toBeInViewport();
+  await expect(open).toHaveCSS('display', 'inline-flex');
+  await expect(open).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  for (const name of ['Choose another project', 'Advanced setup']) {
+    await expect(page.getByRole('link', { name })).toHaveCSS(
+      'background-color',
+      'rgba(0, 0, 0, 0)',
+    );
+  }
+  await open.click();
   await page.getByText('Create a backlog', { exact: true }).click();
   await page.getByLabel('Backlog title').fill('Visual fixes');
   await page.getByLabel('Item 1 title').fill('Increase heading size');
