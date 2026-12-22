@@ -2,18 +2,28 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import type { RunModelOption } from '../application/control-plane-service';
 import { Button } from './button';
 
 /** The value that means "no global choice"; each project decides for itself. */
 const PROJECT_DEFAULT = '';
 
-export interface RunModelOptionView {
-  readonly id: string;
-  readonly label: string;
-  readonly provider: string;
-  readonly providerLabel: string;
-  readonly model: string;
-  readonly available: boolean;
+export type RunModelOptionView = RunModelOption;
+
+function availability(option: RunModelOptionView) {
+  if (option.available) return '';
+  switch (option.subscriptionStatus) {
+    case 'missing':
+      return ' — CLI not configured';
+    case 'login_required':
+      return ' — sign-in required';
+    case 'credit_check_required':
+      return ' — check usage credits';
+    case 'unavailable':
+      return ' — CLI unavailable';
+    default:
+      return ' — no API key configured';
+  }
 }
 
 /**
@@ -37,6 +47,11 @@ export function RunModelSelector({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const chosen = options.find((option) => option.id === choice);
+  const leavingSubscription =
+    options.some(
+      (option) => option.id === current && option.subscriptionStatus,
+    ) && !chosen?.subscriptionStatus;
+  const [allowPaid, setAllowPaid] = useState(false);
   const providers = [
     ...new Map(
       options.map((option) => [option.provider, option.providerLabel]),
@@ -44,7 +59,8 @@ export function RunModelSelector({
   ];
 
   const save = async () => {
-    if (pending || choice === current) return;
+    if (pending || choice === current || (leavingSubscription && !allowPaid))
+      return;
     setPending(true);
     setMessage('Saving…');
     try {
@@ -53,6 +69,7 @@ export function RunModelSelector({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           modelId: choice === PROJECT_DEFAULT ? null : choice,
+          ...(leavingSubscription ? { allowPaid } : {}),
         }),
       });
       if (!response.ok) {
@@ -75,8 +92,8 @@ export function RunModelSelector({
         <p className="eyebrow">Global setting</p>
         <h2 id="run-model-title">Run model</h2>
         <p>
-          Every role in every new run uses this model. Runs already under way
-          keep the model they started on.
+          New feature runs use this model for every agent role. Runs already
+          under way keep their original model.
         </p>
       </div>
       <div className="time-zone-control">
@@ -84,8 +101,10 @@ export function RunModelSelector({
         <select
           aria-describedby="run-model-detail run-model-message"
           id="run-model"
+          disabled={pending}
           onChange={(event) => {
             setChoice(event.target.value);
+            setAllowPaid(false);
             setMessage('');
           }}
           value={choice}
@@ -104,7 +123,7 @@ export function RunModelSelector({
                     value={option.id}
                   >
                     {option.label}
-                    {option.available ? '' : ' — no API key configured'}
+                    {availability(option)}
                   </option>
                 ))}
             </optgroup>
@@ -113,11 +132,46 @@ export function RunModelSelector({
         <p className="settings-preview" id="run-model-detail">
           {chosen === undefined
             ? 'Each project runs on the models its own configuration names.'
-            : `Requests go to ${chosen.providerLabel} as ${chosen.model}.`}
+            : chosen.subscriptionStatus
+              ? 'Remaining subscription quota is unknown. A quota limit or outage stops the run. Passerine never switches to API billing automatically.'
+              : `Metered API requests go to ${chosen.providerLabel} as ${chosen.model}.`}
         </p>
+        {options.some(
+          (option) => option.subscriptionStatus && !option.available,
+        ) && (
+          <details className="settings-preview">
+            <summary>Connect a local subscription</summary>
+            <p>
+              Set <code>AGENTOS_CODEX_BIN</code> to the absolute Codex path and
+              sign in with <code>codex login</code>.
+            </p>
+            <p>
+              For Claude Code, sign in with <code>claude auth login</code>, turn
+              off paid usage credits on your personal account and set{' '}
+              <code>AGENTOS_CLAUDE_BIN</code> to the absolute CLI path. Confirm
+              with <code>AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED=true</code>.
+            </p>
+            <p>Restart Passerine to check the worker sign-in.</p>
+          </details>
+        )}
+        {leavingSubscription && (
+          <label>
+            <input
+              type="checkbox"
+              checked={allowPaid}
+              disabled={pending}
+              onChange={(event) => setAllowPaid(event.target.checked)}
+            />{' '}
+            I approve possible API charges for future runs across all projects.
+          </label>
+        )}
         <div className="button-row">
           <Button
-            disabled={pending || choice === current}
+            disabled={
+              pending ||
+              choice === current ||
+              (leavingSubscription && !allowPaid)
+            }
             onClick={() => void save()}
           >
             {pending ? 'Saving…' : 'Save model'}

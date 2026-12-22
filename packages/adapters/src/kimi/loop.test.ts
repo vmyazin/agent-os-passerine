@@ -283,6 +283,77 @@ describe('runKimiAgentLoop', () => {
     });
   });
 
+  it('rejects a submission that misses the output contract and takes the correction', async () => {
+    const outputSchema = {
+      type: 'object',
+      properties: {
+        version: { type: 'string', const: 'specification-output-v1' },
+        specification: {
+          type: 'object',
+          properties: { digest: { type: 'string' } },
+          required: ['digest'],
+          additionalProperties: false,
+        },
+      },
+      required: ['version', 'specification'],
+      additionalProperties: false,
+    };
+    const { transport, calls } = scriptedTransport([
+      {
+        content: [
+          {
+            type: 'tool_use',
+            id: 'call_1',
+            name: 'submit_result',
+            // What a real run submitted: the envelope, with the reference
+            // inside it empty. Off the model's own schema, this ended the run.
+            input: { version: 'specification-output-v1', specification: {} },
+          },
+        ],
+        stopReason: 'tool_use',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      },
+      {
+        content: [
+          {
+            type: 'tool_use',
+            id: 'call_2',
+            name: 'submit_result',
+            input: {
+              version: 'specification-output-v1',
+              specification: { digest: 'a'.repeat(64) },
+            },
+          },
+        ],
+        stopReason: 'tool_use',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      },
+    ]);
+
+    const result = await runKimiAgentLoop({
+      transport,
+      model: 'kimi-test',
+      initialInput: {},
+      tools: [],
+      executor: { execute: vi.fn() },
+      outputSchema,
+      signal: neverAborted(),
+      onEvent: () => {},
+    });
+
+    expect(result).toMatchObject({ status: 'submitted', turns: 2 });
+    const rejection = calls[1]?.messages.at(-1);
+    expect(rejection).toMatchObject({
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 'call_1', is_error: true }],
+    });
+    const content = (
+      rejection as { content: readonly { content: string }[] } | undefined
+    )?.content[0]?.content;
+    // The reason is what makes the second attempt possible.
+    expect(content).toMatch(/specification\.digest: missing/);
+  });
+
   it('returns cancelled when the signal aborts mid-loop', async () => {
     const controller = new AbortController();
     const { transport } = scriptedTransport([

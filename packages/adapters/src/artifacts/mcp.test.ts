@@ -372,6 +372,68 @@ describe('Artifact MCP handler', () => {
     });
   });
 
+  it('tells the agent which rule a rejected put broke', async () => {
+    const { handler } = fixture();
+    const call = await initialized(handler);
+    // Each of these cleared the transport and argument checks and died inside
+    // artifact validation, where the reason used to be replaced by a flat
+    // "artifact request is invalid". A real run spent its remaining attempts
+    // re-sending the identical call, because nothing in the answer said what
+    // to change.
+    const cases: readonly (readonly [
+      string,
+      Record<string, unknown>,
+      RegExp,
+    ])[] = [
+      [
+        'digest',
+        {
+          artifactId: 'spec-main',
+          version: 1,
+          mediaType: 'text/plain',
+          contentBase64: Buffer.from('hello').toString('base64'),
+          digest: `sha256:${'a'.repeat(64)}`,
+        },
+        /digest/i,
+      ],
+      [
+        'media-type',
+        {
+          artifactId: 'spec-main',
+          version: 1,
+          mediaType: 'text/html',
+          contentBase64: Buffer.from('<p>no</p>').toString('base64'),
+        },
+        /media type/i,
+      ],
+      [
+        'artifact-id',
+        {
+          // Inside the granted prefix, so this is a validation failure rather
+          // than a scope denial: a trailing dot is not a canonical segment.
+          artifactId: 'spec-main.',
+          version: 1,
+          mediaType: 'text/plain',
+          contentBase64: Buffer.from('hello').toString('base64'),
+        },
+        /segment/i,
+      ],
+    ];
+    for (const [id, args, expected] of cases) {
+      const response = await call({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name: 'artifact.put', arguments: args },
+      });
+      const payload = (await response.json()) as {
+        error?: { code: number; message: string };
+      };
+      expect(payload.error?.code).toBe(-32602);
+      expect(payload.error?.message).toMatch(expected);
+    }
+  });
+
   it('puts, gets, and lists without allowing request scope overrides', async () => {
     const { handler } = fixture();
     const call = await initialized(handler);

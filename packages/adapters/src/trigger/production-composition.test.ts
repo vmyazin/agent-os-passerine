@@ -319,6 +319,26 @@ function resolveFor(snapshot: ConfigSnapshot, kimiConfigured: boolean) {
 describe('resolveRoleRuntimeKeys', () => {
   const kimiRouting = 'runtime: { provider: managed, routing: { kimi: kimi } }';
 
+  it.each(['codex', 'claude-code'])(
+    'refuses a project subscription role on a metered runtime (%s)',
+    (provider) => {
+      const snap = routedSnapshot({ implementationModel: 'fast' });
+      const roles = resolveFeatureRolesFromSnapshot(snap, ROLE_OPTIONS);
+      expect(() =>
+        resolveRoleRuntimeKeys(
+          snap.config as unknown as AgentOsConfig,
+          {
+            ...roles,
+            implementation: {
+              ...roles.implementation,
+              agent: { ...roles.implementation.agent, modelProvider: provider },
+            },
+          },
+          { builtRuntimeKeys: new Set(['managed']), kimiConfigured: false },
+        ),
+      ).toThrow(/local-direct process/);
+    },
+  );
   it('refuses to route the verification role to the kimi runtime', () => {
     // The trusted verification command bakes container-absolute paths
     // (`rm -rf /workspace/repo`); on the containerless kimi sandbox that

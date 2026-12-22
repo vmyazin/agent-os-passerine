@@ -1,0 +1,30 @@
+# Local project setup
+
+Open **Setup** and enter the top-level directory of an existing Git repository, or choose a new name to create a repository with a Node.js smoke test. You can also open setup from an imported project. Advanced setup remains available for an existing configuration or a custom pipeline.
+
+## Before granting access
+
+Set `AGENTOS_LOCAL_WORKSPACES_ROOT` to an existing absolute directory that contains the repositories you intend to use. For a disposable trial, use a new, empty directory. The server checks the canonical repository path against this root. A repository outside it can still be imported for inspection.
+
+Choose the test commands the worker may run. For the built-in starter, this setting allows the installed Node.js runtime to run its test suite.
+
+```sh
+export AGENTOS_TRUSTED_TEST_COMMANDS_JSON='{"node --test":{"executable":"node","arguments":["--test"]}}'
+```
+
+Guided setup recognizes `node --test`, `npm test` and `pnpm test` when the committed files suggest them and the deployment authorizes that exact executable and argument. A repository script cannot add a command to this list. An npm or pnpm test can execute arbitrary scripts defined in the repository. Review the commit before granting permission.
+
+Inspection reads Git metadata and the committed package manifest. It shows detected instruction filenames, stack, revision and available agents. It runs no project scripts. Check the workspace and branch, select the agent, and set the per-task and daily budgets. A global model selection in **Configuration** takes precedence. Setup never changes that selection. Subscription usage counts against the signed-in account's quota, which a dollar budget cannot enforce.
+
+## What confirmation does
+
+**Run baseline and configure** authorizes a baseline test on a temporary copy of the reviewed commit. The server uses the local snapshot adapter and runs the selected test without network access, credentials or dependency installation. The launcher requires macOS sandbox-exec or Linux Bubblewrap at the system path. Package manager tests require a supported npm, pnpm or Corepack installation alongside Node.js and cached tooling. The test has 30 seconds. A missing sandbox, failed check or changed revision prevents setup. Commit fixes and inspect again.
+
+A passing baseline saves the project's first configuration. Start work separately from the project page. The default feature pipeline uses specification, implementation and sealed verification. Existing per-feature approval and scoped delegation rules still apply. The baseline only checks the starting revision. The verifier checks proposed changes separately.
+
+## Local limitations
+
+- The guided path supports small text-only repositories with a local branch and a Git directory. It excludes symlinks, submodules, binary files, linked worktrees and unsupported source sizes. Working-tree edits never enter the pinned snapshot.
+- Projects with dependencies, development dependencies or optional dependencies must commit `pnpm-lock.yaml` because verification uses a frozen pnpm install with lifecycle scripts disabled. A package-lock.json file alone cannot satisfy that requirement. The baseline still needs to run without installed dependencies.
+- A memory preview can inspect, run a baseline and save settings temporarily. It cannot dispatch durable work. Set `AGENTOS_REPOSITORY=neon`, configure the database and local executor variables listed in Setup, migrate the intended PostgreSQL database and restart before configuring a durable project. Preview records do not transfer.
+- Automated tests use temporary Git repositories and synthetic provider availability. A real run requires the selected provider's credentials or a supported signed-in client.

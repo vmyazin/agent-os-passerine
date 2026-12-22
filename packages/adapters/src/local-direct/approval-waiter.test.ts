@@ -2,6 +2,7 @@ import { isoTimestamp, persistenceId } from '@agentos/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InMemoryDomainRepository } from '../persistence/in-memory.js';
+import { createLocalDirectDispatcher } from './dispatcher.js';
 import { createLocalApprovalWaiter } from './approval-waiter.js';
 
 const runId = persistenceId('run', 'run-1');
@@ -232,5 +233,173 @@ describe('local approval waiter', () => {
     await expect(waiter.wait('trigger-waitpoint-ref')).rejects.toThrow(
       /unknown waitpoint id/,
     );
+  });
+});
+
+describe('project scheduling during local approval', () => {
+  function gate() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it('lends capacity to two other projects, then reacquires it before resuming', async () => {
+    const repository = await repositoryWithPendingApproval();
+    const waiter = createLocalApprovalWaiter({
+      repository,
+      clock: () => createdAt,
+    });
+    const events: string[] = [];
+    const b = gate();
+    const c = gate();
+    const dispatcher = createLocalDirectDispatcher({
+      maxConcurrentProjects: 2,
+      handler: {
+        async run(payload) {
+          const id = (payload as { runId: string }).runId;
+          events.push(id);
+          if (id === runId) {
+            await waiter.wait(waiterId);
+            events.push('approved');
+          } else if (id === 'B') await b.promise;
+          else if (id === 'C') await c.promise;
+        },
+      },
+    });
+    try {
+      await dispatcher.startFeature(runId, projectId);
+      await dispatcher.startFeature('A2', projectId);
+      await dispatcher.startFeature('B', 'project-2');
+      await dispatcher.startFeature('C', 'project-3');
+      await flush();
+      expect(events).toEqual([runId, 'B', 'C']);
+      expect(dispatcher.isRunActive(runId)).toBe(true);
+      await consume(repository);
+      await waiter.wake(waiterId);
+      await flush();
+      expect(events).toEqual([runId, 'B', 'C']);
+      b.resolve();
+      await flush();
+      expect(events).toEqual([runId, 'B', 'C', 'approved', 'A2']);
+      c.resolve();
+      await dispatcher.settled();
+    } finally {
+      b.resolve();
+      c.resolve();
+      await dispatcher.close();
+    }
+  });
+
+  it('finishes both independent queues before the held project is approved', async () => {
+    const repository = await repositoryWithPendingApproval();
+    const waiter = createLocalApprovalWaiter({
+      repository,
+      clock: () => createdAt,
+    });
+    const completed: string[] = [];
+    const dispatcher = createLocalDirectDispatcher({
+      handler: {
+        async run(payload) {
+          const id = (payload as { runId: string }).runId;
+          if (id === runId) await waiter.wait(waiterId);
+          completed.push(id);
+        },
+      },
+    });
+    try {
+      await dispatcher.startFeature(runId, projectId);
+      await dispatcher.startFeature('A2', projectId);
+      for (const id of ['B1', 'B2', 'C1', 'C2'])
+        await dispatcher.startFeature(id, id.charAt(0));
+      await flush();
+      expect(completed.filter((id) => id.startsWith('B'))).toEqual([
+        'B1',
+        'B2',
+      ]);
+      expect(completed.filter((id) => id.startsWith('C'))).toEqual([
+        'C1',
+        'C2',
+      ]);
+      expect(completed).toHaveLength(4);
+      await consume(repository);
+      await waiter.wake(waiterId);
+      await dispatcher.settled();
+      expect(completed.slice(-2)).toEqual([runId, 'A2']);
+    } finally {
+      await dispatcher.close();
+    }
+  });
+
+  it('cancels a resumed run queued behind a full worker without leaking capacity', async () => {
+    const repository = await repositoryWithPendingApproval();
+    const waiter = createLocalApprovalWaiter({
+      repository,
+      clock: () => createdAt,
+    });
+    const b = gate();
+    const completed: string[] = [];
+    const dispatcher = createLocalDirectDispatcher({
+      maxConcurrentProjects: 1,
+      handler: {
+        async run(payload) {
+          const id = (payload as { runId: string }).runId;
+          if (id === runId) await waiter.wait(waiterId);
+          if (id === 'B') await b.promise;
+          completed.push(id);
+        },
+      },
+    });
+    try {
+      const first = await dispatcher.startFeature(runId, projectId);
+      await dispatcher.startFeature('B', 'project-2');
+      await dispatcher.startFeature('A2', projectId);
+      await flush();
+      await consume(repository);
+      await waiter.wake(waiterId);
+      await flush();
+      await dispatcher.cancel(first.externalRunRef);
+      await flush();
+      expect(dispatcher.inspect(first.externalRunRef)?.status).toBe('failed');
+      expect(completed).toEqual([]);
+      b.resolve();
+      await dispatcher.settled();
+      expect(completed).toEqual(['B', 'A2']);
+    } finally {
+      b.resolve();
+      await dispatcher.close();
+    }
+  });
+
+  it('cancels a parked task without waiting for approval or blocking the next project task', async () => {
+    const repository = await repositoryWithPendingApproval();
+    const waiter = createLocalApprovalWaiter({
+      repository,
+      clock: () => createdAt,
+    });
+    const events: string[] = [];
+    const dispatcher = createLocalDirectDispatcher({
+      maxConcurrentProjects: 1,
+      handler: {
+        async run(payload) {
+          const id = (payload as { runId: string }).runId;
+          events.push(id);
+          if (id === runId) {
+            await waiter.wait(waiterId);
+            events.push('approved');
+          }
+        },
+      },
+    });
+    const first = await dispatcher.startFeature(runId, projectId);
+    await dispatcher.startFeature('A2', projectId);
+    await flush();
+    await dispatcher.cancel(first.externalRunRef);
+    await flush();
+    expect(events).toEqual([runId, 'A2']);
+    expect(dispatcher.inspect(first.externalRunRef)?.status).toBe('failed');
+    await dispatcher.close();
   });
 });

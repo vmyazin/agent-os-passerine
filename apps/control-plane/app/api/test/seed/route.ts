@@ -1,3 +1,7 @@
+import {
+  demoEnabled,
+  reviewSample,
+} from '../../../../src/local-system/review-sample';
 import { NextResponse } from 'next/server';
 import { isoTimestamp, persistenceId } from '@agentos/core';
 
@@ -246,7 +250,10 @@ export async function POST(request: Request): Promise<Response> {
     ] as const;
     for (const [index, [title, status, runId]] of items.entries()) {
       await repository.createBacklogItemIdempotently({
-        id: persistenceId('backlogItem', `e2e-backlog-item-${String(index + 1)}`),
+        id: persistenceId(
+          'backlogItem',
+          `e2e-backlog-item-${String(index + 1)}`,
+        ),
         backlogId,
         ordinal: index + 1,
         title,
@@ -256,6 +263,94 @@ export async function POST(request: Request): Promise<Response> {
         createdAt: at,
         updatedAt: at,
       });
+    }
+  }
+  // Opt in so the additional failed run doesn't change dashboard counts
+  // in the normal scaffold fixture.
+  if (new URL(request.url).searchParams.get('recovery') === '1') {
+    const failedId = persistenceId('run', 'e2e-failed-export');
+    const queueId = persistenceId('backlog', 'e2e-recovery');
+    const task = {
+      title: 'Export completed todos',
+      description: 'Download a CSV with one row for each completed todo.',
+    };
+    if (!(await repository.getRun(failedId)))
+      await repository.createRun({
+        id: failedId,
+        projectId,
+        pipeline: 'feature',
+        status: 'failed',
+        input: task,
+        createdAt: at,
+        updatedAt: at,
+        completedAt: at,
+      });
+    if (!(await repository.getBacklog(queueId))) {
+      await repository.createBacklog({
+        id: queueId,
+        projectId,
+        title: 'CSV export',
+        status: 'paused',
+        pausedReason: 'item_run_failed',
+        createdAt: at,
+        updatedAt: at,
+      });
+      await repository.createBacklogItemIdempotently({
+        ...task,
+        id: persistenceId('backlogItem', 'e2e-recovery-item'),
+        backlogId: queueId,
+        ordinal: 1,
+        runId: failedId,
+        attempts: [failedId],
+        status: 'failed',
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
+  }
+  if (
+    demoEnabled() &&
+    new URL(request.url).searchParams.get('review') === '1'
+  ) {
+    for (const current of [false, true]) {
+      const sample = reviewSample(current);
+      const id = persistenceId('run', sample.id);
+      const date = isoTimestamp(
+        new Date(Date.now() - (current ? 0 : 86400000)).toISOString(),
+      );
+      const branch = 'agentos/' + sample.id;
+      const previous = reviewSample(false);
+      if (!(await repository.getRun(id)))
+        await repository.createRun({
+          id,
+          projectId,
+          pipeline: 'feature',
+          status: 'succeeded',
+          input: {
+            title: current
+              ? 'Show progress toward five sessions'
+              : 'Log a focus session',
+            description:
+              'Select Add a session and check that the count increases.',
+            ...(current
+              ? {
+                  chain: {
+                    baseRunId: previous.id,
+                    baseBranch: 'agentos/' + previous.id,
+                    baseCommitSha: previous.sha,
+                  },
+                }
+              : {}),
+          },
+          output: {
+            status: 'succeeded',
+            publishedBranch: branch,
+            publishedCommitSha: sample.sha,
+          },
+          createdAt: date,
+          updatedAt: date,
+          completedAt: date,
+        });
     }
   }
   const messageId = persistenceId('inboxMessage', 'e2e-message');

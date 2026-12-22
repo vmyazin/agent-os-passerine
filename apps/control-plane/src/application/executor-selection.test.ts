@@ -2,9 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import * as adapters from '@agentos/adapters';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { localCancellationRuntime, workflowDispatchFromEnv } from './runtime';
+import {
+  localCancellationRuntime,
+  resetControlPlaneServiceForTests,
+  workflowDispatchFromEnv,
+} from './runtime';
 import { resetRepositoryForTests } from '../persistence/repository-factory';
 
 /**
@@ -17,7 +22,9 @@ import { resetRepositoryForTests } from '../persistence/repository-factory';
 
 describe('workflowDispatchFromEnv', () => {
   afterEach(() => {
+    resetControlPlaneServiceForTests();
     resetRepositoryForTests();
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });
 
@@ -51,6 +58,30 @@ describe('workflowDispatchFromEnv', () => {
     } finally {
       await rm(stateDirectory, { recursive: true, force: true });
     }
+  });
+
+  it('shares capacity and execution records across repeated dispatch composition', () => {
+    vi.stubEnv('AGENTOS_REPOSITORY', 'memory');
+    vi.stubEnv('DATABASE_URL', 'postgresql://user:pass@host/db');
+    vi.stubEnv('AGENTOS_LOCAL_STATE_DIR', tmpdir());
+    vi.stubEnv('AGENTOS_LOCAL_CONCURRENCY', '3');
+    const create = vi.spyOn(adapters, 'createLocalDirectDispatcher');
+    workflowDispatchFromEnv();
+    workflowDispatchFromEnv();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ maxConcurrentProjects: 3 }),
+    );
+  });
+
+  it('rejects invalid parallelism before a worker can start', () => {
+    vi.stubEnv('AGENTOS_REPOSITORY', 'memory');
+    vi.stubEnv('DATABASE_URL', 'postgresql://user:pass@host/db');
+    vi.stubEnv('AGENTOS_LOCAL_STATE_DIR', tmpdir());
+    vi.stubEnv('AGENTOS_LOCAL_CONCURRENCY', '1.5');
+    expect(() => workflowDispatchFromEnv()).toThrow(
+      /AGENTOS_LOCAL_CONCURRENCY/,
+    );
   });
 
   it('requires an absolute local state directory before it will dispatch locally', () => {

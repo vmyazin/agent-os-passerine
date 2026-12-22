@@ -647,6 +647,12 @@ h1 {
     animation: none;
     opacity: 1;
   }
+  /* The line still says the step has more to do; it just says it holding
+     still, with all three dots shown. */
+  .run-step-pending-dots > span {
+    width: 0.84em;
+    animation: none;
+  }
   .status-spinner {
     border-top-color: currentColor;
     background: currentColor;
@@ -1670,6 +1676,21 @@ div.inbox-message-copy {
  * border cannot animate its dashes. The element keeps its 3px border box so
  * nothing shifts when a step starts or stops running, and the rail is painted
  * over it.
+ *
+ * Three things carry the "this one is live" signal, because on a long list the
+ * running step has to be findable at a glance:
+ *
+ * - It is wider than the 3px rail every other step gets. The extra width grows
+ *   inward, over the card's own padding, so the step reads as heavier without
+ *   anything moving when it starts or stops.
+ * - The gaps between dashes are the resting rail's own colour rather than
+ *   transparent, so this is a solid rail with a darker dash travelling up it,
+ *   and never lighter than the steps around it at any point in the cycle.
+ *   Transparent gaps left half its length as page background, which read as a
+ *   broken line -- fainter than the finished steps, not stronger.
+ * - The breath never dips below the resting rail's weight. It used to fall to
+ *   0.45, which put the running step *below* a finished one for a good part of
+ *   every cycle -- the opposite of what the animation is for.
  */
 .run-step-item-running {
   position: relative;
@@ -1680,13 +1701,14 @@ div.inbox-message-copy {
   position: absolute;
   inset-block: 0;
   inset-inline-start: -3px;
-  width: 3px;
+  width: 5px;
   background-image: repeating-linear-gradient(
     to bottom,
-    var(--signal-violet) 0 8px,
-    transparent 8px 16px
+    var(--signal-violet-dark) 0 12px,
+    var(--timeline-rail) 12px 20px
   );
-  background-size: 100% 16px;
+  background-size: 100% 20px;
+  box-shadow: 0 0 5px color-mix(in srgb, var(--signal-violet) 40%, transparent);
   animation:
     run-step-rail-travel 900ms linear infinite,
     run-step-rail-breathe 2.4s ease-in-out infinite;
@@ -1697,13 +1719,13 @@ div.inbox-message-copy {
     background-position-y: 0;
   }
   to {
-    background-position-y: -16px;
+    background-position-y: -20px;
   }
 }
 @keyframes run-step-rail-breathe {
   0%,
   100% {
-    opacity: 0.45;
+    opacity: 0.82;
   }
   50% {
     opacity: 1;
@@ -1846,6 +1868,49 @@ div.inbox-message-copy {
 .run-step-empty {
   margin: 0 1rem 1rem;
   color: var(--ink-muted);
+}
+/*
+ * The running step's open-ended last line. Lighter than a real note, because
+ * it reports nothing: it is there to say the feed has not stopped.
+ */
+.run-step-events li.run-step-pending {
+  border-bottom: 0;
+  color: var(--ink-muted);
+  font-style: italic;
+}
+/*
+ * A count of dots that cycles 1, 2, 3 -- a clipping window widened in steps
+ * over three fixed-width dots, so it never depends on how wide a full stop
+ * happens to be in the page's font. The outer span reserves all three, so the
+ * sentence beside it never moves.
+ */
+.run-step-pending-dots {
+  display: inline-block;
+  width: 0.84em;
+}
+.run-step-pending-dots > span {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  white-space: nowrap;
+  /* steps() never reaches its end value, so 3 steps across four dot widths
+     lands on exactly one, two and three. */
+  animation: run-step-pending-dots 1.2s steps(3, end) infinite;
+}
+/* A shade wider than a full stop's own advance, so three of them read as an
+   ellipsis rather than as three spaced periods. */
+.run-step-pending-dots i {
+  display: inline-block;
+  width: 0.28em;
+  font-style: normal;
+}
+@keyframes run-step-pending-dots {
+  from {
+    width: 0.28em;
+  }
+  to {
+    width: 1.12em;
+  }
 }
 .metadata {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2369,5 +2434,374 @@ button.dialog-close {
 
   .commit-feed-item > a {
     grid-column: 2;
+  }
+}
+
+.backlog-actions {
+  display: flex;
+  grid-column: 2 / -1;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+  min-width: 0;
+}
+
+.backlog-actions .backlog-create {
+  width: 100%;
+  min-width: 0;
+}
+
+.backlog-actions :is(input, textarea, label) {
+  min-width: 0;
+  width: 100%;
+}
+
+@media (max-width: 640px) {
+  .backlog-items li {
+    grid-template-columns: 1.6rem minmax(0, 1fr);
+  }
+  .backlog-item-status {
+    grid-column: 2;
+  }
+  .backlog-header,
+  .backlog-header-controls {
+    flex-wrap: wrap;
+  }
+}
+
+.owner-panel {
+  background: var(--surface-sheet);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  padding: 14px 18px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.owner-panel summary {
+  cursor: pointer;
+  color: var(--signal-violet-dark);
+  font-weight: 600;
+}
+.owner-panel form,
+.owner-panel fieldset,
+.review-note {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 14px;
+}
+.owner-panel label,
+.review-note label {
+  display: block;
+  font-weight: 500;
+  font-size: 0.91rem;
+}
+.owner-panel fieldset {
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+}
+.owner-panel p,
+.review-note p {
+  color: var(--ink-secondary);
+  font-size: 0.9rem;
+  margin: 6px 0;
+}
+.owner-panel :is(input:not([type='checkbox']), textarea, select),
+.review-note textarea {
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+}
+.owner-panel input[type='checkbox'],
+.backlog-create input[type='checkbox'] {
+  width: auto;
+}
+.owner-panel .btn,
+.review-note .btn {
+  justify-self: start;
+}
+.backlog .owner-panel {
+  margin: 10px 0;
+  background: var(--surface-inset);
+  border: 0;
+}
+
+/* Supervision */
+.portfolio {
+  gap: 1.1rem;
+  padding-top: 0.6rem;
+}
+.portfolio > .page-heading {
+  max-width: 100%;
+}
+.portfolio .section-heading h1 {
+  margin: 0;
+  font-size: clamp(1.8rem, 3.3vw, 2.65rem);
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.portfolio .section-heading h2 {
+  margin: 0.35rem 0 0.75rem;
+  font-size: 1.25rem;
+}
+.portfolio .metric-card-body {
+  min-height: 0;
+  padding: 0.72rem 1rem;
+  gap: 0.18rem;
+}
+@media (max-width: 700px) {
+  .portfolio .metric-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+  .portfolio .metric-card-body {
+    padding: 0.62rem;
+  }
+  .portfolio .metric-card-body small {
+    display: none;
+  }
+}
+.project-pulse,
+.review-frames.compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.2rem;
+}
+.pulse-list,
+.delivery {
+  background: var(--surface-sheet);
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.pulse-list {
+  max-height: 16rem;
+  overflow: auto;
+}
+.pulse-list > a,
+.pulse-list > p {
+  display: grid;
+  gap: 0.24rem;
+  padding: 0.85rem 1rem;
+  text-decoration: none;
+  margin: 0;
+}
+.pulse-list > a:hover {
+  background: var(--surface-inset);
+}
+.pulse-list > a + a {
+  border-top: 1px solid var(--line-soft);
+}
+.pulse-list progress {
+  accent-color: var(--signal-violet);
+  height: 0.55rem;
+  width: 100%;
+  margin: 0.4rem 0;
+}
+.pulse-list span,
+.pulse-list p,
+.delivery p,
+.revision-line,
+.delivery small,
+.pulse-list small,
+.delivery figcaption {
+  color: var(--ink-secondary);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.pulse-list small,
+.delivery header small {
+  font-weight: 600;
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+}
+.delivery-list,
+.delivery,
+.test-tools {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.delivery {
+  padding: clamp(0.85rem, 2.3vw, 1.6rem);
+}
+.delivery header,
+.review-tools,
+.review-tools > div,
+.revision-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+.delivery header {
+  justify-content: space-between;
+}
+.delivery header a,
+.feedback-link {
+  color: var(--signal-violet-dark);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.delivery h3 {
+  font-size: 1.25rem;
+  letter-spacing: -0.025em;
+  margin: 0.32rem 0 0;
+}
+.delivery p,
+.delivery .owner-panel,
+.delivery figure {
+  margin: 0;
+}
+.revision-line code {
+  background: var(--surface-inset);
+  border-radius: 0.35rem;
+  padding: 0.15rem 0.4rem;
+  max-width: 100%;
+}
+.review-tools > div {
+  margin-right: auto;
+  background: var(--surface-inset);
+  border-radius: 0.65rem;
+  padding: 0.2rem;
+  gap: 0;
+}
+.review-tools button[aria-pressed='true'] {
+  color: var(--signal-violet-dark);
+  background: var(--surface-sheet);
+  box-shadow: 0 1px 4px #182d2b20;
+}
+.review-frames {
+  background: var(--surface-inset);
+  padding: clamp(0.5rem, 1.3vw, 1rem);
+  border-radius: 12px;
+}
+.review-frames img,
+.test-screen {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 0;
+  padding: 0;
+  border-radius: 8px;
+}
+.review-frames figure {
+  min-width: 0;
+  margin: auto;
+  width: 100%;
+}
+.review-frames figcaption {
+  margin-bottom: 0.45rem;
+}
+.review-frames.mobile figure {
+  max-width: 300px;
+}
+.test-screen {
+  cursor: crosshair;
+}
+.test-screen:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+.test-tools input {
+  max-width: 100%;
+  padding: 0.55rem;
+  border: 1px solid var(--line-emphasis);
+  border-radius: 6px;
+}
+@media (max-width: 760px) {
+  .project-pulse,
+  .review-frames.compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .portfolio .section-heading {
+    flex-wrap: wrap;
+  }
+}
+
+.rail-mobile-label {
+  display: none;
+}
+@media (max-width: 36rem) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .app-rail {
+    position: relative;
+    border: 0;
+    border-bottom: 1px solid var(--line-soft);
+    height: auto;
+    gap: 0.3rem;
+    padding: 0.32rem 0.25rem 0.4rem;
+    overflow: visible;
+  }
+  .app-rail .wordmark {
+    align-self: flex-start;
+    display: flex;
+    align-items: center;
+    height: 2.2rem;
+  }
+  .app-rail-footer,
+  .app-rail nav .rail-nav-label-text,
+  .rail-nav-count,
+  .rail-nav-spinner {
+    display: none;
+  }
+  .app-rail nav {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0;
+  }
+  .app-rail nav a {
+    padding: 0.3rem 0;
+    min-height: 3rem;
+    justify-content: center;
+  }
+  .rail-mobile-label {
+    display: block;
+    font-size: clamp(0.63rem, 2.85vw, 0.76rem);
+  }
+  .rail-nav-label {
+    flex-direction: column;
+    gap: 0.22rem;
+  }
+  .rail-nav-icon {
+    width: 1.2rem;
+    height: 1.2rem;
+  }
+  .app-rail .rail-sign-out {
+    position: absolute;
+    right: 0.45rem;
+    top: 0.1rem;
+    margin: 0;
+    padding: 0;
+  }
+  .app-rail .rail-sign-out button {
+    min-height: 2.6rem;
+  }
+  .portfolio .metric-detail {
+    display: none;
+  }
+  .portfolio .metric-label {
+    line-height: 1.25;
+    min-height: 2.5em;
+    letter-spacing: 0.025em;
+    font-size: 0.68rem;
+  }
+  .portfolio .page-heading h1 {
+    font-size: 1.52rem;
+    line-height: 1.08;
+  }
+  .portfolio .section-heading {
+    gap: 0.4rem;
+  }
+  .portfolio .metric-card-body {
+    gap: 0.45rem;
+  }
+  .portfolio .pulse-list {
+    max-height: 14rem;
   }
 }

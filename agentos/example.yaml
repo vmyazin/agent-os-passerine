@@ -9,11 +9,19 @@ models:
     inputMicrodollarsPerMillionTokens: 0
     outputMicrodollarsPerMillionTokens: 0
     runtimeMicrodollarsPerMinute: 0
-  # Moonshot Kimi model profile. Uncomment and route an agent's `model` here
-  # to run that role on the Kimi runtime (requires KIMI_API_KEY).
+  # Model profiles for a provider reached over HTTP rather than through
+  # Managed Agents. Uncomment one and route an agent's `model` at it to run
+  # that role on the `kimi` runtime; each needs its own provider's key
+  # (KIMI_API_KEY, DEEPSEEK_API_KEY), set in Configuration or the environment.
   # kimi:
   #   provider: kimi
   #   model: kimi-k2.7-code
+  #   inputMicrodollarsPerMillionTokens: 0
+  #   outputMicrodollarsPerMillionTokens: 0
+  #   runtimeMicrodollarsPerMinute: 0
+  # deepseek:
+  #   provider: deepseek
+  #   model: deepseek-v4-pro
   #   inputMicrodollarsPerMillionTokens: 0
   #   outputMicrodollarsPerMillionTokens: 0
   #   runtimeMicrodollarsPerMinute: 0
@@ -96,8 +104,10 @@ goals:
   timeoutMs: 3600000
 runtime:
   provider: managed
-  # Replace the line below with `routing: { kimi: kimi }` to route the `kimi`
-  # model-profile provider (see the commented `kimi` model above) onto the
-  # `kimi` runtime; every other provider stays on `managed`. The verification
+  # Maps a model profile's `provider` onto a runtime; anything unlisted stays
+  # on `managed`. `kimi` is the runtime that speaks the Anthropic Messages API
+  # over HTTP, and it serves every catalogued provider, so DeepSeek routes
+  # there too: `routing: { kimi: kimi, deepseek: kimi }`. It is named for the
+  # first provider it carried rather than for what it does. The verification
   # role may not route to `kimi` -- composition rejects that config.
   routing: {}

@@ -41,6 +41,7 @@ export type BacklogItemId = PersistenceId<'backlogItem'>;
 
 import type {
   Backlog,
+  BacklogCommit,
   BacklogItem,
   BacklogItemStatus,
   BacklogStatus,
@@ -514,11 +515,30 @@ export interface GoalProgress {
   readonly recordedAt: IsoTimestamp;
 }
 
+export interface ProjectDocument {
+  readonly revision: number;
+  readonly data: JsonValue;
+}
+
 export interface DomainRepository {
+  getProjectDocument(
+    projectId: ProjectId,
+    key: string,
+  ): Promise<ProjectDocument | undefined>;
+  saveProjectDocument(
+    projectId: ProjectId,
+    key: string,
+    expectedRevision: number,
+    data: JsonValue,
+  ): Promise<boolean>;
   getUserPreferences(login: string): Promise<UserPreferences | undefined>;
   upsertUserPreferences(preferences: UserPreferences): Promise<UserPreferences>;
   getAppSettings(): Promise<AppSettings | undefined>;
-  upsertAppSettings(settings: AppSettings): Promise<AppSettings>;
+  /** An unconfirmed change away from a subscription must fail at the write, even across tabs. */
+  upsertAppSettings(
+    settings: AppSettings,
+    allowPaid?: boolean,
+  ): Promise<AppSettings | undefined>;
   getProviderCredential(
     providerId: string,
   ): Promise<ProviderCredential | undefined>;
@@ -720,6 +740,7 @@ export interface DomainRepository {
     page?: ListPage<TimestampListCursor<GoalProgressId>>,
   ): Promise<readonly GoalProgress[]>;
 
+  commitBacklog(request: BacklogCommit): Promise<boolean>;
   createBacklog(backlog: Backlog): Promise<Backlog>;
   getBacklog(id: BacklogId): Promise<Backlog | undefined>;
   listBacklogs(

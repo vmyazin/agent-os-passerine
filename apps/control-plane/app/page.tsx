@@ -1,79 +1,260 @@
-// app/page.tsx
 import { controlPlaneService } from '../src/application/runtime';
 import { requirePageSession } from '../src/auth/page-session';
 import { EmptyState, MetricCard, RunStatusBadge } from '../src/ui/components';
-import { countWaitingRuns } from '../src/ui/rail-status-model';
 import { timeOfDayGreeting } from '../src/ui/time-of-day-greeting';
 import { loadUserTimeZone } from '../src/ui/user-time-zone';
+import {
+  DeliveryReview,
+  RefreshFeed,
+  ReviewExample,
+} from '../src/ui/delivery-review';
+import { backlogView } from '../src/ui/backlog-view-model';
+import { isRunPreviewAvailable } from '../src/local-system/run-preview';
+import { demoEnabled } from '../src/local-system/review-sample';
 
 export const dynamic = 'force-dynamic';
-
 export default async function HomePage() {
   const session = await requirePageSession();
   const service = controlPlaneService();
-  const [runs, projects, timeZone] = await Promise.all([
-    service.listRuns(6),
+  const [runs, projects, timeZone, digest] = await Promise.all([
+    service.listRuns(20),
     service.listProjects(),
     loadUserTimeZone(session.login),
+    service.inboxDigest(50),
   ]);
-  const waitingCount = countWaitingRuns(runs);
-  const projectCount = projects.length;
-  const activeProjectsLabel =
-    projectCount === 1 ? '1 project' : `${projectCount} projects`;
-  const waitingLabel =
-    waitingCount === 1 ? '1 run waiting' : `${waitingCount} runs waiting`;
-
+  const names = new Map(projects.map((p) => [p.id, p.name]));
+  const waitingRunIds = new Set(
+    runs.filter((r) => r.status === 'waiting').map((r) => r.id),
+  );
+  const milestones = [];
+  for (const project of projects) {
+    const queues = await service.listBacklogs(project.id);
+    for (const q of queues) {
+      if (q.status === 'completed') continue;
+      const view = backlogView(q, { waitingRunIds });
+      milestones.push({ q, project, view });
+    }
+  }
+  const attention = [...digest.approvals, ...digest.messages].filter(
+    (item) => item.status === 'pending',
+  );
+  const failed = runs.filter((r) => r.status === 'failed');
+  const deliveries = runs.filter(
+    (r) =>
+      r.status === 'succeeded' &&
+      r.outcome?.publishedBranch &&
+      r.outcome.publishedCommitSha,
+  );
+  const date = new Intl.DateTimeFormat('en', {
+    timeZone,
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
   return (
-    <div className="page-stack">
+    <div className="page-stack portfolio">
       <section aria-labelledby="page-title" className="page-heading">
         <p className="eyebrow">Overview</p>
-        <h1 id="page-title">
-          {timeOfDayGreeting(new Date(), timeZone)}, {session.login}.
-        </h1>
-        <p>
-          Monitor active work and answer the questions that need your judgment.
-        </p>
+        <div className="section-heading">
+          <h1 id="page-title">
+            {timeOfDayGreeting(new Date(), timeZone)}, {session.login}.
+          </h1>
+          <div className="review-tools">
+            {demoEnabled() && !names.has('e2e-project') && <ReviewExample />}
+            <RefreshFeed />
+          </div>
+        </div>
       </section>
       <section aria-label="Workspace summary" className="metric-grid">
         <MetricCard
-          detail={activeProjectsLabel}
-          href="/projects"
           label="Projects"
-          value={projectCount}
+          href="/projects"
+          value={projects.length}
+          detail={milestones.length + ' open milestones'}
         />
         <MetricCard
-          detail={waitingLabel}
-          label="Recent runs"
-          value={runs.length}
+          label="Needs a reply"
+          href="/inbox"
+          value={attention.length}
+          detail="Approvals and questions"
         />
-        <MetricCard detail="Not configured" label="Budget" value="—" />
+        <MetricCard
+          label="Ready to test"
+          href="#deliveries"
+          value={deliveries.length}
+          detail="Recent deliveries"
+        />
+      </section>
+      <div className="project-pulse">
+        <section aria-labelledby="decisions">
+          <div className="section-heading">
+            <h2 id="decisions">Needs attention</h2>
+            <a href="/inbox">Inbox</a>
+          </div>
+          <div className="pulse-list">
+            {!attention.length && !failed.length && (
+              <p>No open questions or recent failures.</p>
+            )}
+            {attention.map((item) => (
+              <a
+                key={item.id}
+                href={'/inbox?runId=' + encodeURIComponent(item.runId)}
+              >
+                <small>
+                  {item.projectName ?? 'Project'} ·{' '}
+                  {'scopePreview' in item ? 'Approval' : 'Question'}
+                </small>
+                <strong>
+                  {'scopePreview' in item
+                    ? (item.summary?.title ??
+                      (item.scopePreview === 'feature-spec-and-dod'
+                        ? (runs.find((r) => r.id === item.runId)?.input
+                            ?.title ?? 'Review acceptance tests')
+                        : item.scopePreview))
+                    : (runs.find((r) => r.id === item.runId)?.input?.title ??
+                      'Reply to your agent')}
+                </strong>
+              </a>
+            ))}
+            {failed.map((run) => {
+              const quota =
+                /quota|rate.limit|usage.limit|capacity|subscription/i.test(
+                  [run.error?.code, run.error?.message].join(' '),
+                );
+              return (
+                <a
+                  key={run.id}
+                  href={quota ? '/configuration' : '/runs/' + run.id}
+                >
+                  <small>
+                    {names.get(run.projectId)} ·{' '}
+                    {quota ? 'Check agent availability' : 'Failed'}
+                  </small>
+                  <strong>{run.input?.title ?? run.pipeline}</strong>
+                  <span>
+                    {quota
+                      ? 'Check your limits or choose another agent.'
+                      : (run.error?.message ?? 'Review the failed check.')}
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+        <section aria-labelledby="milestones">
+          <div className="section-heading">
+            <h2 id="milestones">Milestones</h2>
+            <a href="/projects">Projects</a>
+          </div>
+          <div className="pulse-list">
+            {!milestones.length && (
+              <p>Start a backlog on a project to track its tasks here.</p>
+            )}
+            {milestones.map(({ q, project, view }) => (
+              <a key={q.id} href={'/projects/' + project.id + '#' + q.id}>
+                <small>
+                  {project.name} · {q.status}
+                </small>
+                <strong>{q.title}</strong>
+                <progress
+                  value={
+                    q.items.filter((i) =>
+                      ['succeeded', 'skipped'].includes(i.status),
+                    ).length
+                  }
+                  max={q.items.length || 1}
+                  aria-label={q.title}
+                />
+                <span>{view.progress}</span>
+                {view.paused && <span>{view.paused.sentence}</span>}
+              </a>
+            ))}
+          </div>
+        </section>
+      </div>
+      <section aria-labelledby="deliveries">
+        <div className="section-heading">
+          <h2 id="deliveries">Ready to test</h2>
+          <a href="/runs">All runs</a>
+        </div>
+        {!deliveries.length && (
+          <EmptyState title="No recent deliveries">
+            Published revisions will appear here with review instructions.
+          </EmptyState>
+        )}
+        <div className="delivery-list">
+          {deliveries.map((run) => {
+            const current = {
+              runId: run.id,
+              sha: run.outcome!.publishedCommitSha!,
+            };
+            const previous = run.chain
+              ? { runId: run.chain.baseRunId, sha: run.chain.baseCommitSha }
+              : undefined;
+            const demo = demoEnabled() && run.id.startsWith('e2e-visual-');
+            const verified = run.steps.some(
+              (s) => s.stepKey === 'verification' && s.status === 'succeeded',
+            );
+            return (
+              <article
+                className="delivery"
+                key={current.runId}
+                aria-label={run.input?.title ?? run.pipeline}
+              >
+                <header>
+                  <div>
+                    <small>
+                      {names.get(run.projectId)} ·{' '}
+                      {date.format(new Date(run.updatedAt))}{' '}
+                      {demo ? '· Sample' : ''}
+                    </small>
+                    <h3>{run.input?.title ?? run.pipeline}</h3>
+                  </div>
+                  <a href={'/runs/' + run.id}>
+                    {verified ? 'Verification passed' : 'Run details'} ↗
+                  </a>
+                </header>
+                {run.input?.description && <p>{run.input.description}</p>}
+                <div className="revision-line">
+                  <code>{run.outcome?.publishedBranch}</code>
+                  <code>{current.sha.slice(0, 10)}</code>
+                </div>
+                <DeliveryReview
+                  current={current}
+                  previous={previous}
+                  visual={
+                    isRunPreviewAvailable() &&
+                    (demo || Boolean(run.outcome?.localRepositoryUrl))
+                  }
+                />
+              </article>
+            );
+          })}
+        </div>
       </section>
       <section aria-labelledby="recent-runs">
         <div className="section-heading">
           <h2 id="recent-runs">Recent runs</h2>
           <a href="/runs">View all</a>
         </div>
-        {runs.length === 0 ? (
+        {!runs.length ? (
           <EmptyState title="No runs yet">
-            Feature and goal runs will appear here.
+            Start a feature from a project.
           </EmptyState>
         ) : (
           <ul className="run-list">
-            {runs.map((run) => (
-              <li key={run.id}>
-                <a href={`/runs/${run.id}`}>
+            {runs.map((r) => (
+              <li key={r.id}>
+                <a href={'/runs/' + r.id}>
                   <span>
-                    <strong>
-                      {String(
-                        (run.input as { title?: unknown } | undefined)?.title ??
-                          run.pipeline,
-                      )}
-                    </strong>
+                    <strong>{r.input?.title ?? r.pipeline}</strong>
                     <small>
-                      {run.pipeline} · {run.projectId}
+                      {names.get(r.projectId)} ·{' '}
+                      {date.format(new Date(r.updatedAt))}
                     </small>
                   </span>
-                  <RunStatusBadge status={run.status} />
+                  <RunStatusBadge status={r.status} />
                 </a>
               </li>
             ))}

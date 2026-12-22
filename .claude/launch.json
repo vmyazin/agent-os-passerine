@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "delegated-execution-memory",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "AGENTOS_CODEX_BIN=\"$(command -v codex || true)\" exec npm run dev"
+      ],
+      "port": 3271
+    }
+  ]
+}

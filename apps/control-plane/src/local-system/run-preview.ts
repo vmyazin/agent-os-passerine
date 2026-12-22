@@ -211,6 +211,7 @@ export async function startRunPreview(input: {
   readonly runId: string;
   readonly repository: string;
   readonly branch: string;
+  readonly commit?: string;
   readonly now?: () => string;
 }): Promise<RunPreview> {
   const existing = getRunPreview(input.runId);
@@ -245,11 +246,12 @@ export async function startRunPreview(input: {
       [
         '-C',
         input.repository,
+        '--no-replace-objects',
         'worktree',
         'add',
         '--detach',
         worktree,
-        input.branch,
+        input.commit ?? input.branch,
       ],
       { cwd: input.repository, timeoutMs: 60_000 },
     );

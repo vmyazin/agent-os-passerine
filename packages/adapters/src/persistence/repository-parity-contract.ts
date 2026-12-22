@@ -64,7 +64,7 @@ export function repositoryParityContract(
     it('stores a provider credential as opaque text, and forgets it on delete', async () => {
       const repository = await createRepository();
       const first = isoTimestamp('2026-08-17T07:00:00.000Z');
-      const second = isoTimestamp('2026-08-17T08:00:00.000Z');
+      const second = at;
 
       expect(
         await repository.getProviderCredential('anthropic'),
@@ -111,7 +111,7 @@ export function repositoryParityContract(
     it('keeps one set of app settings, replaced in place', async () => {
       const repository = await createRepository();
       const first = isoTimestamp('2026-08-17T07:00:00.000Z');
-      const second = isoTimestamp('2026-08-17T08:00:00.000Z');
+      const second = at;
 
       expect(await repository.getAppSettings()).toBeUndefined();
       await repository.upsertAppSettings({
@@ -135,10 +135,37 @@ export function repositoryParityContract(
       expect(await repository.getAppSettings()).toEqual({ updatedAt: second });
     });
 
+    it('guards subscription switches at write time, including stale clears', async () => {
+      const repository = await createRepository();
+      await repository.upsertAppSettings({
+        updatedAt: at,
+        runModelId: 'codex/chatgpt',
+      });
+      await repository.upsertAppSettings({
+        updatedAt: at,
+        runModelId: 'claude-code/subscription',
+      });
+      expect(
+        await repository.upsertAppSettings({ updatedAt: at }),
+      ).toBeUndefined();
+      expect(
+        await repository.upsertAppSettings({
+          updatedAt: at,
+          runModelId: 'kimi/kimi-k2.7-code',
+        }),
+      ).toBeUndefined();
+      expect((await repository.getAppSettings())?.runModelId).toBe(
+        'claude-code/subscription',
+      );
+      expect(
+        await repository.upsertAppSettings({ updatedAt: at }, true),
+      ).toEqual({ updatedAt: at });
+    });
+
     it('keeps durable preferences isolated by operator login', async () => {
       const repository = await createRepository();
       const first = isoTimestamp('2026-08-17T07:00:00.000Z');
-      const second = isoTimestamp('2026-08-17T08:00:00.000Z');
+      const second = at;
 
       expect(await repository.getUserPreferences('alice')).toBeUndefined();
       await repository.upsertUserPreferences({
@@ -877,6 +904,77 @@ export function repositoryParityContract(
       expect(byteRace.filter((result) => result.allowed)).toHaveLength(1);
     });
 
+    it('keeps a re-minted capability on its own quota row', async () => {
+      const repository = await createRepository();
+      const quota = repository as DomainRepository & {
+        consumeArtifactCapabilityQuota(request: {
+          purpose: string;
+          audience: string;
+          nonce: string;
+          fingerprint: string;
+          operationId: string;
+          bytes: number;
+          maxCalls: number;
+          maxCumulativeBytes: number;
+          notBefore: ReturnType<typeof isoTimestamp>;
+          expiresAt: ReturnType<typeof isoTimestamp>;
+          now: ReturnType<typeof isoTimestamp>;
+        }): Promise<{
+          allowed: boolean;
+          replayed: boolean;
+          calls: number;
+          cumulativeBytes: number;
+        }>;
+      };
+      const base = {
+        purpose: 'agent-artifact-access',
+        audience: 'artifact-mcp',
+        nonce: `${implementation}-quota-remint`,
+        fingerprint: 'remint-fingerprint',
+        bytes: 4,
+        maxCalls: 5,
+        maxCumulativeBytes: 100,
+        notBefore: isoTimestamp('2026-08-17T08:00:00.000000Z'),
+        expiresAt: isoTimestamp('2026-08-17T08:10:00.000000Z'),
+        now: isoTimestamp('2026-08-17T08:01:00.000000Z'),
+      };
+      await expect(
+        quota.consumeArtifactCapabilityQuota({ ...base, operationId: 'first' }),
+      ).resolves.toMatchObject({ allowed: true, calls: 1 });
+
+      // A locally staged session is replayed by re-minting the same grant, so
+      // the nonce holds but the validity window moves. Treating that as a
+      // stranger denied every later write as if the quota were spent, which
+      // left a retried step unable to store anything it produced.
+      await expect(
+        quota.consumeArtifactCapabilityQuota({
+          ...base,
+          operationId: 'after-remint',
+          notBefore: isoTimestamp('2026-08-17T08:05:00.000000Z'),
+          expiresAt: isoTimestamp('2026-08-17T08:15:00.000000Z'),
+          now: isoTimestamp('2026-08-17T08:06:00.000000Z'),
+        }),
+      ).resolves.toMatchObject({ allowed: true, calls: 2, cumulativeBytes: 8 });
+
+      // The window still binds: a token presented outside its own is refused.
+      await expect(
+        quota.consumeArtifactCapabilityQuota({
+          ...base,
+          operationId: 'expired',
+          now: isoTimestamp('2026-08-17T08:20:00.000000Z'),
+        }),
+      ).resolves.toMatchObject({ allowed: false });
+
+      // So does the authority the fingerprint covers.
+      await expect(
+        quota.consumeArtifactCapabilityQuota({
+          ...base,
+          operationId: 'other-grant',
+          fingerprint: 'a-different-authority',
+        }),
+      ).resolves.toMatchObject({ allowed: false });
+    });
+
     it('grants only one durable artifact cleanup lease at a time', async () => {
       const repository = await createRepository();
       const leased = repository as DomainRepository & {
@@ -1179,6 +1277,111 @@ export function repositoryParityContract(
           digest: 'digest-a1',
         }),
       ).rejects.toMatchObject({ name: 'StaleConfigurationError' });
+    });
+
+    it('fences stale project decisions and keeps identical keys independent', async () => {
+      const repo = await createRepository();
+      const { projectId: a } = await seed(repo, implementation + '-decision-a');
+      const { projectId: b } = await seed(repo, implementation + '-decision-b');
+      expect(
+        await repo.saveProjectDocument(a, 'memory', 0, { note: 'ordered' }),
+      ).toBe(true);
+      expect(await repo.getProjectDocument(b, 'memory')).toBeUndefined();
+      const writes = await Promise.all(
+        ['red', 'blue'].map((note) =>
+          repo.saveProjectDocument(a, 'memory', 1, { note }),
+        ),
+      );
+      expect(writes.filter(Boolean)).toHaveLength(1);
+      expect(await repo.getProjectDocument(a, 'memory')).toEqual({
+        revision: 2,
+        data: { note: writes[0] ? 'red' : 'blue' },
+      });
+    });
+
+    it('commits a swap once, rejecting stale claims and foreign rows atomically', async () => {
+      const repository = await createRepository();
+      const { projectId } = await seed(repository, implementation + '-swap');
+      const id = persistenceId('backlog', implementation + '-swap');
+      await repository.createBacklog({
+        id,
+        projectId,
+        title: 'Swap',
+        status: 'active',
+        createdAt: at,
+        updatedAt: at,
+      });
+      const [a, b] = await Promise.all(
+        [1, 2].map((ordinal) =>
+          repository.createBacklogItemIdempotently({
+            id: persistenceId(
+              'backlogItem',
+              implementation + '-swap-' + String(ordinal),
+            ),
+            backlogId: id,
+            ordinal,
+            title: String(ordinal),
+            description: 'Test',
+            status: 'pending',
+            createdAt: at,
+            updatedAt: at,
+          }),
+        ),
+      );
+      const request = {
+        id,
+        revision: 0,
+        status: 'active' as const,
+        updatedAt: at,
+      };
+      expect(
+        await repository.commitBacklog({
+          ...request,
+          changes: [
+            { ...a!, ordinal: 2 },
+            { ...b!, id: persistenceId('backlogItem', 'absent'), ordinal: 1 },
+          ],
+        }),
+      ).toBe(false);
+      expect(
+        await repository.commitBacklog({
+          ...request,
+          changes: [
+            { ...a!, ordinal: 2 },
+            { ...b!, ordinal: 1 },
+          ],
+        }),
+      ).toBe(true);
+      expect(
+        (await repository.listBacklogItems(id)).map((i) => i.title),
+      ).toEqual(['2', '1']);
+      expect(
+        await repository.commitBacklog({
+          ...request,
+          changes: [{ ...a!, status: 'running' }],
+        }),
+      ).toBe(false);
+      const race = await Promise.all(
+        ['running', 'pending'].map((status) =>
+          repository.commitBacklog({
+            ...request,
+            revision: 1,
+            changes: [
+              {
+                ...b!,
+                ordinal: 1,
+                status: status as 'pending' | 'running',
+                title: status,
+              },
+            ],
+          }),
+        ),
+      );
+      expect(race.filter(Boolean)).toHaveLength(1);
+      expect((await repository.getBacklog(id))?.revision).toBe(2);
+      expect((await repository.listBacklogItems(id))[0]?.title).toBe(
+        race[0] ? 'running' : 'pending',
+      );
     });
 
     it('orders backlog items and enforces both uniqueness rules', async () => {

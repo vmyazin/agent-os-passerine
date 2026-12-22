@@ -58,6 +58,13 @@ export interface RuntimeStartRequest {
   readonly agentId: Identifier;
   readonly environmentId: Identifier;
   readonly input: unknown;
+  /**
+   * JSON Schema the step's result must satisfy, for providers that can put it
+   * in front of the model and check a submission against it before the
+   * session closes. Advisory: the workflow validates the collected output
+   * itself either way.
+   */
+  readonly outputSchema?: unknown;
   readonly timeoutMs?: number;
   readonly idempotencyKey?: string;
   readonly maxCostMicrodollars?: number;

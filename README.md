@@ -1,64 +1,51 @@
 # Agent OS Passerine
 
-Agent OS Passerine is a single-operator, GitHub-focused semi-autonomous build
-system. It turns a feature request into reviewed artifacts and a tested draft
-pull request while keeping approvals, budgets, credentials, and publication
-authority outside model sessions.
+Passerine coordinates feature work across Git projects for a single operator.
+Set a task and its expected outcome, approve the work, then review independently
+tested local branches or draft pull requests. Home collects decisions, failures,
+milestones and reviewable deliveries.
+
+Start with the [product vision](docs/vision.md), [roadmap](docs/roadmap.md),
+[local setup](docs/architecture/local-setup.md) and [supervision guide](docs/architecture/supervision.md).
+The [three-project trial](docs/codex/phase-one-trial.md) records what ran live.
 
 ## Quick start
 
 Requires Node.js 24+ and pnpm 11.12.0.
 
-### Local, no cloud accounts
+### Local preview without cloud credentials
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm agentos init
-pnpm test
-pnpm --filter @agentos/control-plane dev --port 3010
+pnpm exec playwright install chromium
+npm run dev
 ```
 
-Create `.env.local` at the repo root with only the values you use (never a
-root `.env`, and never blank values — see the header of `.env.example`):
+Open [Home](http://localhost:3271/auth/local?returnTo=/) and select **Load
+sample project**. The preview starts a development server with session-only
+memory storage and an isolated workspace under `.turbo/preview-workspaces`.
+The sample shows approvals, queues, an interactive focus counter and two
+visual revisions. No paid agent starts. To run the end-to-end delivery fixture
+with a disposable PostgreSQL database, see the [trial guide](docs/codex/phase-one-trial.md).
 
-```sh
-AGENTOS_PUBLIC_URL=http://localhost:3010
-AGENTOS_SESSION_SECRET=$(openssl rand -hex 32)
-AGENTOS_REPOSITORY=memory
-AGENTOS_CLI_TOKEN=$(openssl rand -hex 32)   # same value in AGENTOS_API_TOKEN
-```
+### Durable local projects
 
-Symlink it into the app once: `ln -s ../../.env.local apps/control-plane/.env.local`
-(Next.js only loads env files from the app directory). Then open
-`http://localhost:3010/login` and use the localhost "Get In" bypass — no
-GitHub OAuth app is needed on localhost. Optional demo data: set
-`AGENTOS_E2E_SEED=enabled` and `POST /api/test/seed`.
+Use the normal control plane with `AGENTOS_REPOSITORY=neon`, the intended
+`DATABASE_URL`, and the local executor settings in [.env.example](.env.example).
+Back up the database and run `pnpm db:migrate`. Follow the [setup guide](docs/architecture/local-setup.md).
+Choose [Codex with ChatGPT](docs/architecture/codex-subscription.md),
+[Claude Code](docs/architecture/claude-subscription.md) or a supported API model.
+Local Git publication creates branches without pushing.
 
-### Full stack
-
-Real runs add, in order: a Neon Postgres (`DATABASE_URL`,
-`AGENTOS_REPOSITORY=neon`, `pnpm db:migrate`), Cloudflare R2,
-model keys (`ANTHROPIC_API_KEY`, optionally `KIMI_API_KEY`), the trust-anchor
-secrets, two GitHub Apps (read-only reader + draft-PR publisher) bound to one
-selected repository,. Every variable is documented in `.env.example`. Verify
-credentials with the live smokes
-(`AGENTOS_LIVE_TESTS=1 node packages/adapters/scripts/<r2|kimi|managed-agents>-smoke.mjs`).
-
-Local experiment projects: set `AGENTOS_LOCAL_WORKSPACES_ROOT`, choose
-"Local experiment" in the setup wizard at `/setup`, and runs end as
-`agentos/<run>` branches in a local git repository instead of draft PRs —
-no GitHub Apps required (agent sessions still execute in the Managed
-Agents cloud and artifacts are stored in R2).
-
-The no-cost test path uses in-memory/fake providers. Runs execute inside the
-control-plane process; see the
-[workflow runbook](./docs/architecture/durable-feature-workflow.md) for what
-that means and what it costs.
+For development, create a private `.env.local` in the repository root. Set
+`AGENTOS_PUBLIC_URL=http://localhost:3010` and use a random session secret.
+Link it once with `ln -s ../../.env.local apps/control-plane/.env.local`.
+After building the packages run `pnpm --filter @agentos/control-plane dev --port 3010`.
+The [local sign-in](http://localhost:3010/auth/local) is disabled in production.
 
 Start with the [architecture overview](./docs/architecture/README.md), the
 [durable workflow runbook](./docs/architecture/durable-feature-workflow.md),
 and the [current build status](./docs/progress.md). Repository-owned agent,
 environment, policy, budget, and pipeline definitions live under `agentos/`.
 
-The system never merges or deploys code. The trusted publisher can create only
-a draft PR; the operator reviews and merges it manually.
+The system never merges or deploys code. The trusted publisher can create a local branch or a draft pull request. The operator reviews and merges the delivery manually.

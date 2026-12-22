@@ -343,15 +343,42 @@ const TOOLS = Object.freeze([
   {
     name: 'artifact_put',
     description:
-      'Write one immutable content-addressed artifact within the granted scope.',
+      'Write one immutable content-addressed artifact within the granted ' +
+      'scope. An (artifactId, version) pair can only be written once: to ' +
+      'revise content, raise the version rather than rewriting the same one.',
     inputSchema: {
       type: 'object',
       properties: {
-        artifactId: { type: 'string' },
+        artifactId: {
+          type: 'string',
+          description:
+            'Starts and ends with a letter or digit, otherwise letters, ' +
+            'digits, dot, dash and underscore; at most 128 characters.',
+        },
         version: { type: 'integer', minimum: 1 },
-        mediaType: { type: 'string' },
-        contentBase64: { type: 'string', maxLength: 1_398_104 },
-        digest: { type: 'string' },
+        mediaType: {
+          type: 'string',
+          description:
+            'Any text/* type except text/html and text/javascript, or one ' +
+            'of application/json, application/x-ndjson, application/xml, ' +
+            'application/junit+xml, application/vnd.agentos.patch+json, ' +
+            'application/octet-stream, application/zip, application/gzip, ' +
+            'application/x-tar. The only parameter accepted is ' +
+            '"; charset=utf-8". application/json bodies must parse.',
+        },
+        contentBase64: {
+          type: 'string',
+          maxLength: 1_398_104,
+          description:
+            'Standard base64 of the raw bytes, at most 1 MiB once decoded.',
+        },
+        digest: {
+          type: 'string',
+          description:
+            'Optional SHA-256 of the raw bytes as 64 lowercase hex ' +
+            'characters, with no "sha256:" prefix. Hash the bytes, not the ' +
+            'base64 text.',
+        },
         retentionClass: {
           enum: ['source-bundle', 'cloud-session-upload', 'working'],
         },
@@ -745,13 +772,21 @@ export function createArtifactMcpHandler(
               ? new JsonRpcCallError(-32001, 'artifact capability denied')
               : error instanceof ArtifactStoreAdapterError &&
                   error.code === 'artifact_quota_exhausted'
-                ? new JsonRpcCallError(
-                    -32002,
-                    'artifact capability quota exhausted',
-                  )
+                ? new JsonRpcCallError(-32002, error.message.slice(0, 200))
                 : error instanceof ArtifactValidationError ||
                     error instanceof ArtifactStoreAdapterError
-                  ? new JsonRpcCallError(-32602, 'artifact request is invalid')
+                  ? new JsonRpcCallError(
+                      -32602,
+                      // The agent is the only party that can correct a
+                      // malformed request, and it cannot correct what it
+                      // cannot see: a bare "invalid" sends it back to retry
+                      // the identical call until the step's attempts are
+                      // gone. Every message on both classes is a fixed
+                      // literal describing the request itself -- no store
+                      // internals, no caller-supplied text -- so it is safe
+                      // to hand back verbatim.
+                      `artifact request is invalid: ${error.message.slice(0, 200)}`,
+                    )
                   : new JsonRpcCallError(-32603, 'artifact operation failed');
         return json(
           {

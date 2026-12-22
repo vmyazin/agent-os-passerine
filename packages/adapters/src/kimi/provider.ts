@@ -18,6 +18,10 @@ import {
 import { z } from 'zod';
 
 import { ARTIFACT_MCP_PROTOCOL_VERSION } from '../artifacts/mcp.js';
+import {
+  runSubscriptionWorker,
+  type SubscriptionWorkerConfig,
+} from '../codex/worker.js';
 import { runKimiAgentLoop } from './loop.js';
 import { createKimiSandbox, type KimiSandbox } from './sandbox.js';
 import { createKimiHttpTransport } from './transport.js';
@@ -47,6 +51,8 @@ export class KimiRuntimeProviderError extends Error {
 }
 
 export interface KimiRuntimeProviderOptions {
+  readonly codex?: SubscriptionWorkerConfig;
+  readonly claude?: SubscriptionWorkerConfig;
   /**
    * Credential for the default transport. Required unless `transports`
    * supplies at least one model-provider transport, because then every
@@ -124,7 +130,10 @@ const BASH_TOOL: KimiToolDefinition = {
 
 const READ_TOOL: KimiToolDefinition = {
   name: 'read',
-  description: 'Read a UTF-8 text file from the sandbox (max 1 MiB).',
+  description:
+    'Read a UTF-8 text file from the sandbox (max 1 MiB). Paths are relative ' +
+    'to the working directory; absolute paths and paths escaping it are ' +
+    'rejected.',
   input_schema: {
     type: 'object',
     properties: { path: { type: 'string' } },
@@ -136,7 +145,10 @@ const READ_TOOL: KimiToolDefinition = {
 const WRITE_TOOL: KimiToolDefinition = {
   name: 'write',
   description:
-    'Write a UTF-8 text file in the sandbox, creating parent directories as needed.',
+    'Write a UTF-8 text file in the sandbox, creating parent directories as ' +
+    'needed. Paths are relative to the working directory; absolute paths ' +
+    '(including /tmp) and paths escaping it are rejected. Use a scratch file ' +
+    'inside the working directory instead.',
   input_schema: {
     type: 'object',
     properties: {
@@ -151,7 +163,9 @@ const WRITE_TOOL: KimiToolDefinition = {
 const EDIT_TOOL: KimiToolDefinition = {
   name: 'edit',
   description:
-    'Replace exactly one occurrence of oldText with newText in a sandbox file.',
+    'Replace exactly one occurrence of oldText with newText in a sandbox ' +
+    'file. Paths are relative to the working directory; absolute paths are ' +
+    'rejected. Fails unless oldText matches exactly once.',
   input_schema: {
     type: 'object',
     properties: {
@@ -170,18 +184,73 @@ const SUBMIT_RESULT_TOOL: KimiToolDefinition = {
   input_schema: { type: 'object', additionalProperties: true },
 };
 
+/**
+ * The step's own output contract, advertised as the tool's schema.
+ *
+ * Without it the model is asked for a precisely shaped envelope and shown
+ * `additionalProperties: true` -- no field names, no types, nothing to aim
+ * at -- and has to infer the shape from the prompt alone. A run that had
+ * already written both artifacts correctly still failed here, having sent an
+ * envelope with none of the required fields in it.
+ */
+function submitResultTool(outputSchema: unknown): KimiToolDefinition {
+  if (
+    typeof outputSchema !== 'object' ||
+    outputSchema === null ||
+    Array.isArray(outputSchema)
+  )
+    return SUBMIT_RESULT_TOOL;
+  return {
+    name: 'submit_result',
+    description:
+      'Submit the final JSON result and end the session. The result must ' +
+      'match this schema exactly; a mismatch is returned as an error and ' +
+      'the session stays open so it can be corrected. Where the schema asks ' +
+      'for an artifact reference, pass the metadata object artifact_put ' +
+      'returned for that artifact through unchanged -- it already carries ' +
+      'every field, including key, digest and sizeBytes.',
+    input_schema: outputSchema,
+  };
+}
+
 const ARTIFACT_PUT_TOOL: KimiToolDefinition = {
   name: 'artifact_put',
   description:
-    'Store an immutable content-addressed artifact via the Artifact MCP.',
+    'Store an immutable content-addressed artifact via the Artifact MCP. ' +
+    'An (artifactId, version) pair can only be written once: to revise ' +
+    'content, raise the version rather than rewriting the same one.',
   input_schema: {
     type: 'object',
     properties: {
-      artifactId: { type: 'string' },
+      artifactId: {
+        type: 'string',
+        description:
+          'Starts and ends with a letter or digit, otherwise letters, ' +
+          'digits, dot, dash and underscore; at most 128 characters.',
+      },
       version: { type: 'integer', minimum: 1 },
-      mediaType: { type: 'string' },
-      contentBase64: { type: 'string' },
-      digest: { type: 'string' },
+      mediaType: {
+        type: 'string',
+        description:
+          'Any text/* type except text/html and text/javascript, or one of ' +
+          'application/json, application/x-ndjson, application/xml, ' +
+          'application/junit+xml, application/vnd.agentos.patch+json, ' +
+          'application/octet-stream, application/zip, application/gzip, ' +
+          'application/x-tar. The only parameter accepted is ' +
+          '"; charset=utf-8". application/json bodies must parse.',
+      },
+      contentBase64: {
+        type: 'string',
+        description:
+          'Standard base64 of the raw bytes, at most 1 MiB once decoded.',
+      },
+      digest: {
+        type: 'string',
+        description:
+          'Optional SHA-256 of the raw bytes as 64 lowercase hex ' +
+          'characters, with no "sha256:" prefix. Hash the bytes, not the ' +
+          'base64 text.',
+      },
       retentionClass: {
         enum: ['source-bundle', 'cloud-session-upload', 'working'],
       },
@@ -248,6 +317,7 @@ interface KimiSession {
   readonly agentId: string;
   readonly sandbox: KimiSandbox;
   readonly controller: AbortController;
+  readonly subscription: boolean;
   readonly startedAtMs: number;
   readonly credentialRef: string | undefined;
   events: RuntimeEvent[];
@@ -270,6 +340,8 @@ interface ResolvedArtifactMcp {
 }
 
 interface ValidatedOptions {
+  readonly codex: SubscriptionWorkerConfig | undefined;
+  readonly claude: SubscriptionWorkerConfig | undefined;
   readonly transport: KimiTransport | undefined;
   readonly transports: ReadonlyMap<string, KimiTransport>;
   readonly sandboxRoot: string;
@@ -310,6 +382,8 @@ function isTrustedVerificationRequest(input: unknown): boolean {
 }
 
 class KimiRuntimeProviderImpl implements RuntimeProvider {
+  readonly #codex: SubscriptionWorkerConfig | undefined;
+  readonly #claude: SubscriptionWorkerConfig | undefined;
   readonly #transport: KimiTransport | undefined;
   readonly #transports: ReadonlyMap<string, KimiTransport>;
   readonly #sandboxRoot: string;
@@ -328,6 +402,8 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
   readonly #sessions = new Map<string, KimiSession>();
 
   constructor(options: ValidatedOptions) {
+    this.#codex = options.codex;
+    this.#claude = options.claude;
     this.#transport = options.transport;
     this.#transports = options.transports;
     this.#sandboxRoot = options.sandboxRoot;
@@ -381,7 +457,17 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
     }
     // Resolved before any session, sandbox, or upstream call exists, so a
     // misrouted agent fails free rather than half-way through a paid start.
-    const transport = this.#transportFor(agent);
+    const codex = agent.modelProvider === 'codex';
+    const claude = agent.modelProvider === 'claude-code';
+    if (claude && !this.#claude)
+      throw new KimiRuntimeProviderError(
+        'Claude Code subscription worker is disabled. Check AGENTOS_CLAUDE_BIN and usage credit settings.',
+      );
+    if (codex && !this.#codex)
+      throw new KimiRuntimeProviderError(
+        'Codex subscription worker is disabled. Set AGENTOS_CODEX_BIN.',
+      );
+    const transport = codex || claude ? undefined : this.#transportFor(agent);
     const resources = request.resources ?? [];
     if (resources.length > 0 && this.#resolveFile === undefined) {
       throw new KimiRuntimeProviderError(
@@ -455,6 +541,7 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       agentId: request.agentId,
       sandbox,
       controller,
+      subscription: codex || claude,
       startedAtMs: Date.parse(this.#clock()),
       credentialRef: credentialRefs[0],
       events: [],
@@ -480,7 +567,7 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       READ_TOOL,
       WRITE_TOOL,
       EDIT_TOOL,
-      SUBMIT_RESULT_TOOL,
+      submitResultTool(request.outputSchema),
       ...(credentialRefs.length > 0
         ? [ARTIFACT_PUT_TOOL, ARTIFACT_GET_TOOL]
         : []),
@@ -511,34 +598,57 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       });
       return handle;
     }
-    session.loopPromise = runKimiAgentLoop({
-      transport,
-      model: agent.model,
-      ...(agent.instructions === undefined
-        ? {}
-        : { system: agent.instructions }),
-      initialInput: request.input,
-      tools,
-      executor,
-      signal: controller.signal,
-      onEvent: (event) =>
-        this.#emit(session, event.type, {
-          detail: event.detail,
-          ...(event.name === undefined ? {} : { name: event.name }),
-          ...(event.isError === undefined ? {} : { isError: event.isError }),
-        }),
-      // Per-turn, not just at settlement: a cancelled session's usage() has
-      // to report the tokens it actually spent. Assigned unconditionally --
-      // the totals are cumulative and monotonic for the life of the loop, so
-      // a turn that lands after cancellation only ever adds real spend (it
-      // can never revive or lower a terminal session's snapshot).
-      onUsage: (usage) => {
-        session.usage = {
-          inputTokens: usage.inputTokens,
-          outputTokens: usage.outputTokens,
-        };
-      },
-    }).then(
+    if (codex || claude)
+      this.#emit(session, 'message', {
+        detail: claude
+          ? 'Starting Claude Code with the local subscription.'
+          : 'Starting Codex with the local ChatGPT sign-in.',
+      });
+    const loop =
+      transport === undefined
+        ? runSubscriptionWorker({
+            ...(claude ? this.#claude! : this.#codex!),
+            provider: claude ? 'claude-code' : 'codex',
+            cwd: sandbox.workdir,
+            request,
+            instructions: agent.instructions ?? '',
+            signal: controller.signal,
+            executor,
+          })
+        : runKimiAgentLoop({
+            transport,
+            model: agent.model,
+            ...(agent.instructions === undefined
+              ? {}
+              : { system: agent.instructions }),
+            initialInput: request.input,
+            tools,
+            executor,
+            ...(request.outputSchema === undefined
+              ? {}
+              : { outputSchema: request.outputSchema }),
+            signal: controller.signal,
+            onEvent: (event) =>
+              this.#emit(session, event.type, {
+                detail: event.detail,
+                ...(event.name === undefined ? {} : { name: event.name }),
+                ...(event.isError === undefined
+                  ? {}
+                  : { isError: event.isError }),
+              }),
+            // Per-turn, not just at settlement: a cancelled session's usage() has
+            // to report the tokens it actually spent. Assigned unconditionally --
+            // the totals are cumulative and monotonic for the life of the loop, so
+            // a turn that lands after cancellation only ever adds real spend (it
+            // can never revive or lower a terminal session's snapshot).
+            onUsage: (usage) => {
+              session.usage = {
+                inputTokens: usage.inputTokens,
+                outputTokens: usage.outputTokens,
+              };
+            },
+          });
+    session.loopPromise = loop.then(
       (result) => {
         // A concurrent cancel()/cleanup()/timeout may have already
         // finalized this session (and emitted its own terminal event)
@@ -725,6 +835,7 @@ class KimiRuntimeProviderImpl implements RuntimeProvider {
       // harmless).
       void session.loopPromise.catch(() => undefined);
     }
+    if (session.subscription) await session.loopPromise.catch(() => undefined);
     // Run destroy() under the same mutex as tool calls / observeCommand so
     // it can't race an in-flight bash/file operation still using workdir.
     await withMutex(session, () => session.sandbox.destroy());
@@ -1212,7 +1323,13 @@ function validateOptions(
     typeof options.apiKey === 'string' && options.apiKey.trim().length > 0;
   // A registry can serve every session on its own, so the default credential
   // is only required when there is no registry to fall back on.
-  if (!hasApiKey && transports.size === 0 && options.transport === undefined) {
+  if (
+    !options.codex &&
+    !options.claude &&
+    !hasApiKey &&
+    transports.size === 0 &&
+    options.transport === undefined
+  ) {
     throw new KimiRuntimeProviderError('apiKey is required');
   }
   if (options.apiKey !== undefined && !hasApiKey) {
@@ -1258,6 +1375,8 @@ function validateOptions(
   return {
     transport,
     transports,
+    codex: options.codex,
+    claude: options.claude,
     sandboxRoot: options.sandboxRoot,
     ownershipSecret: options.ownershipSecret,
     resolveFile: options.resolveFile,

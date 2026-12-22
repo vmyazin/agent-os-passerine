@@ -36,6 +36,17 @@ const configOf = (value: ConfigSnapshot) =>
   };
 
 describe('withGlobalRunModel', () => {
+  it('routes subscription work to Codex without assigning API token prices', () => {
+    const config = configOf(withGlobalRunModel(snapshot, 'codex/chatgpt'));
+    expect(config.models[GLOBAL_MODEL_PROFILE]).toMatchObject({
+      provider: 'codex',
+      model: 'codex-default',
+      inputMicrodollarsPerMillionTokens: 0,
+      outputMicrodollarsPerMillionTokens: 0,
+    });
+    expect(config.agents.implementer?.model).toBe(GLOBAL_MODEL_PROFILE);
+  });
+
   it('points every agent at the selected model', () => {
     const result = withGlobalRunModel(snapshot, 'kimi/kimi-k2.7-code');
     const config = configOf(result);

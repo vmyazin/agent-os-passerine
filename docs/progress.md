@@ -1,6 +1,10 @@
 # Build progress
 
-Last reviewed: 2026-08-23
+## Delegation and supervision · 2026-12-21
+
+The [roadmap](roadmap.md) tracks the current project. Guided onboarding, recoverable queues, local subscription workers, bounded concurrency, scoped milestones, project decisions and visual feedback are implemented on the delegated-execution branch. See the [trial record](codex/phase-one-trial.md) for the live and offline results and [supervision guide](architecture/supervision.md) for the local review workflow.
+
+## Foundation snapshot · 2026-08-23
 
 ## Completed foundation steps
 

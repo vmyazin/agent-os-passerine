@@ -94,6 +94,45 @@ function fallbackStatus(status: string): string {
 const eventTime = (value: string, timeZone: string) =>
   formatDisplayTime(value, timeZone);
 
+/**
+ * The open-ended last line of a running step's log.
+ *
+ * Every note in the feed is something that already happened, so the newest one
+ * ages the moment it lands: a step thinking for three minutes shows a stale
+ * line and looks stopped. This sits under the real notes for as long as the
+ * step is running and says the work is still going, with the dots carrying the
+ * only motion.
+ *
+ * It is not a progress event and never enters the copied log, because nothing
+ * happened here. The dots are decorative, so a screen reader is given the
+ * sentence and not the punctuation.
+ */
+function pendingEvent(): ReactNode {
+  return createElement(
+    'li',
+    { className: 'run-step-pending', 'data-phase': 'pending', key: 'pending' },
+    // The empty cell keeps the message aligned with the timestamped notes
+    // above it; there is no time to show for something still in progress.
+    createElement('span', { 'aria-hidden': true }),
+    createElement(
+      'span',
+      null,
+      'Preparing next action',
+      createElement(
+        'span',
+        { className: 'run-step-pending-dots', 'aria-hidden': true },
+        createElement(
+          'span',
+          null,
+          createElement('i', null, '.'),
+          createElement('i', null, '.'),
+          createElement('i', null, '.'),
+        ),
+      ),
+    ),
+  );
+}
+
 export function RunStepTimeline({
   steps,
   timeZone = 'UTC',
@@ -107,8 +146,9 @@ export function RunStepTimeline({
     ...steps.map((step) => {
       const latest =
         step.progress.at(-1)?.message ?? fallbackStatus(step.status);
+      const running = step.status === 'running';
       const events =
-        step.progress.length === 0
+        step.progress.length === 0 && !running
           ? createElement(
               'p',
               { className: 'run-step-empty' },
@@ -132,6 +172,11 @@ export function RunStepTimeline({
                   createElement('span', null, ...renderMessage(event)),
                 ),
               ),
+              // Last, and only while the step is running: the feed always ends
+              // on something still to come rather than on the last thing that
+              // happened, which is what makes a long silence read as work
+              // rather than as a stall.
+              ...(running ? [pendingEvent()] : []),
             );
       return createElement(
         'li',

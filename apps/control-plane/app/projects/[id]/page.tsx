@@ -1,4 +1,7 @@
 // app/projects/[id]/page.tsx
+import { projectBrief } from '../../../src/application/supervision';
+import { repositoryFromEnv } from '../../../src/persistence/repository-factory';
+import { Decisions, MilestoneScope } from '../../../src/ui/milestone';
 import { notFound } from 'next/navigation';
 
 import { controlPlaneService } from '../../../src/application/runtime';
@@ -14,6 +17,7 @@ import { formatDisplayDate } from '../../../src/ui/format-timestamp';
 import { PageToolbar } from '../../../src/ui/page-toolbar';
 import {
   BacklogStatusAction,
+  BacklogItemActions,
   CreateBacklogForm,
   DeleteBacklogAction,
 } from '../../../src/ui/backlog-forms';
@@ -49,6 +53,11 @@ export default async function ProjectDetailPage({
     controlPlaneService().listBacklogs(project.id),
     loadUserTimeZone(session.login),
   ]);
+  const [brief, models] = await Promise.all([
+    projectBrief(repositoryFromEnv(), project.id, backlogs),
+    controlPlaneService().getRunModelSettings(),
+  ]);
+  const setup = '/setup?projectId=' + encodeURIComponent(project.id);
   // An item's run that is `waiting` is waiting on the operator's approval,
   // which is the state a backlog spends most of its life in. The run list is
   // already loaded for this page, so naming it costs nothing.
@@ -76,9 +85,19 @@ export default async function ProjectDetailPage({
         title={project.name}
         titleId="project-detail-title"
       />
+      <Decisions
+        projectId={project.id}
+        revision={brief.memoryRevision}
+        text={brief.text}
+      />
       <section aria-labelledby="project-start">
         <div className="section-heading">
           <h2 id="project-start">Start work</h2>
+          {!project.latestRevision && (
+            <a className="secondary-link" href={setup}>
+              Configure local execution
+            </a>
+          )}
         </div>
         <StartRunForm
           configured={project.latestRevision !== undefined}
@@ -217,7 +236,7 @@ export default async function ProjectDetailPage({
           backlogs.map((backlog) => {
             const view = backlogView(backlog, { waitingRunIds });
             return (
-              <article className="backlog" key={backlog.id}>
+              <article className="backlog" key={backlog.id} id={backlog.id}>
                 <div className="backlog-header">
                   <strong>{backlog.title}</strong>
                   <span className="backlog-header-controls">
@@ -226,14 +245,21 @@ export default async function ProjectDetailPage({
                     >
                       {backlog.status}
                     </span>
-                    <BacklogStatusAction
-                      backlogId={backlog.id}
-                      status={backlog.status}
-                    />
+                    {!backlog.items.some(
+                      (item) => item.status === 'failed',
+                    ) && (
+                      <BacklogStatusAction
+                        backlogId={backlog.id}
+                        status={backlog.status}
+                      />
+                    )}
                     <DeleteBacklogAction
                       backlogId={backlog.id}
                       deletable={backlog.items.every(
-                        (item) => item.runId === undefined,
+                        (item) =>
+                          item.runId === undefined &&
+                          !item.attempts.length &&
+                          item.status !== 'running',
                       )}
                     />
                   </span>
@@ -246,8 +272,13 @@ export default async function ProjectDetailPage({
                       'Nothing else starts until you resume it, and the work already published stays where it is.'}
                   </p>
                 )}
+                <MilestoneScope
+                  queue={backlog}
+                  brief={brief}
+                  agents={models.options}
+                />
                 <ol className="backlog-items">
-                  {view.items.map((item) => (
+                  {view.items.map((item, index) => (
                     <li key={item.id}>
                       <span className="backlog-item-ordinal">
                         {item.ordinal}
@@ -267,6 +298,14 @@ export default async function ProjectDetailPage({
                         ) : null}
                         {item.state}
                       </span>
+                      <BacklogItemActions
+                        backlogId={backlog.id}
+                        revision={backlog.revision}
+                        item={backlog.items[index]!}
+                        up={backlog.items[index - 1]?.status === 'pending'}
+                        down={backlog.items[index + 1]?.status === 'pending'}
+                        canRecover={backlog.status === 'paused'}
+                      />
                     </li>
                   ))}
                 </ol>
@@ -284,8 +323,13 @@ export default async function ProjectDetailPage({
         </div>
         {project.recentRuns.length === 0 ? (
           <EmptyState title="No runs yet">
-            Start a feature from <a href="/setup">Setup</a> or the API to see
-            activity here.
+            {project.latestRevision ? (
+              'Start a feature above to see activity here.'
+            ) : (
+              <a href={setup}>
+                Configure local execution to start your first feature.
+              </a>
+            )}
           </EmptyState>
         ) : (
           <ul className="run-list">

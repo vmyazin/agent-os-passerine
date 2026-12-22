@@ -108,6 +108,13 @@ export function AppRailNav({
             <span className="rail-nav-label">
               <NavIcon className="rail-nav-icon" />
               <span className="rail-nav-label-text">{label}</span>
+              <span className="rail-mobile-label">
+                {label === 'Overview'
+                  ? 'Home'
+                  : label === 'Configuration'
+                    ? 'Settings'
+                    : label}
+              </span>
               {runPresentation === undefined ? null : (
                 <span
                   aria-hidden="true"

@@ -58,6 +58,7 @@ function authorize(request: Request): void {
 async function localTarget(runId: string): Promise<{
   readonly repository: string;
   readonly branch: string;
+  readonly commit: string;
 }> {
   const run = await controlPlaneService().getRun(runId);
   if (run.status !== 'succeeded') {
@@ -69,7 +70,13 @@ async function localTarget(runId: string): Promise<{
   }
   const branch = run.outcome?.publishedBranch ?? run.outcome?.localBranch;
   const repositoryUrl = run.outcome?.localRepositoryUrl;
-  if (branch === undefined || repositoryUrl === undefined) {
+  const commit = run.outcome?.publishedCommitSha;
+  if (
+    !commit ||
+    !/^[0-9a-f]{40}$/.test(commit) ||
+    branch === undefined ||
+    repositoryUrl === undefined
+  ) {
     throw new RunPreviewError(
       'run_preview_not_local',
       'This run published nothing to a repository on this machine.',
@@ -86,7 +93,7 @@ async function localTarget(runId: string): Promise<{
       409,
     );
   }
-  return { repository, branch };
+  return { repository, branch, commit };
 }
 
 export function POST(
@@ -103,8 +110,8 @@ export function POST(
       // rather than paying for a second checkout and install.
       const existing = getRunPreview(runId);
       if (existing !== undefined) return existing;
-      const { repository, branch } = await localTarget(runId);
-      return startRunPreview({ runId, repository, branch });
+      const { repository, branch, commit } = await localTarget(runId);
+      return startRunPreview({ runId, repository, branch, commit });
     },
   );
 }

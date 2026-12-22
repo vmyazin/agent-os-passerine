@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  isSubscriptionModel,
   ARTIFACT_CAPABILITY_MAX_CALLS,
   ARTIFACT_CAPABILITY_MAX_CUMULATIVE_BYTES,
   canonicalJsonValue,
@@ -10,11 +11,14 @@ import {
   isoTimestampEpochMicroseconds,
 } from '@agentos/core';
 import type {
+  ProjectDocument,
+  JsonValue,
   AppSettings,
   ProviderCredential,
   Approval,
   ApprovalId,
   Backlog,
+  BacklogCommit,
   BacklogId,
   BacklogItem,
   BacklogItemId,
@@ -260,6 +264,23 @@ function immutableArtifactMatches(
 export class InMemoryDomainRepository implements DomainRepository {
   readonly #userPreferences = new Map<string, UserPreferences>();
   // One installation, one row; there is nothing to key it by.
+  readonly #documents = new Map<string, ProjectDocument>();
+  async getProjectDocument(projectId: ProjectId, key: string) {
+    const found = this.#documents.get(JSON.stringify([projectId, key]));
+    return found && copy(found);
+  }
+  async saveProjectDocument(
+    projectId: ProjectId,
+    key: string,
+    revision: number,
+    data: JsonValue,
+  ) {
+    requireEntry(this.#projects, projectId, 'Project');
+    const id = JSON.stringify([projectId, key]);
+    if ((this.#documents.get(id)?.revision ?? 0) !== revision) return false;
+    this.#documents.set(id, { revision: revision + 1, data: copy(data) });
+    return true;
+  }
   #appSettings: AppSettings | undefined;
   readonly #providerCredentials = new Map<string, ProviderCredential>();
   readonly #projects = new Map<string, Project>();
@@ -341,10 +362,19 @@ export class InMemoryDomainRepository implements DomainRepository {
       : copy(this.#appSettings);
   }
 
-  async upsertAppSettings(settings: AppSettings): Promise<AppSettings> {
+  async upsertAppSettings(
+    settings: AppSettings,
+    allowPaid = false,
+  ): Promise<AppSettings | undefined> {
     if (settings.runModelId !== undefined && settings.runModelId.trim() === '')
       throw new TypeError('app settings runModelId must not be blank');
     assertPersistenceTimestamps(settings);
+    if (
+      !allowPaid &&
+      isSubscriptionModel(this.#appSettings?.runModelId) &&
+      !isSubscriptionModel(settings.runModelId)
+    )
+      return undefined;
     this.#appSettings = copy(settings);
     return copy(settings);
   }
@@ -1574,11 +1604,7 @@ export class InMemoryDomainRepository implements DomainRepository {
         cumulativeBytes: request.bytes,
       };
     }
-    if (
-      existing.fingerprint !== request.fingerprint ||
-      existing.notBefore !== request.notBefore ||
-      existing.expiresAt !== request.expiresAt
-    )
+    if (existing.fingerprint !== request.fingerprint)
       return {
         allowed: false,
         replayed: false,
@@ -1597,6 +1623,10 @@ export class InMemoryDomainRepository implements DomainRepository {
       };
     existing.calls += 1;
     existing.cumulativeBytes += request.bytes;
+    // The same grant re-minted for a replayed session carries a later window;
+    // the row follows it, matching the durable repository.
+    existing.notBefore = request.notBefore;
+    existing.expiresAt = request.expiresAt;
     return {
       allowed: true,
       replayed: false,
@@ -1842,6 +1872,48 @@ export class InMemoryDomainRepository implements DomainRepository {
     );
   }
 
+  async commitBacklog(request: BacklogCommit): Promise<boolean> {
+    const current = this.#backlogs.get(request.id);
+    if (!current || (current.revision ?? 0) !== request.revision) return false;
+    const ids = new Set<string>(request.changes.map((item) => item.id));
+    if (ids.size !== request.changes.length) return false;
+    const positions = new Set<number>();
+    for (const item of request.changes) {
+      const previous = this.#backlogItems.get(item.id);
+      if (item.backlogId !== request.id || previous?.backlogId !== request.id)
+        return false;
+      const owner = this.#backlogItemOrdinals.get(
+        request.id + '\u0000' + String(item.ordinal),
+      );
+      if (positions.has(item.ordinal) || (owner && !ids.has(owner)))
+        return false;
+      positions.add(item.ordinal);
+      const other = item.runId && this.#backlogItemRuns.get(item.runId);
+      if (other && other !== item.id) return false;
+    }
+    const updated = {
+      ...current,
+      revision: request.revision + 1,
+      status: request.status,
+      updatedAt: request.updatedAt,
+    };
+    if (request.pausedReason === undefined) delete updated.pausedReason;
+    else updated.pausedReason = request.pausedReason;
+    this.#backlogs.set(request.id, updated);
+    for (const item of request.changes) {
+      this.#backlogItems.set(
+        item.id,
+        copy({ ...item, updatedAt: request.updatedAt }),
+      );
+      this.#backlogItemOrdinals.set(
+        request.id + '\u0000' + String(item.ordinal),
+        item.id,
+      );
+      if (item.runId) this.#backlogItemRuns.set(item.runId, item.id);
+    }
+    return true;
+  }
+
   async createBacklog(backlog: Backlog): Promise<Backlog> {
     requireEntry(this.#projects, backlog.projectId, 'Project');
     return insertUnique(this.#backlogs, backlog.id, backlog, 'Backlog');
@@ -1887,6 +1959,7 @@ export class InMemoryDomainRepository implements DomainRepository {
       return undefined;
     const updated: Backlog = {
       ...existing,
+      revision: (existing.revision ?? 0) + 1,
       status: request.status,
       // A backlog that is no longer paused carries no stale reason.
       ...(request.status === 'paused' && request.pausedReason !== undefined
@@ -1952,7 +2025,15 @@ export class InMemoryDomainRepository implements DomainRepository {
     const items = [...this.#backlogItems.values()].filter(
       (item) => item.backlogId === id,
     );
-    if (items.some((item) => item.runId !== undefined)) return false;
+    if (
+      items.some(
+        (item) =>
+          item.runId !== undefined ||
+          item.status === 'running' ||
+          item.attempts?.length,
+      )
+    )
+      return false;
     for (const item of items) {
       this.#backlogItems.delete(item.id);
       this.#backlogItemOrdinals.delete(

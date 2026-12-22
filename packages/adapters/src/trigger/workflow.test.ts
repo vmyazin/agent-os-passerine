@@ -192,6 +192,7 @@ async function fixture(
   // Some tests need a run that was created long before the clock they drive,
   // and createdAt is immutable once written -- WorkflowRunUpdate cannot set it.
   createdAt = now,
+  requestOnly = false,
 ) {
   const repository = new InMemoryDomainRepository();
   await repository.createProject({
@@ -251,12 +252,16 @@ async function fixture(
       },
     ],
   });
-  const tests = JSON.stringify({
-    version: 'test-evidence-v1',
-    passed: true,
-    command: 'pnpm test',
-    exitCode: 0,
-  });
+  const tests = JSON.stringify(
+    requestOnly
+      ? { version: 'test-request-v1', command: 'pnpm test' }
+      : {
+          version: 'test-evidence-v1',
+          passed: true,
+          command: 'pnpm test',
+          exitCode: 0,
+        },
+  );
   const review = JSON.stringify({
     version: 'review-result-v1',
     decision: 'approved',
@@ -2999,6 +3004,78 @@ describe('three-step pipeline', () => {
     expect(stepKeys).not.toContain('fix');
     expect(stepKeys).not.toContain('review-after-fix');
   });
+
+  it.each([
+    ['claude-code', true, 0, 'succeeded'],
+    ['claude-code', true, 1, 'failed'],
+    ['claude-code', false, 0, 'failed'],
+    ['codex', true, 0, 'failed'],
+  ] as const)(
+    'checks %s test request %s against observed exit %s',
+    async (modelProvider, requestOnly, exitCode, expected) => {
+      const f = await fixture('approve', now, requestOnly);
+      const runtime = new FakeRuntime([...f.stepOutputs]);
+      runtime.observeCommand = async (_, command) => ({
+        command,
+        exitCode,
+        startedAt: now,
+        completedAt: now,
+      });
+      const published: unknown[] = [];
+      const dependencies = dependenciesFor(
+        f,
+        runtime,
+        {
+          ...roles,
+          implementation: {
+            ...roles.implementation,
+            agent: { ...roles.implementation.agent, modelProvider },
+          },
+        },
+        published,
+      );
+      const verify = vi.spyOn(dependencies.verifier, 'verify');
+      const result =
+        await createDurableFeatureWorkflow(dependencies).run(input);
+      expect(result.status).toBe(expected);
+      expect(published).toHaveLength(expected === 'succeeded' ? 1 : 0);
+      if (expected === 'succeeded')
+        expect(verify).toHaveBeenCalledWith(
+          expect.objectContaining({
+            testEvidence: {
+              version: 'test-evidence-v1',
+              command: 'pnpm test',
+              passed: true,
+              exitCode: 0,
+            },
+          }),
+        );
+      else expect(verify).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['codex', 'claude-code'])(
+    'stops before publication if a %s review fails',
+    async (modelProvider) => {
+      const f = await fixture();
+      const outputs = [...f.stepOutputs];
+      outputs[4] = { artifacts: [], data: { not: 'a review' } };
+      const runtime = new FakeRuntime(outputs);
+      const published: unknown[] = [];
+      const subscriptionRoles = {
+        ...roles,
+        review: {
+          ...roles.review!,
+          agent: { ...roles.review!.agent, modelProvider },
+        },
+      };
+      const result = await createDurableFeatureWorkflow(
+        dependenciesFor(f, runtime, subscriptionRoles, published),
+      ).run(input);
+      expect(result.status).toBe('failed');
+      expect(published).toHaveLength(0);
+    },
+  );
 
   it('publishes verified work when the review session fails, and records why', async () => {
     const f = await fixture();

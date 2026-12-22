@@ -73,8 +73,10 @@ test('operator timezone persists and formats absolute UI times', async ({
   const selector = page.getByRole('combobox', { name: 'Timezone' });
   await expect(selector).toHaveValue('UTC');
 
+  const preview = page.getByText('Preview ·');
+  const originalPreview = await preview.innerText();
   await selector.fill('America/Sao_Paulo');
-  await expect(page.getByText('Preview ·')).toContainText('GMT-3');
+  await expect(preview).not.toHaveText(originalPreview);
   await page.getByRole('button', { name: 'Save timezone' }).click();
   await expect(
     page.getByText('Saved. Updating displayed times…'),
@@ -87,9 +89,10 @@ test('operator timezone persists and formats absolute UI times', async ({
   ).toBeDisabled();
 
   await page.goto('/inbox');
+  // The fixture is noon UTC. Absolute timestamps omit the zone suffix.
   await expect(
-    page.locator('time').filter({ hasText: 'GMT-3' }).first(),
-  ).toBeVisible();
+    page.getByLabel('Selected request').locator('time').first(),
+  ).toHaveText('Aug 17, 2026, 9:00 AM');
 
   // Leave the shared e2e identity at the backward-compatible default for
   // tests that follow this one.
@@ -108,7 +111,7 @@ test('operator can open projects from the metric card by keyboard', async ({
 
   const summary = page.getByRole('region', { name: 'Workspace summary' });
   const projectsMetric = summary.getByRole('link', {
-    name: 'Projects 1 1 project',
+    name: /^Projects 1 \d+ open milestones$/,
   });
   await projectsMetric.focus();
   await expect(projectsMetric).toBeFocused();
@@ -251,7 +254,9 @@ test('operator can monitor a waiting run and consume a scoped approval', async (
 
   await page.getByRole('link', { name: 'View Inbox' }).click();
   await expect(page).toHaveURL(/\/inbox\?runId=e2e-run$/);
-  await expect(page.getByText('scope_hash_42')).toBeVisible();
+  await expect(page.getByLabel('Selected request')).toContainText(
+    'Merge pull request #42',
+  );
   const primaryNavigation = page.getByRole('navigation', {
     name: 'Primary navigation',
   });

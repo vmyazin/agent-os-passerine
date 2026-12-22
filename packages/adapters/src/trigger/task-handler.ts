@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { ConfigSnapshot, DomainRepository } from '@agentos/core';
 import {
+  delegationRef,
   canonicalConfigHash,
   canonicalJsonValue,
   canonicalPublicationPolicyDigest,
@@ -16,6 +17,9 @@ import type { FeatureWorkflowResult } from './types.js';
 
 const runInputSchema = z
   .object({
+    delegation: delegationRef.optional(),
+    projectMemory: z.string().max(4000).optional(),
+    modelOverride: z.string().max(255).nullable().optional(),
     idempotencyKey: z.string().min(1).max(256),
     title: z.string().min(1).max(200),
     description: z.string().min(1).max(20_000),

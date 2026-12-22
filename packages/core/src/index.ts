@@ -18,3 +18,4 @@ export * from './secret-box.js';
 export * from './project-source.js';
 export * from './time-zone.js';
 export * from './verification-policy.js';
+export * from './delegation.js';

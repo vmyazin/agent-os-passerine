@@ -64,6 +64,7 @@ function succeededLocalRun() {
     status: 'succeeded',
     outcome: {
       localBranch: 'agentos/run-local',
+      publishedCommitSha: 'd'.repeat(40),
       localRepositoryUrl: 'file:///workspaces/todo-app',
     },
   };
@@ -173,6 +174,7 @@ describe('run preview API route', () => {
     expect(startRunPreview).toHaveBeenCalledWith({
       runId: RUN_ID,
       repository: '/workspaces/todo-app',
+      commit: 'd'.repeat(40),
       branch: 'agentos/run-local',
     });
   });

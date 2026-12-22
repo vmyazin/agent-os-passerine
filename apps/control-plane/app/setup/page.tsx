@@ -3,7 +3,16 @@ import { SetupWizard } from '../../src/ui/setup-wizard';
 
 export const dynamic = 'force-dynamic';
 
-export default async function SetupPage() {
+export default async function SetupPage({
+  searchParams,
+}: {
+  readonly searchParams: Promise<{
+    projectId?: string | string[];
+    advanced?: string;
+  }>;
+}) {
   await requirePageSession();
-  return <SetupWizard />;
+  const { projectId, advanced } = await searchParams;
+  const id = typeof projectId === 'string' ? projectId : '';
+  return <SetupWizard key={id} projectId={id} advanced={advanced === '1'} />;
 }
