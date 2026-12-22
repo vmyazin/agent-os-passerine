@@ -22,3 +22,4 @@ export type {
   InitializeLocalRepositoryOptions,
   InitializeLocalRepositoryResult,
 } from './initialize.js';
+export * from './alpha-checkout.js';
