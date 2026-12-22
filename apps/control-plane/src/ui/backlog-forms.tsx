@@ -118,6 +118,12 @@ export function DeleteBacklogAction({
   );
 }
 
+// Both the create and edit buttons can paint before React attaches their
+// click handlers. Enable them only once the client takes over.
+const subscribe = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
+
 /**
  * Writing the list once is the whole point of a backlog, so the form takes
  * every item up front rather than making the operator add them one request
@@ -128,6 +134,7 @@ export function CreateBacklogForm({
 }: {
   readonly projectId: string;
 }) {
+  const interactive = useSyncExternalStore(subscribe, clientReady, serverReady);
   const [paused, setPaused] = useState(false);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -169,7 +176,11 @@ export function CreateBacklogForm({
 
   if (!open)
     return (
-      <Button variant="secondary" onClick={() => setOpen(true)}>
+      <Button
+        variant="secondary"
+        disabled={!interactive}
+        onClick={() => setOpen(true)}
+      >
         Create a backlog
       </Button>
     );
@@ -259,12 +270,6 @@ export function CreateBacklogForm({
     </div>
   );
 }
-
-// A refresh can paint a reordered list before React has attached click
-// handlers. Keep these controls disabled until the client takes over.
-const subscribe = () => () => {};
-const clientReady = () => true;
-const serverReady = () => false;
 
 export function BacklogItemActions({
   backlogId,

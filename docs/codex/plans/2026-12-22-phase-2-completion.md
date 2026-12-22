@@ -6,6 +6,8 @@ The owner added a sixth priority. Extend the documentation review to README.md a
 
 The busy-project trial also showed that completion could occur outside the creation-time window. Task 1 now includes sorting Home and Inbox by update time while preserving creation-time cursor scans. The local merge check uses the existing head resolver and a restricted Git ancestry query in packages/adapters/src/local-git/git.ts:22-133. The browser trial runs in packages/adapters/scripts/supervision.mjs and its test-only transport.
 
+[Both jobs passed on Ubuntu](https://github.com/vmyazin/agent-os-passerine/actions/runs/50977026184), but the setup scenario needed one retry. Task 5 now also covers the first click after navigation. In apps/control-plane/src/ui/backlog-forms.tsx:121-180 use the editor's existing readiness check for backlog creation. Verify the initial disabled state in apps/control-plane/src/ui/components.test.ts:14-25 and the enabled flow in tests/e2e/supervision.spec.ts:143-198 with pnpm test and pnpm test:e2e.
+
 ## File map
 
 - packages/core/src/persistence.ts:580-660 and packages/adapters/src/persistence/{in-memory.ts:1012-1128,neon-repository.ts:1315-1436} supply pending records independent of history.
