@@ -17,7 +17,7 @@ export default async function HomePage() {
   const session = await requirePageSession();
   const service = controlPlaneService();
   const [runs, projects, timeZone, digest, waitingRunIds] = await Promise.all([
-    service.listRuns(20),
+    service.listRuns(20, undefined, 'updated-desc'),
     service.listProjects(),
     loadUserTimeZone(session.login),
     service.inboxDigest(50),

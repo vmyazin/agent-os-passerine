@@ -270,11 +270,11 @@ export interface RunListFilter {
   readonly limit?: number;
   readonly after?: TimestampListCursor<WorkflowRunId>;
   /**
-   * Listing order by creation time. Defaults to 'asc', which reconciliation
-   * cursor pagination depends on; 'desc' serves newest-first UI listings and
-   * cannot be combined with a cursor.
+   * Cursor scans use creation time ascending. 'desc' lists new runs,
+   * 'updated-desc' lists recent activity including older runs just completed.
+   * Neither descending order supports cursors.
    */
-  readonly order?: 'asc' | 'desc';
+  readonly order?: 'asc' | 'desc' | 'updated-desc';
 }
 
 export interface TimestampListCursor<Id extends string> {

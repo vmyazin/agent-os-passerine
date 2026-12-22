@@ -1053,7 +1053,10 @@ export class NeonDomainRepository implements DomainRepository {
   }
 
   async listRuns(filter: RunListFilter = {}): Promise<readonly WorkflowRun[]> {
-    if (filter.order === 'desc' && filter.after !== undefined)
+    const descending =
+      filter.order === 'desc' || filter.order === 'updated-desc';
+    const time = filter.order === 'updated-desc' ? 'updatedAt' : 'createdAt';
+    if (descending && filter.after !== undefined)
       throw new TypeError('descending run listing does not support cursors');
     return mappedRows(
       await this.database
@@ -1075,11 +1078,8 @@ export class NeonDomainRepository implements DomainRepository {
           ),
         )
         .orderBy(
-          ...(filter.order === 'desc'
-            ? [
-                desc(workflowRuns.createdAt),
-                desc(bytewiseText(workflowRuns.id)),
-              ]
+          ...(descending
+            ? [desc(workflowRuns[time]), desc(bytewiseText(workflowRuns.id))]
             : [
                 asc(workflowRuns.createdAt),
                 asc(bytewiseText(workflowRuns.id)),

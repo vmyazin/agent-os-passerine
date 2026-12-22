@@ -800,7 +800,10 @@ export class InMemoryDomainRepository implements DomainRepository {
   }
 
   async listRuns(filter: RunListFilter = {}): Promise<readonly WorkflowRun[]> {
-    if (filter.order === 'desc' && filter.after !== undefined)
+    const descending =
+      filter.order === 'desc' || filter.order === 'updated-desc';
+    const time = filter.order === 'updated-desc' ? 'updatedAt' : 'createdAt';
+    if (descending && filter.after !== undefined)
       throw new TypeError('descending run listing does not support cursors');
     return copy(
       [...this.#runs.values()]
@@ -813,12 +816,12 @@ export class InMemoryDomainRepository implements DomainRepository {
         )
         .sort((left, right) => {
           const ordered = compareTimestamped(
-            left.createdAt,
+            left[time],
             left.id,
-            right.createdAt,
+            right[time],
             right.id,
           );
-          return filter.order === 'desc' ? -ordered : ordered;
+          return descending ? -ordered : ordered;
         })
         .slice(0, boundedListLimit(filter.limit)),
     );

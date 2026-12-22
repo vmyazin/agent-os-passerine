@@ -3228,13 +3228,14 @@ export class ControlPlaneService {
   async listRuns(
     limit = 50,
     projectId?: string,
+    order: 'desc' | 'updated-desc' = 'desc',
   ): Promise<readonly RunProjection[]> {
     // Newest first: run listings serve the UI and the CLI, where the latest
     // activity matters most. Reconciliation paginates the repository
     // directly with the ascending cursor order and is unaffected.
     const runs = await this.repository.listRuns({
       limit,
-      order: 'desc',
+      order,
       ...(projectId === undefined
         ? {}
         : { projectId: persistenceId('project', projectId) }),
@@ -3477,7 +3478,7 @@ export class ControlPlaneService {
     );
     const listedRuns = await this.repository.listRuns({
       limit,
-      order: 'desc',
+      order: 'updated-desc',
       ...(projectId === undefined
         ? {}
         : { projectId: persistenceId('project', projectId) }),
