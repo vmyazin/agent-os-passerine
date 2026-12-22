@@ -223,7 +223,11 @@ export default async function HomePage() {
                   previous={previous}
                   visual={
                     isRunPreviewAvailable() &&
-                    (demo || Boolean(run.outcome?.localRepositoryUrl))
+                    // The seeded history also includes fictitious Git locations.
+                    // In memory only the two sample pages have reviewable content.
+                    (demoEnabled()
+                      ? demo
+                      : Boolean(run.outcome?.localRepositoryUrl))
                   }
                 />
               </article>
