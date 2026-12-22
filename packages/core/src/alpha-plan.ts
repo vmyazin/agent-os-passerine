@@ -148,6 +148,7 @@ export type AlphaReply = z.infer<typeof alphaReplySchema>['result'];
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
 export const alphaSourceSchema = z.strictObject({
   configId: z.string(),
+  configSha: sha,
   sha,
   branch: z.string(),
   memoryRevision: z.number().int(),

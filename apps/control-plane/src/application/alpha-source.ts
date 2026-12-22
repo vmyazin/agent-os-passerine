@@ -127,6 +127,7 @@ export async function alphaContext(
     );
   const source = alphaSourceSchema.parse({
     configId: config.id,
+    configSha: config.repositorySha,
     sha: parent?.sha ?? config.repositorySha,
     branch,
     memoryRevision: memory?.revision ?? 0,

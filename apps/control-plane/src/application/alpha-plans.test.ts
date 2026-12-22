@@ -41,6 +41,7 @@ import { generateAlpha, answerAlpha } from './alpha-planning';
 import { vi } from 'vitest';
 const source = {
   configId: 'x',
+  configSha: 'a'.repeat(40),
   sha: 'a'.repeat(40),
   branch: 'main',
   memoryRevision: 0,
@@ -99,4 +100,131 @@ it('reserves one call, surfaces one decision and fences stale answers', async ()
   expect(failed.message).not.toContain('diagnostic');
   expect(failed.status).toBe('draft');
   expect(failed.calls).toBe(2);
+});
+
+import { ControlPlaneService } from './control-plane-service';
+import { approveAlpha, recoverActivation } from './alpha-activation';
+import { alphaChange } from './alpha-plans';
+import { alphaBacklogId, delegationKey, parseAlphaPlan } from '@agentos/core';
+const demoPlan = parseAlphaPlan(
+  {
+    version: 'alpha-v1',
+    summary: 'Task list',
+    assumptions: [],
+    exclusions: [],
+    journeys: [
+      {
+        id: 'save',
+        outcome: 'Save a task',
+        sample: 'One task',
+        steps: [{ action: 'expect', label: 'Count', value: '1' }],
+        manual: null,
+      },
+    ],
+    milestones: [{ id: 'tasks', title: 'Tasks', journeyIds: ['save'] }],
+    tasks: ['Add', 'Edit'].map((title) => ({
+      id: title,
+      title,
+      description: 'Implement ' + title,
+      after: [],
+      milestoneId: 'tasks',
+      journeyIds: ['save'],
+      path: 'index.html',
+      contains: title,
+    })),
+  },
+  3,
+);
+
+async function proposal() {
+  const { repo, id } = await fixture();
+  const service = new ControlPlaneService(
+    repo,
+    () => isoTimestamp(new Date().toISOString()),
+    (kind, key) => persistenceId(kind, kind + '-' + key),
+  );
+  await saveBrief(repo, id, { key: 'save', revision: 0, brief: 'Task list' });
+  const { record } = await alphaChange(
+    repo,
+    id,
+    'propose',
+    { revision: 1, key: 'propose' },
+    (draft, nextId) => ({
+      ...draft!,
+      status: 'proposal',
+      proposalId: nextId,
+      plan: demoPlan,
+      source,
+      expiresAt: new Date(Date.now() + 100000).toISOString(),
+      totalMicrodollars: 2,
+    }),
+  );
+  const input = { key: 'approve', revision: 2, proposalId: record.id };
+  const approve = () =>
+    approveAlpha(repo, service, id, input, async () => source);
+  return { repo, id, service, approve, record };
+}
+it.each(['binding', 'queue', 'item', 'grant', 'activation'] as const)(
+  'recovers once after a crash at %s',
+  async (point) => {
+    const { repo, id, service, approve, record } = await proposal();
+    const queue = alphaBacklogId(record.id);
+    const save = repo.saveProjectDocument.bind(repo);
+    if (point === 'binding' || point === 'grant')
+      vi.spyOn(repo, 'saveProjectDocument').mockImplementation(
+        async (...args) => {
+          if (
+            args[1] ===
+            (point === 'grant' ? delegationKey(queue) : 'alpha:queue:' + queue)
+          )
+            throw new Error('interrupted');
+          return save(...args);
+        },
+      );
+    if (point === 'queue')
+      vi.spyOn(repo, 'createBacklog').mockRejectedValueOnce(
+        new Error('interrupted'),
+      );
+    if (point === 'item')
+      vi.spyOn(repo, 'createBacklogItemIdempotently').mockRejectedValueOnce(
+        new Error('interrupted'),
+      );
+    if (point === 'activation')
+      vi.spyOn(repo, 'commitBacklog').mockRejectedValueOnce(
+        new Error('interrupted'),
+      );
+    await expect(approve()).rejects.toThrow('interrupted');
+    vi.restoreAllMocks();
+    await expect(
+      service.setBacklogStatus(queue, 'active'),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(service.deleteBacklog(queue)).rejects.toMatchObject({
+      status: 409,
+    });
+    await recoverActivation(repo, service, id);
+    await approve();
+    const rows = await service.listBacklogs(id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'active', id: queue });
+    expect(rows[0]?.items).toHaveLength(2);
+    expect(
+      (await repo.getProjectDocument(id, delegationKey(queue)))?.revision,
+    ).toBe(1);
+    expect((await readAlpha(repo, id))?.status).toBe('running');
+  },
+);
+it('rejects a double approval from a stale tab', async () => {
+  const { repo, id, service, record, approve } = await proposal();
+  const results = await Promise.allSettled([
+    approve(),
+    approveAlpha(
+      repo,
+      service,
+      id,
+      { revision: 2, key: 'second', proposalId: record.id },
+      async () => source,
+    ),
+  ]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  expect(await service.listBacklogs(id)).toHaveLength(1);
 });

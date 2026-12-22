@@ -1,3 +1,12 @@
+import {
+  alphaCurrentKey,
+  alphaRevisionKey,
+  alphaRecordSchema,
+  alphaQueueKey,
+  isAlphaBacklog,
+  alphaBacklogId,
+  parseAlphaPlan,
+} from './alpha-plan.js';
 import { z } from 'zod';
 import {
   persistenceId,
@@ -32,7 +41,7 @@ export const scopeCheck = z
     contains: z.string().trim().min(1).max(256),
   })
   .strict();
-export const delegationSchema = z
+const legacyGrant = z
   .object({
     version: z.literal('delegation-v1'),
     projectId: z.string(),
@@ -56,6 +65,24 @@ export const delegationSchema = z
       .max(50),
   })
   .strict();
+export const alphaGrantSchema = legacyGrant.extend({
+  version: z.literal('alpha-delegation-v1'),
+  proposalId: z.uuid(),
+  totalMicrodollars: z.number().int().positive(),
+  parent: z
+    .strictObject({ runId: z.string(), sha: z.string(), branch: z.string() })
+    .nullable(),
+});
+export const delegationSchema = z.discriminatedUnion('version', [
+  legacyGrant,
+  alphaGrantSchema,
+]);
+export function withinAllowance(count: number, perTask: number, total: number) {
+  return (
+    [count, perTask, total].every((n) => Number.isSafeInteger(n) && n > 0) &&
+    count <= Math.floor(total / perTask)
+  );
+}
 export type Delegation = z.infer<typeof delegationSchema>;
 export const delegationRef = z
   .object({
@@ -155,9 +182,86 @@ export async function delegatedTask(
     g.perTaskMicrodollars > cfg.budgets.workflowMicrodollars
   )
     throw invalid();
+  if (isAlphaBacklog(id) !== (g.version === 'alpha-delegation-v1'))
+    throw invalid();
+  if (g.version === 'alpha-delegation-v1') {
+    const [current, binding, snapshot, settings] = await Promise.all([
+      repo.getProjectDocument(run.projectId, alphaCurrentKey),
+      repo.getProjectDocument(run.projectId, alphaQueueKey(id)),
+      repo.getProjectDocument(run.projectId, alphaRevisionKey(g.proposalId)),
+      repo.getAppSettings(),
+    ]);
+    const active = alphaRecordSchema.parse(current?.data);
+    const approved = alphaRecordSchema.parse(snapshot?.data);
+    const source = approved.source;
+    if (
+      !source ||
+      !approved.plan ||
+      approved.status !== 'proposal' ||
+      approved.id !== g.proposalId ||
+      approved.projectId !== run.projectId ||
+      active.projectId !== run.projectId ||
+      active.approvedId !== g.proposalId ||
+      active.backlogId !== id ||
+      active.status !== 'running' ||
+      binding?.revision !== 1 ||
+      asObject(binding.data)?.proposalId !== g.proposalId ||
+      alphaBacklogId(g.proposalId) !== id ||
+      snapshot?.revision !== 1 ||
+      queue.status !== 'active' ||
+      (settings?.runModelId && settings.runModelId !== g.modelId) ||
+      source.configId !== g.revisionId ||
+      source.memoryRevision !== g.memoryRevision ||
+      source.modelId !== g.modelId ||
+      source.command !== g.command ||
+      source.perTaskMicrodollars !== g.perTaskMicrodollars ||
+      approved.expiresAt !== g.expiresAt ||
+      approved.totalMicrodollars !== g.totalMicrodollars ||
+      !withinAllowance(
+        items.length,
+        g.perTaskMicrodollars,
+        g.totalMicrodollars,
+      ) ||
+      g.totalMicrodollars > cfg.budgets.dailyMicrodollars ||
+      (g.parent?.runId ?? null) !== source.parentRunId ||
+      (g.parent?.branch ?? null) !== source.parentBranch ||
+      (g.parent?.sha ?? g.repositorySha) !== source.sha
+    )
+      throw invalid();
+    const plan = parseAlphaPlan(approved.plan, source.available);
+    if (
+      plan.tasks.length !== items.length ||
+      plan.tasks.some((t, j) => {
+        const grantTask = g.tasks[j];
+        return (
+          !grantTask ||
+          grantTask.title !== t.title ||
+          grantTask.description !== t.description ||
+          grantTask.path !== t.path ||
+          grantTask.contains !== t.contains ||
+          grantTask.priorAttempts !== 0
+        );
+      })
+    )
+      throw invalid();
+  }
   const chain = asObject(input.chain);
   if (i === 0) {
-    if (input.chain !== undefined) throw invalid();
+    if (g.version === 'alpha-delegation-v1' && g.parent) {
+      const parent = await repo.getRun(persistenceId('run', g.parent.runId));
+      const output = asObject(parent?.output);
+      if (
+        !chain ||
+        parent?.projectId !== run.projectId ||
+        parent.status !== 'succeeded' ||
+        chain.baseRunId !== g.parent.runId ||
+        chain.baseCommitSha !== g.parent.sha ||
+        chain.baseBranch !== g.parent.branch ||
+        output?.publishedCommitSha !== g.parent.sha ||
+        output.publishedBranch !== g.parent.branch
+      )
+        throw invalid();
+    } else if (input.chain !== undefined) throw invalid();
   } else {
     const previous = items[i - 1]!.runId!;
     const base = await repo.getRun(persistenceId('run', previous));

@@ -68,6 +68,9 @@ import {
   changeBacklogItem,
   delegationKey,
   delegationSchema,
+  alphaBacklogId,
+  isAlphaBacklog,
+  alphaCurrentKey,
   delegatedTask,
   asObject,
   isValidTimeZone,
@@ -1080,6 +1083,14 @@ function provenance(run: WorkflowRun): PersistenceDigests {
   };
 }
 
+function requireManualQueue(id: string) {
+  if (isAlphaBacklog(id))
+    throw new ServiceError(
+      'alpha_bound',
+      'Use the approved alpha plan to change this work.',
+      409,
+    );
+}
 export class ControlPlaneService {
   constructor(
     private readonly repository: DomainRepository,
@@ -2491,6 +2502,7 @@ export class ControlPlaneService {
       checks: readonly { itemId: string; path: string; contains: string }[];
     } | null,
   ) {
+    requireManualQueue(id);
     const key = persistenceId('backlog', id);
     const queue = await this.repository.getBacklog(key);
     const invalid = () =>
@@ -2584,17 +2596,20 @@ export class ControlPlaneService {
       }[];
     },
     origin?: { runId: string; sha: string; text: string },
+    alphaProposal?: string,
   ): Promise<BacklogProjection> {
     const projectId = persistenceId('project', input.projectId);
     if ((await this.repository.getProject(projectId)) === undefined)
       throw new ServiceError('project_not_found', 'project not found', 404);
     const now = this.clock();
-    const id = this.generateId(
-      'backlog',
-      origin
-        ? `feedback:${origin.runId}:${idempotencyKey}`
-        : `backlog:${idempotencyKey}`,
-    );
+    const id = alphaProposal
+      ? persistenceId('backlog', alphaBacklogId(alphaProposal))
+      : this.generateId(
+          'backlog',
+          origin
+            ? `feedback:${origin.runId}:${idempotencyKey}`
+            : `backlog:${idempotencyKey}`,
+        );
     // A recovery after an interrupted write must never expose an unbound
     // task that could run against the project default instead of its source.
     if (origin) {
@@ -2666,6 +2681,7 @@ export class ControlPlaneService {
     revision: number,
     action: BacklogAction,
   ): Promise<BacklogProjection> {
+    requireManualQueue(id);
     const key = persistenceId('backlog', id);
     const backlog = await this.repository.getBacklog(key);
     if (!backlog) throw new ServiceError('not_found', 'Backlog not found', 404);
@@ -2715,6 +2731,7 @@ export class ControlPlaneService {
     id: string,
     status: 'active' | 'paused',
   ): Promise<BacklogProjection> {
+    requireManualQueue(id);
     const updated = await this.repository.updateBacklogStatus({
       id: persistenceId('backlog', id),
       // Resuming a completed backlog would re-open work that is done, so
@@ -2738,6 +2755,7 @@ export class ControlPlaneService {
    * history is not a record of what was done.
    */
   async deleteBacklog(id: string): Promise<void> {
+    requireManualQueue(id);
     const deleted = await this.repository.deleteBacklog(
       persistenceId('backlog', id),
     );
@@ -2795,6 +2813,18 @@ export class ControlPlaneService {
     );
     for (const backlog of backlogs) {
       if (backlog.status === 'completed') continue;
+      if (isAlphaBacklog(backlog.id) && backlog.status === 'active') {
+        const alpha = asObject(
+          (
+            await this.repository.getProjectDocument(
+              backlog.projectId,
+              alphaCurrentKey,
+            )
+          )?.data,
+        );
+        if (alpha?.backlogId !== backlog.id || alpha.status !== 'running')
+          continue;
+      }
       const items = await this.repository.listBacklogItems(backlog.id, {
         limit: 100,
       });
@@ -2938,9 +2968,23 @@ export class ControlPlaneService {
               409,
             );
         }
-        const base =
-          baseRunId ?? (typeof parent === 'string' ? parent : undefined);
         const grant = doc?.data ? delegationSchema.parse(doc.data) : undefined;
+        if (
+          isAlphaBacklog(backlog.id) &&
+          grant?.version !== 'alpha-delegation-v1'
+        )
+          throw new ServiceError(
+            'alpha_unbound',
+            'Missing approved plan.',
+            409,
+          );
+        const base =
+          baseRunId ??
+          (grant?.version === 'alpha-delegation-v1'
+            ? grant.parent?.runId
+            : typeof parent === 'string'
+              ? parent
+              : undefined);
         const revision = await this.repository.getLatestConfigRevision(
           backlog.projectId,
         );

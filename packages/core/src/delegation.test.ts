@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   scopeCheck,
+  withinAllowance,
   validChanges,
   delegatedTask,
   fixedSpecification,
@@ -162,4 +163,16 @@ describe('milestone delegation', () => {
     }
     await expect(check()).rejects.toThrow(/Delegation/);
   });
+});
+
+it('requires the whole approved allowance and safe integers', () => {
+  expect(withinAllowance(3, 5, 15)).toBe(true);
+  expect(withinAllowance(3, 5, 14)).toBe(false);
+  expect(withinAllowance(3, 1, Infinity)).toBe(false);
+});
+it('cannot use a legacy grant for a plan-bound queue', async () => {
+  const { run, grant, check } = fixture();
+  run.input.delegation.backlogId = grant.data.backlogId =
+    'backlog_alpha_legacy';
+  await expect(check()).rejects.toThrow('Delegation changed');
 });
