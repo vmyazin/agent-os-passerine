@@ -6,7 +6,8 @@ const text = z.string().trim().min(1).max(1000);
 const unique = (ids: string[]) => new Set(ids).size === ids.length;
 const refs = z.array(id).max(20);
 const ids = refs.min(1);
-const step = z.discriminatedUnion('action', [
+// Codex strict output supports anyOf. Literal tags keep each variant exclusive.
+const step = z.union([
   z.strictObject({ action: z.literal('fill'), label: short, value: short }),
   z.strictObject({ action: z.literal('click'), label: short }),
   z.strictObject({ action: z.literal('expect'), label: short, value: short }),
@@ -134,7 +135,7 @@ export const alphaQuestionSchema = z.strictObject({
   impact: text,
 });
 export const alphaReplySchema = z.strictObject({
-  result: z.discriminatedUnion('kind', [
+  result: z.union([
     z.strictObject({
       kind: z.literal('question'),
       question: alphaQuestionSchema,

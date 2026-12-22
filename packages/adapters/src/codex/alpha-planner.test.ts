@@ -13,6 +13,8 @@ it('accepts only authenticated structured planning answers without tools or writ
       `#!/usr/bin/env node
 if(process.argv[2]==='login'){console.log(${JSON.stringify(login)});process.exit(0)}
 const fs=require('node:fs');
+const schema=fs.readFileSync(process.argv[process.argv.indexOf('--output-schema')+1],'utf8');
+if(schema.includes('"oneOf"') || !schema.includes('"anyOf"'))process.exit(1);
 if(fs.readdirSync('repo').length||!fs.readFileSync(0,'utf8').includes('alpha-proposal-v1'))process.exit(1)
 fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],${JSON.stringify(result)});`,
       { mode: 0o700 },
