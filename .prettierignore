@@ -5,3 +5,11 @@ dist
 node_modules
 pnpm-lock.yaml
 .superpowers
+
+# Generated reference, migration snapshots and externally installed skills
+# must stay byte-compatible with the tools that own them.
+.qoder/repowiki/
+drizzle/meta/
+.agents/skills/
+.claude/skills/
+.cursor/skills/

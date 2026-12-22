@@ -800,7 +800,10 @@ export class InMemoryDomainRepository implements DomainRepository {
   }
 
   async listRuns(filter: RunListFilter = {}): Promise<readonly WorkflowRun[]> {
-    if (filter.order === 'desc' && filter.after !== undefined)
+    const descending =
+      filter.order === 'desc' || filter.order === 'updated-desc';
+    const time = filter.order === 'updated-desc' ? 'updatedAt' : 'createdAt';
+    if (descending && filter.after !== undefined)
       throw new TypeError('descending run listing does not support cursors');
     return copy(
       [...this.#runs.values()]
@@ -813,12 +816,12 @@ export class InMemoryDomainRepository implements DomainRepository {
         )
         .sort((left, right) => {
           const ordered = compareTimestamped(
-            left.createdAt,
+            left[time],
             left.id,
-            right.createdAt,
+            right[time],
             right.id,
           );
-          return filter.order === 'desc' ? -ordered : ordered;
+          return descending ? -ordered : ordered;
         })
         .slice(0, boundedListLimit(filter.limit)),
     );
@@ -1007,6 +1010,27 @@ export class InMemoryDomainRepository implements DomainRepository {
   async getApproval(id: ApprovalId): Promise<Approval | undefined> {
     const value = this.#approvals.get(id);
     return value === undefined ? undefined : copy(value);
+  }
+
+  async listPendingInbox(now: IsoTimestamp, projectId?: ProjectId) {
+    const open = <T extends Approval | InboxMessage>(items: Iterable<T>) =>
+      [...items].flatMap((item) => {
+        if (
+          item.status !== 'pending' ||
+          ('expiresAt' in item &&
+            isoTimestampEpochMicroseconds(item.expiresAt) <=
+              isoTimestampEpochMicroseconds(now))
+        )
+          return [];
+        const run = this.#runs.get(item.runId);
+        if (!run || (projectId !== undefined && projectId !== run.projectId))
+          return [];
+        return [{ ...item, projectId: run.projectId }];
+      });
+    return copy({
+      approvals: open(this.#approvals.values()),
+      messages: open(this.#inboxMessages.values()),
+    });
   }
 
   async listApprovals(

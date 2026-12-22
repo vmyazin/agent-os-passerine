@@ -64,8 +64,7 @@ Modify, with the target region:
       under `<root>/artifacts/v1/<projectId>/<runId>/<stepId>/...`, same scope
       denial and size rules as `in-memory.ts`. Verify:
       `pnpm --filter @agentos/adapters test -- filesystem`
-- [ ] **2. Local approval waiter.** Creates `local-direct/approval-waiter.ts`
-      + test. Resolves on `wake`, on poll when the approval row is `consumed`,
+- [ ] **2. Local approval waiter.** Creates `local-direct/approval-waiter.ts` + test. Resolves on `wake`, on poll when the approval row is `consumed`,
       and `timed_out` past `expiresAt`. Verify:
       `pnpm --filter @agentos/adapters test -- approval-waiter`
 - [ ] **3. Local dispatcher.** Creates `local-direct/dispatcher.ts` + test.

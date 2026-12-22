@@ -20,12 +20,7 @@ export function GET(request: Request): Promise<Response> {
     },
     async () => {
       const parsed = configurationQuerySchema.safeParse(
-        allowedQuery(request, [
-          'projectId',
-          'repository',
-          'localPath',
-          'name',
-        ]),
+        allowedQuery(request, ['projectId', 'repository', 'localPath', 'name']),
       );
       if (!parsed.success) {
         throw Object.assign(new Error('query parameters are invalid'), {
@@ -40,10 +35,7 @@ export function GET(request: Request): Promise<Response> {
         ...(localPath === undefined ? {} : { localPath }),
         ...(name === undefined ? {} : { name }),
       };
-      return controlPlaneService().getConfiguration(
-        includeCanonical,
-        selector,
-      );
+      return controlPlaneService().getConfiguration(includeCanonical, selector);
     },
   );
 }

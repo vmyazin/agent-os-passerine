@@ -1882,7 +1882,7 @@ runtime: { provider: local }
     ).resolves.toMatchObject({ status: 'consumed' });
   });
 
-  it('includes a deep-linked run outside the normal inbox page', async () => {
+  it('retains older open work independently of the history window and deduplicates deep links', async () => {
     const repository = new InMemoryDomainRepository();
     const projectId = persistenceId('project', 'project-1');
     const linkedRunId = persistenceId('run', 'linked-run');
@@ -1917,11 +1917,43 @@ runtime: { provider: local }
       createdAt: now,
       updatedAt: now,
     });
-    const service = createService(repository);
-
-    await expect(service.inboxDigest(1)).resolves.toMatchObject({
-      approvals: [],
+    await repository.createInboxMessage({
+      id: persistenceId('inboxMessage', 'question'),
+      runId: linkedRunId,
+      status: 'pending',
+      body: { question: 'Ready?' },
+      createdAt: now,
     });
+    const other = persistenceId('project', 'other');
+    await repository.createProject({
+      id: other,
+      name: 'Other',
+      createdAt: now,
+      updatedAt: now,
+    });
+    for (let i = 0; i < 50; i++)
+      await repository.createRun({
+        id: persistenceId('run', 'other-' + i),
+        projectId: other,
+        status: 'succeeded',
+        pipeline: 'feature',
+        createdAt: now,
+        updatedAt: now,
+      });
+    const service = createService(repository);
+    expect(await service.waitingRunIds()).toEqual(new Set([linkedRunId]));
+    expect(await service.countInboxAttention()).toBe(2);
+    expect(await service.listPendingApprovals(1)).toMatchObject([
+      { runId: linkedRunId },
+    ]);
+    expect(await service.listInbox(1)).toMatchObject([{ runId: linkedRunId }]);
+    await expect(service.inboxDigest(50)).resolves.toMatchObject({
+      approvals: [{ runId: linkedRunId, projectName: 'Project' }],
+      messages: [{ runId: linkedRunId, projectName: 'Project' }],
+    });
+    await expect(
+      service.inboxDigest(1, other, linkedRunId),
+    ).resolves.toMatchObject({ approvals: [], messages: [] });
     await expect(
       service.inboxDigest(1, undefined, linkedRunId),
     ).resolves.toMatchObject({

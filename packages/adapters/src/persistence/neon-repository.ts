@@ -1053,7 +1053,10 @@ export class NeonDomainRepository implements DomainRepository {
   }
 
   async listRuns(filter: RunListFilter = {}): Promise<readonly WorkflowRun[]> {
-    if (filter.order === 'desc' && filter.after !== undefined)
+    const descending =
+      filter.order === 'desc' || filter.order === 'updated-desc';
+    const time = filter.order === 'updated-desc' ? 'updatedAt' : 'createdAt';
+    if (descending && filter.after !== undefined)
       throw new TypeError('descending run listing does not support cursors');
     return mappedRows(
       await this.database
@@ -1075,11 +1078,8 @@ export class NeonDomainRepository implements DomainRepository {
           ),
         )
         .orderBy(
-          ...(filter.order === 'desc'
-            ? [
-                desc(workflowRuns.createdAt),
-                desc(bytewiseText(workflowRuns.id)),
-              ]
+          ...(descending
+            ? [desc(workflowRuns[time]), desc(bytewiseText(workflowRuns.id))]
             : [
                 asc(workflowRuns.createdAt),
                 asc(bytewiseText(workflowRuns.id)),
@@ -1310,6 +1310,41 @@ export class NeonDomainRepository implements DomainRepository {
       .where(eq(approvals.id, id))
       .limit(1);
     return row === undefined ? undefined : mapApprovalRow(row);
+  }
+
+  async listPendingInbox(now: IsoTimestamp, projectId?: ProjectId) {
+    const scope =
+      projectId === undefined
+        ? undefined
+        : eq(workflowRuns.projectId, projectId);
+    const [decisions, questions] = await Promise.all([
+      this.database
+        .select({ ...approvalSelection, projectId: workflowRuns.projectId })
+        .from(approvals)
+        .innerJoin(workflowRuns, eq(workflowRuns.id, approvals.runId))
+        .where(
+          and(
+            scope,
+            eq(approvals.status, 'pending'),
+            gt(approvals.expiresAt, now),
+          ),
+        ),
+      this.database
+        .select({ ...inboxMessageSelection, projectId: workflowRuns.projectId })
+        .from(inboxMessages)
+        .innerJoin(workflowRuns, eq(workflowRuns.id, inboxMessages.runId))
+        .where(and(scope, eq(inboxMessages.status, 'pending'))),
+    ]);
+    return {
+      approvals: decisions.map(({ projectId, ...row }) => ({
+        ...mapApprovalRow(row),
+        projectId: projectId as ProjectId,
+      })),
+      messages: questions.map(({ projectId, ...row }) => ({
+        ...mapInboxMessageRow(row),
+        projectId: projectId as ProjectId,
+      })),
+    };
   }
 
   async listApprovals(

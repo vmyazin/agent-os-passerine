@@ -55,6 +55,16 @@ describe('runGit', () => {
     expect(head).toMatch(/^[0-9a-f]{40}$/);
   });
 
+  it('restricts ancestry queries to two pinned commit IDs', async () => {
+    const repo = await seedRepo(await fixtureRoot(), 'exp');
+    const head = await runGit(repo, ['rev-parse', 'HEAD']);
+    expect(await runGit(repo, ['merge-base', head, head])).toBe(head);
+    for (const args of [['HEAD', head], ['--all', head, head], [head]])
+      await expect(runGit(repo, ['merge-base', ...args])).rejects.toThrow(
+        LocalGitError,
+      );
+  });
+
   it('refuses non-allowlisted subcommands', async () => {
     const root = await fixtureRoot();
     const repo = await seedRepo(root, 'exp');

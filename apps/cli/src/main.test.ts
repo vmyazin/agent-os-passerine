@@ -362,8 +362,7 @@ goals: { maxSteps: 2, maxRetries: 1, timeoutMs: 1000 }
 runtime: { provider: local }
 `,
     );
-    const requests: Array<{ url: string; init: RequestInit | undefined }> =
-      [];
+    const requests: Array<{ url: string; init: RequestInit | undefined }> = [];
     const fetch = vi.fn(
       async (url: string | URL | Request, init?: RequestInit) => {
         requests.push({ url: String(url), init });
@@ -409,7 +408,9 @@ runtime: { provider: local }
   });
 
   it('scopes config plan to an unbound config by project name', async () => {
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'agentos-name-project-')));
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), 'agentos-name-project-')),
+    );
     const path = join(root, 'agent-os.yaml');
     await writeFile(join(root, '.git'), 'gitdir: test\n');
     await writeFile(path, STARTER_CONFIG);

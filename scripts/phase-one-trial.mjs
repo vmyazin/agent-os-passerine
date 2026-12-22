@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import process from 'node:process';
 
 const mode = process.argv[2];
-if (!['--fixture', '--live'].includes(mode))
-  throw new Error('Use --fixture or --live');
+if (!['--fixture', '--live', '--supervision'].includes(mode))
+  throw new Error('Use --fixture, --supervision or --live');
 const live = mode === '--live';
 if (
   live &&
@@ -39,6 +39,7 @@ try {
     const env = {
       ...process.env,
       PASSERINE_TRIAL_DIR: root,
+      PASSERINE_SUPERVISION: mode === '--supervision' ? '1' : '',
       PASSERINE_TRIAL_BIN: live ? process.env.AGENTOS_CODEX_BIN : '',
     };
     for (const name of [

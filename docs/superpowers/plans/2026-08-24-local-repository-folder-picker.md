@@ -56,6 +56,7 @@ Dialog/RadioGroup, Vitest, Playwright.
 ### Task 1: Native macOS directory capability
 
 **Files:**
+
 - Create: `apps/control-plane/src/local-system/directory-picker.test.ts`
 - Create: `apps/control-plane/src/local-system/directory-picker.ts`
 
@@ -120,6 +121,7 @@ Run the same Vitest command. Expected: PASS.
 ### Task 2: Session-only selection endpoint
 
 **Files:**
+
 - Modify: `apps/control-plane/src/http/contracts.ts`
 - Create: `apps/control-plane/app/api/projects/import/select-directory/route.ts`
 - Create: `apps/control-plane/src/http/directory-picker-route.test.ts`
@@ -156,7 +158,10 @@ Define a strict empty-object request body and this response union:
 
 ```ts
 export const directoryPickerResultSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('selected'), path: z.string().min(1).max(4096) }),
+  z.object({
+    status: z.literal('selected'),
+    path: z.string().min(1).max(4096),
+  }),
   z.object({ status: z.literal('cancelled') }),
 ]);
 ```
@@ -176,6 +181,7 @@ Expected: PASS.
 ### Task 3: Import-dialog picker interaction
 
 **Files:**
+
 - Modify: `apps/control-plane/src/ui/import-project-dialog.tsx`
 - Modify: `apps/control-plane/app/projects/page.tsx`
 - Modify: `apps/control-plane/app/projects/[id]/page.tsx`
@@ -222,7 +228,7 @@ export function ImportProjectDialog({
 }: {
   readonly triggerLabel?: string;
   readonly localPickerAvailable?: boolean;
-})
+});
 ```
 
 Add `'choose'` to pending state. The picker sends `POST` with same-origin JSON

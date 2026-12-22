@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 
 import {
+  assertContainedRepository,
+  runGit,
   codexStatus,
   claudeStatus,
   claudeSubscriptionBin,
@@ -578,23 +580,16 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-async function countTimestampedPages<
-  Item extends { readonly id: string; readonly createdAt: IsoTimestamp },
->(
-  listPage: (
-    after: TimestampListCursor<Item['id']> | undefined,
-  ) => Promise<readonly Item[]>,
-  include: (item: Item) => boolean = () => true,
-): Promise<number> {
-  let after: TimestampListCursor<Item['id']> | undefined;
-  let count = 0;
-  while (true) {
-    const page = await listPage(after);
-    count += page.filter(include).length;
-    if (page.length < ATTENTION_COUNT_PAGE) return count;
-    const last = page[page.length - 1]!;
-    after = { at: last.createdAt, id: last.id };
-  }
+// Keep resolved records from the history query if a decision raced the open-work query.
+function withPending<T extends { id: string }>(
+  history: readonly T[],
+  pending: readonly T[],
+) {
+  return [
+    ...new Map(
+      [...pending, ...history].map((item) => [item.id, item]),
+    ).values(),
+  ];
 }
 
 /**
@@ -1122,9 +1117,7 @@ export class ControlPlaneService {
     private readonly projectSources?: ProjectSourceGateway,
     private readonly runResumption?: RunResumptionStore,
     /**
-     * Read only to tell which model providers this deployment holds a key
-     * for. Nothing here reads a secret's value; presence is the whole
-     * question.
+     * Deployment capabilities, including subscription clients and the local workspace boundary.
      */
     private readonly environment: Readonly<
       Record<string, string | undefined>
@@ -2424,25 +2417,64 @@ export class ControlPlaneService {
         );
     }
     const maxDepth = chainDepthLimit(configRevision);
-    // Count the runs already in the chain, base included; the run being
-    // created is the one after them, so the chain it would produce is
-    // `existing + 1`. The walk is bounded by the limit it is checking.
-    let existing = 1;
-    let ancestor: string | undefined = record(record(base.input)?.chain)
-      ?.baseRunId as string | undefined;
-    while (typeof ancestor === 'string' && existing <= maxDepth) {
-      existing += 1;
+    // Only outstanding deliveries count. Keep the original parent link for
+    // comparison even when its commit has landed on the default branch.
+    const stack = [baseCommitSha];
+    let ancestor = record(record(base.input)?.chain)?.baseRunId;
+    while (typeof ancestor === 'string' && stack.length < maxDepth) {
       const run = await this.repository.getRun(persistenceId('run', ancestor));
-      ancestor = record(record(run?.input)?.chain)?.baseRunId as
-        string | undefined;
+      const sha = record(run?.output)?.publishedCommitSha;
+      if (
+        !run ||
+        run.projectId !== projectId ||
+        run.status !== 'succeeded' ||
+        typeof sha !== 'string'
+      ) {
+        throw new ServiceError(
+          'base_run_unavailable',
+          'the chain has an unavailable predecessor',
+          422,
+        );
+      }
+      stack.push(sha);
+      ancestor = record(record(run.input)?.chain)?.baseRunId;
     }
-    if (existing + 1 > maxDepth)
+    if (
+      stack.length >= maxDepth &&
+      !(await this.hasMergedDelivery(configRevision, stack))
+    )
       throw new ServiceError(
         'chain_too_deep',
         `a chain may not exceed ${String(maxDepth)} runs`,
         422,
       );
     return { baseRunId, baseBranch, baseCommitSha };
+  }
+
+  private async hasMergedDelivery(
+    revision: ConfigRevision | undefined,
+    stack: readonly string[],
+  ): Promise<boolean> {
+    const root = this.environment.AGENTOS_LOCAL_WORKSPACES_ROOT?.trim();
+    if (!root || !revision || !this.repositoryHead) return false;
+    try {
+      const config = parseAgentOsConfig(revision.config);
+      if (!config.project.localPath) return false;
+      const path = await assertContainedRepository(
+        config.project.localPath,
+        root,
+      );
+      const head = await this.repositoryHead.resolve(config);
+      // At most maxDepth commits. Any merged prefix leaves room for one
+      // more run. Never substitute the new head for the reviewed source.
+      for (const sha of stack) {
+        if ((await runGit(path, ['merge-base', head, sha])) === sha)
+          return true;
+      }
+    } catch {
+      // An absent branch, unrelated history or failed inspection grants no space.
+    }
+    return false;
   }
 
   async grantMilestone(
@@ -3196,13 +3228,14 @@ export class ControlPlaneService {
   async listRuns(
     limit = 50,
     projectId?: string,
+    order: 'desc' | 'updated-desc' = 'desc',
   ): Promise<readonly RunProjection[]> {
     // Newest first: run listings serve the UI and the CLI, where the latest
     // activity matters most. Reconciliation paginates the repository
     // directly with the ascending cursor order and is unaffected.
     const runs = await this.repository.listRuns({
       limit,
-      order: 'desc',
+      order,
       ...(projectId === undefined
         ? {}
         : { projectId: persistenceId('project', projectId) }),
@@ -3397,72 +3430,55 @@ export class ControlPlaneService {
       DIGEST_QUERY_CONCURRENCY,
       (run) => this.repository.listInboxMessages(run.id, undefined, { limit }),
     );
-    return pages
-      .flat()
+    const pending = await this.repository.listPendingInbox(
+      this.clock(),
+      projectId === undefined ? undefined : persistenceId('project', projectId),
+    );
+    return withPending(pages.flat(), pending.messages)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map(projectInboxMessage);
   }
 
-  /** Exact attention total; every underlying repository list is page-capped. */
   async countInboxAttention(): Promise<number> {
-    const now = this.clock();
+    const { approvals, messages } = await this.repository.listPendingInbox(
+      this.clock(),
+    );
+    return approvals.length + messages.length;
+  }
+
+  async waitingRunIds(projectId?: string): Promise<ReadonlySet<string>> {
+    const ids = new Set<string>();
     let after: TimestampListCursor<WorkflowRun['id']> | undefined;
-    let count = 0;
     while (true) {
       const runs = await this.repository.listRuns({
+        status: 'waiting',
         limit: ATTENTION_COUNT_PAGE,
+        ...(projectId === undefined
+          ? {}
+          : { projectId: persistenceId('project', projectId) }),
         ...(after === undefined ? {} : { after }),
       });
-      const perRun = await mapWithConcurrency(
-        runs,
-        DIGEST_QUERY_CONCURRENCY,
-        async (run) => {
-          const [messages, approvals] = await Promise.all([
-            countTimestampedPages<InboxMessage>((messageAfter) =>
-              this.repository.listInboxMessages(run.id, 'pending', {
-                limit: ATTENTION_COUNT_PAGE,
-                ...(messageAfter === undefined ? {} : { after: messageAfter }),
-              }),
-            ),
-            countTimestampedPages<Approval>(
-              (approvalAfter) =>
-                this.repository.listApprovals(run.id, {
-                  status: 'pending',
-                  limit: ATTENTION_COUNT_PAGE,
-                  ...(approvalAfter === undefined
-                    ? {}
-                    : { after: approvalAfter }),
-                }),
-              (approval) => projectApproval(approval, now).status === 'pending',
-            ),
-          ]);
-          return messages + approvals;
-        },
-      );
-      count += perRun.reduce((total, runCount) => total + runCount, 0);
-      if (runs.length < ATTENTION_COUNT_PAGE) return count;
+      for (const run of runs) ids.add(run.id);
+      if (runs.length < ATTENTION_COUNT_PAGE) return ids;
       const last = runs[runs.length - 1]!;
       after = { at: last.createdAt, id: last.id };
     }
   }
 
-  /**
-   * Everything the inbox page renders, from a single run listing: approvals
-   * of every status (resolved ones keep their decision so the inbox is a
-   * permanent record, not a queue that swallows history), question threads,
-   * and system notifications synthesized from terminal run rows. Synthesis
-   * beats durable emission here: it needs no migration or worker change and
-   * covers every run that ever finished, not just future ones.
-   */
+  /** Recent history plus every actionable decision, even for older runs. */
   async inboxDigest(
     limit = 50,
     projectId?: string,
     includeRunId?: string,
   ): Promise<InboxDigest> {
     const now = this.clock();
+    const pending = await this.repository.listPendingInbox(
+      now,
+      projectId === undefined ? undefined : persistenceId('project', projectId),
+    );
     const listedRuns = await this.repository.listRuns({
       limit,
-      order: 'desc',
+      order: 'updated-desc',
       ...(projectId === undefined
         ? {}
         : { projectId: persistenceId('project', projectId) }),
@@ -3492,9 +3508,17 @@ export class ControlPlaneService {
       },
     );
 
+    const runProjects = new Map(
+      [...pending.approvals, ...pending.messages].map((item) => [
+        item.runId,
+        item.projectId,
+      ]),
+    );
+    const byId = new Map(runs.map((run) => [run.id, run]));
+    for (const run of runs) runProjects.set(run.id, run.projectId);
     const projectNames = new Map<string, string>();
     await mapWithConcurrency(
-      [...new Set(runs.map((run) => run.projectId))],
+      [...new Set(runProjects.values())],
       DIGEST_QUERY_CONCURRENCY,
       async (projectId) => {
         try {
@@ -3527,18 +3551,20 @@ export class ControlPlaneService {
     );
 
     const approvals = await mapWithConcurrency(
-      pages.flatMap(({ approvals: records, run }) =>
-        records.map((approval) => ({ approval, run })),
+      withPending(
+        pages.flatMap((page) => page.approvals),
+        pending.approvals,
       ),
       DIGEST_QUERY_CONCURRENCY,
-      async ({ approval, run }): Promise<InboxApprovalItem> => {
+      async (approval): Promise<InboxApprovalItem> => {
         const projected = projectApproval(approval, now);
-        const projectName = projectNames.get(run.projectId);
+        const projectName = projectNames.get(runProjects.get(approval.runId)!);
         const base =
           projectName === undefined ? projected : { ...projected, projectName };
         if (projected.status === 'consumed') {
           const rejected =
-            safeString(record(run.output), 'status') === 'rejected';
+            safeString(record(byId.get(approval.runId)?.output), 'status') ===
+            'rejected';
           return {
             ...base,
             ...(await this.approvalSummary(projected)),
@@ -3579,14 +3605,14 @@ export class ControlPlaneService {
       b.createdAt.localeCompare(a.createdAt);
     return {
       approvals: [...approvals].sort(byNewest),
-      messages: pages
-        .flatMap(({ messages }) => messages)
+      messages: withPending(
+        pages.flatMap((page) => page.messages),
+        pending.messages,
+      )
         .sort(byNewest)
         .map((message) => {
           const projected = projectInboxMessage(message);
-          const run = runs.find((candidate) => candidate.id === message.runId);
-          const projectName =
-            run === undefined ? undefined : projectNames.get(run.projectId);
+          const projectName = projectNames.get(runProjects.get(message.runId)!);
           return projectName === undefined
             ? projected
             : { ...projected, projectName };
@@ -3602,28 +3628,15 @@ export class ControlPlaneService {
     includeSummaries = true,
     projectId?: string,
   ): Promise<readonly ApprovalProjection[]> {
-    const runs = await this.repository.listRuns({
-      limit,
-      ...(projectId === undefined
-        ? {}
-        : { projectId: persistenceId('project', projectId) }),
-    });
-    const pages = await mapWithConcurrency(
-      runs,
-      DIGEST_QUERY_CONCURRENCY,
-      (run) =>
-        this.repository.listApprovals(run.id, { status: 'pending', limit }),
-    );
     const now = this.clock();
-    // "Pending" has to mean actionable. The repository filters on the stored
-    // status, which stays 'pending' past the deadline until reconciliation
-    // rewrites it, so drop the ones the clock has already settled -- both the
-    // attention badge and the inbox list read this.
-    const projected = pages
-      .flat()
+    const { approvals } = await this.repository.listPendingInbox(
+      now,
+      projectId === undefined ? undefined : persistenceId('project', projectId),
+    );
+    const projected = [...approvals]
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((approval) => projectApproval(approval, now))
-      .filter((approval) => approval.status === 'pending');
+      .slice(0, limit)
+      .map((approval) => projectApproval(approval, now));
     if (!includeSummaries) return projected;
     return mapWithConcurrency(
       projected,

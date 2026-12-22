@@ -12,7 +12,7 @@ The [vision](vision.md) describes the destination. Each phase ends with a demons
 
 The [trial report](codex/phase-one-trial.md) records the six authorized ChatGPT tasks and a separate failure and recovery exercise. Private application repositories remain untested.
 
-## 2. Supervision and feedback · demonstrated locally
+## 2. Supervision and feedback · demonstrated with local Git and synthetic workers
 
 **Owner experience.** Open one page to see what changed, what needs a decision and what is ready to test. Reply directly to a change.
 
@@ -20,7 +20,7 @@ The [trial report](codex/phase-one-trial.md) records the six authorized ChatGPT 
 
 **Exit.** From the homepage, identify a blocked project, exercise a delivered flow, request a visual change and compare its next revision without using a terminal. Switch agents without losing the decision.
 
-See the [specification](codex/specs/2026-12-21-supervision.md), [implementation plan](codex/plans/2026-12-21-supervision.md) and [operator walkthrough](architecture/supervision.md). The browser exercise covers two seeded revisions of a self-contained page. A separate PostgreSQL trial verifies feedback dispatch against real local Git objects. Claude Code was tested with synthetic clients. [Google client constraints](architecture/claude-subscription.md#google-clients) remain open.
+See the [specification](codex/specs/2026-12-21-supervision.md), [implementation plan](codex/plans/2026-12-21-supervision.md) and [operator walkthrough](architecture/supervision.md). The [completion trial](codex/phase-two-trial.md) follows a browser request through approval, verified Git publication and desktop and mobile comparison. A decision saved before switching synthetic workers changes the delivered page. The [CI checks](https://github.com/vmyazin/agent-os-passerine/pull/2/checks) include the browser trial and a fourth delivery after a local merge. The trial uses self-contained HTML and local PostgreSQL. It does not establish live Claude Code behavior or general framework preview support. [Google client constraints](architecture/claude-subscription.md#google-clients) remain open.
 
 ## 3. From brief to alpha
 

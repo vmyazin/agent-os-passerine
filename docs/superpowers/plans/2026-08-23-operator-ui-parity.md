@@ -25,21 +25,21 @@ models, or budget admission.
 
 ## File map
 
-| Path | Role |
-| --- | --- |
-| Create `apps/control-plane/app/api/projects/[id]/runs/route.ts` | Session start, provenance resolved server-side |
-| Create `apps/control-plane/app/api/configuration/plan/route.ts` | Read-only plan against the active revision |
-| `apps/control-plane/src/application/control-plane-service.ts` | `startRunForProject`, `planConfigurationChange`, drift in the project projection |
-| `apps/control-plane/src/http/contracts.ts` | Request/response schemas for both routes |
-| Create `apps/control-plane/src/ui/start-run-form.tsx` | Start a feature or goal; criteria picker for goals |
-| Create `apps/control-plane/src/ui/backlog-forms.tsx` | Create, pause, resume |
-| `apps/control-plane/app/projects/[id]/page.tsx` | Mount both; progress and waiting state |
-| `apps/control-plane/app/runs/[id]/page.tsx` | Start a follow-up |
-| `apps/control-plane/app/configuration/page.tsx` | Editor, Plan, Apply |
-| `apps/control-plane/src/ui/backlog-view-model.ts` | Item state → words, paused reason → sentence + action |
-| `apps/control-plane/app/api/test/seed/route.ts` | Fixtures for each new state |
-| Create `docs/architecture/cli-ui-parity.md` | The maintained mapping |
-| `apps/cli/src/main.ts` | Help text points at it |
+| Path                                                            | Role                                                                             |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Create `apps/control-plane/app/api/projects/[id]/runs/route.ts` | Session start, provenance resolved server-side                                   |
+| Create `apps/control-plane/app/api/configuration/plan/route.ts` | Read-only plan against the active revision                                       |
+| `apps/control-plane/src/application/control-plane-service.ts`   | `startRunForProject`, `planConfigurationChange`, drift in the project projection |
+| `apps/control-plane/src/http/contracts.ts`                      | Request/response schemas for both routes                                         |
+| Create `apps/control-plane/src/ui/start-run-form.tsx`           | Start a feature or goal; criteria picker for goals                               |
+| Create `apps/control-plane/src/ui/backlog-forms.tsx`            | Create, pause, resume                                                            |
+| `apps/control-plane/app/projects/[id]/page.tsx`                 | Mount both; progress and waiting state                                           |
+| `apps/control-plane/app/runs/[id]/page.tsx`                     | Start a follow-up                                                                |
+| `apps/control-plane/app/configuration/page.tsx`                 | Editor, Plan, Apply                                                              |
+| `apps/control-plane/src/ui/backlog-view-model.ts`               | Item state → words, paused reason → sentence + action                            |
+| `apps/control-plane/app/api/test/seed/route.ts`                 | Fixtures for each new state                                                      |
+| Create `docs/architecture/cli-ui-parity.md`                     | The maintained mapping                                                           |
+| `apps/cli/src/main.ts`                                          | Help text points at it                                                           |
 
 ## Do not modify
 
@@ -52,8 +52,7 @@ first-run flow for a project with no applied configuration.
 
 ### Task 1: Start a run for a project (service + endpoint)
 
-- [ ] `startRunForProject(idempotencyKey, { projectId, title, description,
-      pipeline, criteria?, baseRunId? })`: resolve the latest applied
+- [ ] `startRunForProject(idempotencyKey, { projectId, title, description, pipeline, criteria?, baseRunId? })`: resolve the latest applied
       revision, fill provenance from it, delegate to the existing
       `createFeatureRun` / `createGoalRun`. No applied revision → 409
       `project_unconfigured` with a message naming Setup.
@@ -94,8 +93,8 @@ first-run flow for a project with no applied configuration.
 
 - [ ] Create form (title + repeatable item rows) posting to
       `POST /api/backlogs`; pause/resume through the status route.
-- [ ] `backlog-view-model.ts`: item status → words, including *waiting for
-      your approval* derived from the item's run being `waiting` with a
+- [ ] `backlog-view-model.ts`: item status → words, including _waiting for
+      your approval_ derived from the item's run being `waiting` with a
       pending approval, linking to the inbox message; paused reason → a
       sentence and its next action, with `chain_depth_reached` naming the
       branch to merge.
@@ -112,8 +111,7 @@ first-run flow for a project with no applied configuration.
       `/api/setup/apply`, with the plan rendered above the button and a note
       explaining why the editor does not start populated.
 - [ ] Tests: the response never carries stored configuration values; invalid
-      YAML is a 422 with a readable message; a stale expected revision is a
-      409.
+      YAML is a 422 with a readable message; a stale expected revision is a 409.
 - [ ] Verify: browser, desktop and 390 px.
 
 ### Task 7: Parity table and docs

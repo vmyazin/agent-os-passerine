@@ -42,6 +42,11 @@ test('inspect two revisions, exercise the delivery, send feedback and retain dec
           .ok,
     ),
   ).toBe(true);
+  const reviewIds = new Set<string>();
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/review'))
+      reviewIds.add(request.postDataJSON().runId);
+  });
   await page.goto('/');
   await expect(
     page.getByRole('heading', { name: 'Needs attention' }),
@@ -99,6 +104,7 @@ test('inspect two revisions, exercise the delivery, send feedback and retain dec
   await expect(card.getByText(/3 sessions completed/)).toBeVisible({
     timeout: 12000,
   });
+  expect([...reviewIds].sort()).toEqual(['e2e-visual-a', 'e2e-visual-b']);
   await card.getByText('Request a change').click();
   await card
     .getByLabel('What should change?')

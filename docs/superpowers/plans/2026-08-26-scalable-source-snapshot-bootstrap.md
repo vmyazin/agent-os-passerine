@@ -39,6 +39,7 @@
 ### Task 1: Establish the shared bounded source policy
 
 **Files:**
+
 - Modify: `packages/adapters/src/github/source-snapshot.test.ts:133-159`
 - Modify: `packages/adapters/src/github/source-snapshot.ts:13-16,103-176`
 
@@ -154,6 +155,7 @@ git commit -m "fix(adapters): bound ordinary source snapshots"
 ### Task 2: Batch local Git blob ingestion
 
 **Files:**
+
 - Modify: `packages/adapters/src/local-git/git.test.ts:5,44-151`
 - Modify: `packages/adapters/src/local-git/source-snapshot.test.ts:1-5,38-205`
 - Modify: `packages/adapters/src/local-git/git.ts:14-41,158-234`
@@ -183,26 +185,11 @@ describe('readGitBlobs', () => {
 
   it.each([
     ['malformed header', Buffer.from('not-a-header\n')],
-    [
-      'mismatched object',
-      Buffer.from(`${'b'.repeat(40)} blob 1\nx\n`),
-    ],
-    [
-      'wrong object type',
-      Buffer.from(`${'a'.repeat(40)} tree 1\nx\n`),
-    ],
-    [
-      'truncated body',
-      Buffer.from(`${'a'.repeat(40)} blob 2\nx\n`),
-    ],
-    [
-      'invalid delimiter',
-      Buffer.from(`${'a'.repeat(40)} blob 1\nxx`),
-    ],
-    [
-      'trailing output',
-      Buffer.from(`${'a'.repeat(40)} blob 1\nx\nextra`),
-    ],
+    ['mismatched object', Buffer.from(`${'b'.repeat(40)} blob 1\nx\n`)],
+    ['wrong object type', Buffer.from(`${'a'.repeat(40)} tree 1\nx\n`)],
+    ['truncated body', Buffer.from(`${'a'.repeat(40)} blob 2\nx\n`)],
+    ['invalid delimiter', Buffer.from(`${'a'.repeat(40)} blob 1\nxx`)],
+    ['trailing output', Buffer.from(`${'a'.repeat(40)} blob 1\nx\nextra`)],
   ])('rejects %s', (_label, output) => {
     expect(() => parseGitBlobBatch(output, ['a'.repeat(40)])).toThrow(
       /batch output/,
@@ -435,6 +422,7 @@ git commit -m "perf(adapters): batch local source ingestion"
 ### Task 3: Record source-ingestion failures durably
 
 **Files:**
+
 - Modify: `packages/adapters/src/trigger/outbox.test.ts:194-338`
 - Modify: `packages/adapters/src/trigger/outbox.ts:30-35,255-289`
 
@@ -606,6 +594,7 @@ git commit -m "fix(adapters): surface source ingestion failures"
 ### Task 3a: Split Managed Agents access and output limits
 
 **Files:**
+
 - Modify `packages/adapters/src/managed-agents/types.ts`
 - Modify `packages/adapters/src/managed-agents/provider.ts`
 - Modify `packages/adapters/src/managed-agents/managed-agents.test.ts`
@@ -639,6 +628,7 @@ Expected: focused tests pass.
 ### Task 4: Verify the adapter and repository
 
 **Files:**
+
 - No production files.
 
 - [ ] **Step 1: Run the complete adapter test suite**
@@ -679,6 +669,7 @@ using or printing local credentials.
 ### Task 5: Resume the original Agent OS self-test
 
 **Files:**
+
 - No tracked production files.
 - Remove after the live run no longer requires it: `agentos/start-work-test.yaml`
 

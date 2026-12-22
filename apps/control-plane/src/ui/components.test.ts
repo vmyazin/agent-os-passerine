@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
+import { CreateBacklogForm } from './backlog-forms';
 import {
   EmptyState,
   MetricCard,
@@ -11,6 +12,15 @@ import {
 } from './components';
 
 describe('control-plane UI components', () => {
+  it('disables backlog creation until the client attaches its click handler', () => {
+    const markup = renderToStaticMarkup(
+      createElement(CreateBacklogForm, { projectId: 'project_1' }),
+    );
+    expect(markup).toMatch(
+      /<button[^>]* disabled=""[^>]*>Create a backlog<\/button>/,
+    );
+  });
+
   it('renders an explicit accessible empty state', () => {
     const markup = renderToStaticMarkup(
       createElement(EmptyState, {

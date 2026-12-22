@@ -1,4 +1,5 @@
 // tests/e2e/scaffold.spec.ts
+import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import {
   issueSession,
@@ -139,7 +140,39 @@ test('operator can open the projects directory', async ({ page }) => {
 
 test('operator can keyboard-import a local project and browse commits', async ({
   page,
-}) => {
+}, testInfo) => {
+  // PR checkouts can have a detached HEAD and only a single commit.
+  const repository = testInfo.outputPath('history');
+  const env = {
+    ...process.env,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+  };
+  execFileSync(
+    'git',
+    ['init', '--quiet', '--template=', '-b', 'main', repository],
+    { env },
+  );
+  for (let i = 1; i <= 26; i++) {
+    execFileSync(
+      'git',
+      [
+        '-C',
+        repository,
+        '-c',
+        'user.name=Test operator',
+        '-c',
+        'user.email=operator@example.invalid',
+        'commit',
+        '--quiet',
+        '--allow-empty',
+        '-m',
+        `Revision ${i}`,
+      ],
+      { env },
+    );
+  }
+
   await page.goto('/projects');
   const trigger = page.getByRole('button', { name: 'Import project' });
   await trigger.click();
@@ -156,10 +189,10 @@ test('operator can keyboard-import a local project and browse commits', async ({
   await local.focus();
   await page.keyboard.press('Space');
   await expect(local).toBeChecked();
-  await page.getByLabel('Repository path', { exact: true }).fill(process.cwd());
+  await page.getByLabel('Repository path', { exact: true }).fill(repository);
   await page.getByRole('button', { name: 'Inspect repository' }).click();
   await expect(page.getByText('Repository found')).toBeVisible();
-  await expect(page.getByLabel('Default branch')).toHaveValue(/\S+/);
+  await expect(page.getByLabel('Default branch')).toHaveValue('main');
   await page.getByRole('button', { name: 'Import and open project' }).click();
 
   await expect(page).toHaveURL(/\/projects\/project_/);
@@ -170,9 +203,12 @@ test('operator can keyboard-import a local project and browse commits', async ({
   await expect(page.locator('.commit-feed-item').first()).toBeVisible();
 
   const loadMore = page.getByRole('button', { name: 'Load 25 more' });
-  if (await loadMore.isVisible()) {
-    const loadedRows = await page.locator('.commit-feed-item').count();
-    await page.route('**/api/projects/*/commits?cursor=*', async (route) =>
+  const rows = page.locator('.commit-feed-item');
+  await expect(rows).toHaveCount(25);
+  await expect(loadMore).toBeVisible();
+  await page.route(
+    '**/api/projects/*/commits?cursor=*',
+    async (route) =>
       route.fulfill({
         status: 502,
         contentType: 'application/json',
@@ -180,15 +216,18 @@ test('operator can keyboard-import a local project and browse commits', async ({
           error: { code: 'provider_unavailable', message: 'Unavailable' },
         }),
       }),
-    );
-    await loadMore.click();
-    await expect(page.getByText('Could not load more commits.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await expect(page.locator('.commit-feed-item')).toHaveCount(loadedRows);
-  }
+    { times: 1 },
+  );
+  await loadMore.click();
+  await expect(page.getByText('Could not load more commits.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await expect(rows).toHaveCount(25);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(rows).toHaveCount(26);
+  await expect(loadMore).toHaveCount(0);
 });
 
-test('operator can populate a local repository path with the folder picker', async ({
+test('operator can enter a repository path with the folder picker or manually', async ({
   page,
 }) => {
   let pickerRequest = 0;
@@ -228,6 +267,17 @@ test('operator can populate a local repository path with the folder picker', asy
 
   const path = page.getByLabel('Repository path', { exact: true });
   const choose = page.getByRole('button', { name: 'Choose folder…' });
+  if (process.platform !== 'darwin') {
+    await expect(choose).toHaveCount(0);
+    await expect(path).toBeEditable();
+    await path.fill('/home/operator/project');
+    await expect(path).toHaveValue('/home/operator/project');
+    await expect(
+      page.getByRole('button', { name: 'Inspect repository' }),
+    ).toBeEnabled();
+    expect(pickerRequest).toBe(0);
+    return;
+  }
   await choose.click();
   await expect(path).toHaveValue(process.cwd());
   await expect(path).toBeFocused();

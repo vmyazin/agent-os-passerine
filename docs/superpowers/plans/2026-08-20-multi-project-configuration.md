@@ -29,11 +29,13 @@
 No port change yet — `applyConfigRevision` already receives the `project`. This task makes the precondition compare against that project's chain instead of the globally newest revision, and removes the deployment-wide advisory lock.
 
 **Files:**
+
 - Modify: `packages/adapters/src/persistence/neon-repository.ts:408-470` (the `applyConfigRevision` CTE)
 - Modify: `packages/adapters/src/persistence/in-memory.ts:344-361` (the `active` selection in `applyConfigRevision`)
 - Test: `packages/adapters/src/persistence/repository-parity-contract.ts`
 
 **Interfaces:**
+
 - Consumes: existing `applyConfigRevision(project, revision, precondition?)`.
 - Produces: unchanged signature; preconditions now evaluate per `project.id`. `StaleConfigurationError` still thrown on a stale precondition **within the same project**.
 
@@ -50,7 +52,10 @@ it('isolates configuration preconditions per project', async () => {
     createdAt: at,
     updatedAt: at,
   });
-  const draft = (suffix: string, projectId: ReturnType<typeof persistenceId<'project'>>) => ({
+  const draft = (
+    suffix: string,
+    projectId: ReturnType<typeof persistenceId<'project'>>,
+  ) => ({
     id: persistenceId('configRevision', `${implementation}-cas-${suffix}`),
     projectId,
     config: null,
@@ -169,6 +174,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 The port change and the service logic land together — the service's two `getLatestConfigRevision()` call sites cannot compile against the new signature without the identity logic that replaces them.
 
 **Files:**
+
 - Modify: `packages/core/src/persistence.ts:470` (port signature)
 - Modify: `packages/adapters/src/persistence/neon-repository.ts:530-542`
 - Modify: `packages/adapters/src/persistence/in-memory.ts:399-407`
@@ -177,6 +183,7 @@ The port change and the service logic land together — the service's two `getLa
 - Test: `apps/control-plane/src/application/control-plane-service.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1's per-project CAS.
 - Produces:
   - Port: `getLatestConfigRevision(projectId: ProjectId): Promise<ConfigRevision | undefined>` (the zero-arg form is gone).
@@ -627,10 +634,12 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 ### Task 3: Project-aware service listings and a clean unknown-project error
 
 **Files:**
+
 - Modify: `apps/control-plane/src/application/control-plane-service.ts` (`listRuns`, `listInbox`, `listPendingApprovals`, `inboxDigest`, `createRun`; new `getConfigurationForConfig`)
 - Test: `apps/control-plane/src/application/control-plane-service.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 2's `resolveProjectId`/`bindingKey`/`projectIdForBindingKey` and `ProjectSelector`.
 - Produces:
   - `listRuns(limit = 50, projectId?: string)`, `listInbox(limit = 50, projectId?: string)`, `listPendingApprovals(limit = 50, includeSummaries = true, projectId?: string)`, `inboxDigest(limit = 50, projectId?: string)` — filters push down to `repository.listRuns({ projectId })`, which both adapters already implement.
@@ -778,6 +787,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 ### Task 4: HTTP surface — selectors on configuration, setup, runs, and inbox routes
 
 **Files:**
+
 - Modify: `apps/control-plane/src/http/contracts.ts` (new `allowedQuery`, `configurationQuerySchema`; extend `configurationApplySchema`, `activeConfigurationSchema`)
 - Modify: `apps/control-plane/app/api/configuration/route.ts`
 - Modify: `apps/control-plane/app/api/setup/apply/route.ts`
@@ -788,6 +798,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 - Test: `apps/control-plane/src/http/configuration-route.test.ts`, `apps/control-plane/src/http/contracts.test.ts`, `apps/control-plane/src/http/setup-routes.test.ts`
 
 **Interfaces:**
+
 - Consumes: `ProjectSelector`, `getConfiguration(includeCanonical, selector)`, `getConfigurationForConfig(config)`, `listRuns(limit, projectId?)`, `listInbox(limit, projectId?)`, `listPendingApprovals(limit, includeSummaries, projectId?)` from Tasks 2–3.
 - Produces:
   - `allowedQuery(request: Request, allowed: readonly string[]): Record<string, string>` — throws the standard `{ code: 'validation_error', status: 422 }` object on unknown or duplicated params (same shape `assertNoQuery` throws today).
@@ -862,8 +873,9 @@ runtime: { provider: local }
 
   const ambiguous = await GET(request('/api/configuration'));
   expect(ambiguous.status).toBe(400);
-  expect(((await ambiguous.json()) as { error: { code: string } }).error.code)
-    .toBe('project_required');
+  expect(
+    ((await ambiguous.json()) as { error: { code: string } }).error.code,
+  ).toBe('project_required');
 
   const scoped = await GET(
     request(`/api/configuration?projectId=${first.projectId}`),
@@ -1017,10 +1029,12 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 ### Task 5: CLI — project-aware `config plan` / `config apply`
 
 **Files:**
+
 - Modify: `apps/cli/src/main.ts` (`activeConfiguration` parser, `config.plan`, `config.apply`)
 - Test: `apps/cli/src/main.test.ts`
 
 **Interfaces:**
+
 - Consumes: `GET /api/configuration?repository=…|localPath=…` returning `{ active, projectId? }` and the apply body's optional `projectId` from Task 4.
 - Produces: `configurationResponse(value): { projectId?: string; active: {canonicalConfig, digest, revision} | null }` replacing `activeConfiguration`; `config plan` output gains `projectId` when the server resolves one; `config apply` sends `projectId` when known. No new flags — the selector comes from the config file's own binding.
 
@@ -1119,7 +1133,10 @@ In `main.ts`, add next to `activeConfiguration`:
 
 ```ts
 function configurationQuery(config: {
-  readonly project: { readonly repository?: string; readonly localPath?: string };
+  readonly project: {
+    readonly repository?: string;
+    readonly localPath?: string;
+  };
 }): string {
   const params =
     config.project.repository !== undefined
@@ -1159,6 +1176,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 ### Task 6: Docs and full verification
 
 **Files:**
+
 - Modify: `docs/progress.md` (the "Local experiment projects are implemented" paragraph area)
 - Modify: `docs/superpowers/specs/2026-08-20-multi-project-parallel-design.md` (status line)
 
@@ -1200,4 +1218,4 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 
 - **Spec coverage (Phase 1 section):** port + adapter CAS scoping (Tasks 1–2), global-lock removal (Task 1), binding-derived identity with legacy reuse (Task 2), HTTP/CLI selector threading and `assertNoQuery` relaxation (Tasks 4–5), runs/inbox filters via the existing-but-unused `RunListFilter.projectId` (Tasks 3–4), the FK-violation cleanup (Task 3), and the two-project parity armor (Tasks 1–2). The wizard remains single-project by design until Phase 4; only its head-fetch learns to name the project it applied.
 - **Deliberately not here:** the session lease, Trigger queues, Managed Agents namespacing, reconciliation sharding (Phase 2 plan); GitHub multi-repo binding and readiness split (Phase 3 plan); Projects-page UI (Phase 4 plan); budget threading (Phase 5 plan).
-- **Known seam left behind:** `GET /api/configuration` with no selector on a multi-project deployment returns `project_required` — single-project deployments and fresh installs are unaffected. The configuration *page* still reads `AGENTOS_CONFIG_PATH`; it is repointed in Phase 4.
+- **Known seam left behind:** `GET /api/configuration` with no selector on a multi-project deployment returns `project_required` — single-project deployments and fresh installs are unaffected. The configuration _page_ still reads `AGENTOS_CONFIG_PATH`; it is repointed in Phase 4.

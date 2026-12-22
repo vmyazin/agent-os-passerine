@@ -106,7 +106,7 @@ the trusted GitHub publisher:
    `committed` → `succeeded`) through the existing publication store for
    idempotent replay.
 6. Return `{ status: 'succeeded', local: true, branch, commitSha,
-   repositoryUrl: 'file://<localPath>' }`.
+repositoryUrl: 'file://<localPath>' }`.
 
 The workflow's publication result schema becomes a discriminated union:
 the existing draft-PR shape, or the local shape above (`local: true`

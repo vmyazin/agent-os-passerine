@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+import { readFileSync } from 'node:fs';
+import process from 'node:process';
+import console from 'node:console';
+import assert from 'node:assert/strict';
+if (process.argv[2] === 'auth') {
+  console.log(
+    JSON.stringify({
+      loggedIn: true,
+      authMethod: 'claude.ai',
+      apiProvider: 'firstParty',
+      subscriptionType: 'pro',
+    }),
+  );
+  process.exit(0);
+}
+const lines = readFileSync(0, 'utf8').trim().split('\n');
+const task = JSON.parse(lines.at(-2));
+const files = JSON.parse(lines.at(-1));
+const html = JSON.parse(files['source-bundle.json']).files.find(
+  (file) => file.path === 'index.html',
+).content;
+assert.ok(html.includes('Cedar counter') && html.includes('background:coral'));
+const padding = /Button padding must be (\d+)px\./.exec(
+  task.projectMemory,
+)?.[1];
+assert.ok(padding, 'Missing decision in ' + task.version);
+const required = 'padding:' + padding + 'px';
+let result;
+if (task.version === 'specification-request-v1') {
+  assert.match(task.feature.description, /Enlarge the button/);
+  result = {
+    specification: {
+      version: 'feature-spec-v1',
+      title: 'Enlarge the counter button',
+      requirements: [required],
+    },
+    dod: {
+      version: 'definition-of-done-v2',
+      criteria: [
+        { id: 'padding', description: required, verifier: 'test-report' },
+      ],
+      acceptanceTests: [
+        {
+          path: 'test/acceptance/padding.test.mjs',
+          mode: '100644',
+          content:
+            "import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';assert.ok(readFileSync('index.html','utf8').includes('" +
+            required +
+            "'));",
+        },
+      ],
+    },
+  };
+} else {
+  assert.equal(task.version, 'implementation-request-v1');
+  result = {
+    command: 'node --test',
+    proposal: {
+      version: 'change-set-v1',
+      changes: [
+        {
+          operation: 'modify',
+          path: 'index.html',
+          mode: '100644',
+          content: html.replace('padding:16px', required),
+        },
+      ],
+    },
+  };
+}
+console.log(
+  JSON.stringify({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: JSON.stringify({ result }),
+    usage: { input_tokens: 20, output_tokens: 10 },
+  }),
+);

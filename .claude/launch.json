@@ -9,6 +9,12 @@
         "AGENTOS_CODEX_BIN=\"$(command -v codex || true)\" exec npm run dev"
       ],
       "port": 3271
+    },
+    {
+      "name": "phase-2-supervision-trial",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["test:supervision"],
+      "port": 3283
     }
   ]
 }

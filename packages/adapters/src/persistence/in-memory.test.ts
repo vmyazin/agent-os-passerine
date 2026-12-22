@@ -287,6 +287,22 @@ describe('InMemoryDomainRepository', () => {
     const newest = await repository.listRuns({ order: 'desc', limit: 1 });
     expect(newest.map((entry) => entry.id)).toEqual([later.id]);
 
+    await repository.updateRun(run.id, {
+      updatedAt: isoTimestamp('2026-08-16T12:10:00.000Z'),
+    });
+    expect(
+      (await repository.listRuns({ order: 'updated-desc', limit: 1 }))[0]?.id,
+    ).toBe(run.id);
+    expect(
+      (await repository.listRuns({ order: 'desc', limit: 1 }))[0]?.id,
+    ).toBe(later.id);
+    await expect(
+      repository.listRuns({
+        order: 'updated-desc',
+        after: { at: run.createdAt, id: run.id },
+      }),
+    ).rejects.toThrow('does not support cursors');
+
     await expect(
       repository.listRuns({
         order: 'desc',

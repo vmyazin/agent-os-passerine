@@ -61,8 +61,8 @@ function pausedCopy(
           'This stack is as deep as the project allows, so the next item has nowhere to build.',
         action:
           publishedBranch === undefined
-            ? 'Merge the published branch, then resume.'
-            : `Merge ${publishedBranch}, then resume.`,
+            ? 'Merge the latest delivery into the local default branch, keeping its commits and delivery branch, then resume. If the commits cannot be preserved, apply the updated project in Setup and start a new backlog.'
+            : `Merge ${publishedBranch} into the local default branch, keeping its commits and delivery branch, then resume.`,
       };
     case 'chain_configuration_changed':
       return {

@@ -47,6 +47,7 @@ and finish successful Inbox mutations with invalidation plus
 ### Task 1: Add a count-only authenticated API contract
 
 **Files:**
+
 - Create: `apps/control-plane/src/http/inbox-count-route.test.ts`
 - Modify: `apps/control-plane/src/http/contracts.ts`
 - Modify: `apps/control-plane/src/ui/rail-counts.ts`
@@ -63,6 +64,7 @@ and finish successful Inbox mutations with invalidation plus
 ### Task 2: Build and prove the live count client
 
 **Files:**
+
 - Create: `apps/control-plane/src/ui/inbox-count-client.test.ts`
 - Create: `apps/control-plane/src/ui/inbox-count-client.ts`
 
@@ -76,6 +78,7 @@ and finish successful Inbox mutations with invalidation plus
 ### Task 3: Connect the rail and successful inbox mutations
 
 **Files:**
+
 - Modify: `apps/control-plane/src/ui/app-rail-nav.tsx`
 - Modify: `apps/control-plane/src/ui/mutation-forms.tsx`
 
@@ -89,6 +92,7 @@ and finish successful Inbox mutations with invalidation plus
 ### Task 4: Prove the operator workflow in a real browser
 
 **Files:**
+
 - Modify: `tests/e2e/scaffold.spec.ts`
 
 - [ ] In the existing approval-and-reply scenario, account for the independent seeded spec approval: assert the initial navigation name is `Inbox, 3 items need attention`, approval changes it to `Inbox, 2 items need attention`, and reply changes it to `Inbox, 1 item needs attention`.
@@ -99,6 +103,7 @@ and finish successful Inbox mutations with invalidation plus
 ### Task 5: Full verification and localhost handoff
 
 **Files:**
+
 - Verify all modified files; do not expand scope.
 
 - [ ] Run `pnpm --filter @agentos/control-plane test`.

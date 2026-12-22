@@ -7,26 +7,26 @@ capability added to one surface without the other is a gap, not a plan.
 
 Keep this table current when either surface changes.
 
-| CLI | Browser | Notes |
-| --- | --- | --- |
-| `init` | — | Deliberate. Writes a local file; the browser has no filesystem. The setup wizard generates the same template. |
-| `config validate` | Editor → **Plan** | Invalid YAML is rejected with the parser's message. |
-| `config plan` | Configuration → **Plan** | Diff against the active revision. Values under `environments[].variables` are masked — the canonical config is never returned to a session. |
-| `config apply` | Configuration → **Apply**, or Setup step 2 | Session route is `/api/setup/apply`; `POST /api/configuration` stays CLI-token-only. |
-| `feature start` | Project → **Start work** | Provenance is resolved from the applied revision, never typed. |
-| `feature start --base-run` | Run page → **Start a follow-up** | Offered on a succeeded run that recorded a published commit. |
-| `goal start` | Project → **Start work** → Goal | Criteria are chosen from the project's trusted allowlist. |
-| `goal show` | Run page | Step count, criteria, and per-criterion results. |
-| `runs list` | `/runs` | Project filter chips. |
-| `runs show` | `/runs/[id]` | |
-| `runs cancel` | Run page → **Cancel run** | Two-step, because it is not reversible. |
-| `inbox list` | `/inbox` | |
-| `inbox reply` | Inbox reading pane | |
-| `inbox approve` / `reject` | Inbox reading pane | Shows the frozen acceptance tests before the decision. |
-| — | Project → **Create a backlog** | Browser-only so far. `POST /api/backlogs` exists for scripts. |
-| — | Backlog → **Pause** / **Resume** | Browser-only so far. |
-| — | Backlog → **Delete** | Offered only while no item has produced a run; after that the backlog is a record of work that happened. |
-| `--json` | — | Deliberate. Machine-readable output is the CLI's contract. |
+| CLI                        | Browser                                    | Notes                                                                                                                                       |
+| -------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `init`                     | —                                          | Deliberate. Writes a local file; the browser has no filesystem. The setup wizard generates the same template.                               |
+| `config validate`          | Editor → **Plan**                          | Invalid YAML is rejected with the parser's message.                                                                                         |
+| `config plan`              | Configuration → **Plan**                   | Diff against the active revision. Values under `environments[].variables` are masked — the canonical config is never returned to a session. |
+| `config apply`             | Configuration → **Apply**, or Setup step 2 | Session route is `/api/setup/apply`; `POST /api/configuration` stays CLI-token-only.                                                        |
+| `feature start`            | Project → **Start work**                   | Provenance is resolved from the applied revision, never typed.                                                                              |
+| `feature start --base-run` | Run page → **Start a follow-up**           | Offered on a succeeded run that recorded a published commit.                                                                                |
+| `goal start`               | Project → **Start work** → Goal            | Criteria are chosen from the project's trusted allowlist.                                                                                   |
+| `goal show`                | Run page                                   | Step count, criteria, and per-criterion results.                                                                                            |
+| `runs list`                | `/runs`                                    | Project filter chips.                                                                                                                       |
+| `runs show`                | `/runs/[id]`                               |                                                                                                                                             |
+| `runs cancel`              | Run page → **Cancel run**                  | Two-step, because it is not reversible.                                                                                                     |
+| `inbox list`               | `/inbox`                                   |                                                                                                                                             |
+| `inbox reply`              | Inbox reading pane                         |                                                                                                                                             |
+| `inbox approve` / `reject` | Inbox reading pane                         | Shows the frozen acceptance tests before the decision.                                                                                      |
+| —                          | Project → **Create a backlog**             | Browser-only so far. `POST /api/backlogs` exists for scripts.                                                                               |
+| —                          | Backlog → **Pause** / **Resume**           | Browser-only so far.                                                                                                                        |
+| —                          | Backlog → **Delete**                       | Offered only while no item has produced a run; after that the backlog is a record of work that happened.                                    |
+| `--json`                   | —                                          | Deliberate. Machine-readable output is the CLI's contract.                                                                                  |
 
 ## Where an action lives
 

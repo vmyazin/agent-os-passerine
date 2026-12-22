@@ -27,19 +27,19 @@ things — the SHA source ingestion resolves, and the publication manifest's
 
 ## File map
 
-| Path | Role |
-| --- | --- |
-| `packages/adapters/src/trigger/types.ts` | `FeatureWorkflowResult` gains published branch/commit |
-| `packages/adapters/src/trigger/workflow.ts:1748-1760` | Terminal result carries them |
-| `packages/adapters/src/trigger/schemas.ts:24-41` | `chain` on `featureWorkflowInputSchema` |
-| `packages/core/src/config.ts:137` (near goals) | `chains.maxDepth`, optional, default 3 |
-| `apps/control-plane/src/http/contracts.ts:14-26` | `baseRunId` on `createRunSchema` |
+| Path                                                                                 | Role                                                       |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| `packages/adapters/src/trigger/types.ts`                                             | `FeatureWorkflowResult` gains published branch/commit      |
+| `packages/adapters/src/trigger/workflow.ts:1748-1760`                                | Terminal result carries them                               |
+| `packages/adapters/src/trigger/schemas.ts:24-41`                                     | `chain` on `featureWorkflowInputSchema`                    |
+| `packages/core/src/config.ts:137` (near goals)                                       | `chains.maxDepth`, optional, default 3                     |
+| `apps/control-plane/src/http/contracts.ts:14-26`                                     | `baseRunId` on `createRunSchema`                           |
 | `apps/control-plane/src/application/control-plane-service.ts:460-480,1043,1106-1152` | `inputForRun` chain block; chain resolution in `createRun` |
-| `packages/adapters/src/trigger/task-handler.ts:132-160` | Ingest and workflow input use the chain SHA |
-| `packages/adapters/src/trigger/production-handler.ts:584-596` | `expectedBase` from the chain |
-| `apps/control-plane/src/application/run-page-model.ts` | "Builds on" / "Continued by" |
-| `apps/cli/src/**` | `feature start --base-run` |
-| `docs/architecture/durable-feature-workflow.md` | Execution path + chaining section |
+| `packages/adapters/src/trigger/task-handler.ts:132-160`                              | Ingest and workflow input use the chain SHA                |
+| `packages/adapters/src/trigger/production-handler.ts:584-596`                        | `expectedBase` from the chain                              |
+| `apps/control-plane/src/application/run-page-model.ts`                               | "Builds on" / "Continued by"                               |
+| `apps/cli/src/**`                                                                    | `feature start --base-run`                                 |
+| `docs/architecture/durable-feature-workflow.md`                                      | Execution path + chaining section                          |
 
 ## Do not modify
 
@@ -99,8 +99,7 @@ Today the terminal output carries `localBranch`/`localRepositoryUrl` or
 
 ### Task 4: Publish onto the chain base
 
-- [ ] `expectedBase` becomes `{ branch: chain.baseBranch, sha:
-      chain.baseCommitSha }` for a chained run, keeping
+- [ ] `expectedBase` becomes `{ branch: chain.baseBranch, sha: chain.baseCommitSha }` for a chained run, keeping
       `{ config.project.defaultBranch, workflow.source.repositorySha }`
       otherwise.
 - [ ] Test at the production-handler seam: the manifest names the base
