@@ -30,6 +30,8 @@ See the [specification](codex/specs/2026-12-21-supervision.md), [implementation 
 
 **Exit.** Deliver a small application from a brief without the owner writing tasks. Demonstrate every agreed journey on a fresh checkout and present known gaps for review.
 
+The [approved scope](codex/specs/2026-12-22-brief-to-alpha.md) and [implementation plan](codex/plans/2026-12-22-brief-to-alpha.md) start with a single-page invoice tracker, then add a filter to an existing task list. Both trials require the original checks and all agreed journeys to pass at the final commit. Implementation and live evaluation are pending.
+
 ## 4. Autonomous development team
 
 **Owner experience.** Manage several product outcomes and choose when to review milestones.
