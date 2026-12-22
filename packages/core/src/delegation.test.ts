@@ -176,3 +176,18 @@ it('cannot use a legacy grant for a plan-bound queue', async () => {
     'backlog_alpha_legacy';
   await expect(check()).rejects.toThrow('Delegation changed');
 });
+
+it('includes the approved examples and exclusions in the worker specification', () => {
+  const spec = fixedSpecification({
+    ...task,
+    requirements: ['Leave out billing', 'Calculate $46.50'],
+  });
+  expect(spec.specification.requirements).toEqual([
+    task.description,
+    'Leave out billing',
+    'Calculate $46.50',
+  ]);
+  expect(fixedSpecification(task).specification.requirements).toEqual([
+    task.description,
+  ]);
+});

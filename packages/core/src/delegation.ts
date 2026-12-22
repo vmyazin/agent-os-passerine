@@ -184,6 +184,7 @@ export async function delegatedTask(
     throw invalid();
   if (isAlphaBacklog(id) !== (g.version === 'alpha-delegation-v1'))
     throw invalid();
+  const requirements: string[] = [];
   if (g.version === 'alpha-delegation-v1') {
     const [current, binding, snapshot, settings] = await Promise.all([
       repo.getProjectDocument(run.projectId, alphaCurrentKey),
@@ -210,6 +211,9 @@ export async function delegatedTask(
       snapshot?.revision !== 1 ||
       queue.status !== 'active' ||
       (settings?.runModelId && settings.runModelId !== g.modelId) ||
+      current?.revision !== active.revision ||
+      approved.proposalId !== g.proposalId ||
+      source.configSha !== g.repositorySha ||
       source.configId !== g.revisionId ||
       source.memoryRevision !== g.memoryRevision ||
       source.modelId !== g.modelId ||
@@ -244,6 +248,36 @@ export async function delegatedTask(
       })
     )
       throw invalid();
+    // Carry the reviewed examples into the immutable feature spec. A short
+    // task description alone can lose exact labels or product exclusions.
+    requirements.push(
+      ...plan.exclusions.map((x) => 'Out of scope: ' + x),
+      ...plan.assumptions.map((x) => 'Assumption: ' + x),
+    );
+    for (const journey of plan.journeys) {
+      if (!plan.tasks[i]!.journeyIds.includes(journey.id)) continue;
+      requirements.push(
+        'Outcome: ' + journey.outcome,
+        'Example: ' + journey.sample,
+      );
+      if (journey.manual)
+        requirements.push(journey.manual.procedure, journey.manual.expected);
+      // Four bounded steps per line fit the existing 2,000-character limit.
+      for (let start = 0; start < journey.steps.length; start += 4) {
+        requirements.push(
+          journey.steps
+            .slice(start, start + 4)
+            .map(
+              (step) =>
+                step.action +
+                ' ' +
+                step.label +
+                ('value' in step ? ' = ' + step.value : ''),
+            )
+            .join(' → '),
+        );
+      }
+    }
   }
   const chain = asObject(input.chain);
   if (i === 0) {
@@ -281,10 +315,16 @@ export async function delegatedTask(
     )
       throw invalid();
   }
-  return { grant: g, task, index: i };
+  return {
+    grant: g,
+    task: requirements.length ? { ...task, requirements } : task,
+    index: i,
+  };
 }
 
-export function fixedSpecification(task: Delegation['tasks'][number]) {
+export function fixedSpecification(
+  task: Delegation['tasks'][number] & { requirements?: string[] },
+) {
   const id = 'owner-' + task.itemId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(-60);
   const content =
     "import { readFileSync } from 'node:fs';\nimport assert from 'node:assert/strict';\n" +
@@ -297,7 +337,7 @@ export function fixedSpecification(task: Delegation['tasks'][number]) {
     specification: {
       version: 'feature-spec-v1',
       title: task.title,
-      requirements: [task.description],
+      requirements: [task.description, ...(task.requirements ?? [])],
     },
     dod: {
       version: 'definition-of-done-v2',

@@ -267,3 +267,98 @@ it('requires explicit withdrawal and never reauthorizes a declined change', asyn
       ?.status,
   ).toBe('paused');
 });
+
+import {
+  delegatedTask,
+  fixedSpecification,
+  type WorkflowRun,
+} from '@agentos/core';
+import { buildLocalSetupConfig } from './local-setup-config';
+
+it('rechecks the alpha grant at use time and passes only linked examples to the worker', async () => {
+  const { repo, id, approve, record } = await proposal();
+  await approve();
+  const backlogId = persistenceId('backlog', alphaBacklogId(record.id));
+  const queue = (await repo.getBacklog(backlogId))!;
+  const [item, second] = await repo.listBacklogItems(backlogId);
+  const configRevisionId = persistenceId('configRevision', source.configId);
+  const now = isoTimestamp(new Date().toISOString());
+  const config = buildLocalSetupConfig({
+    name: 'tasks',
+    localPath: '/tmp/tasks',
+    defaultBranch: 'main',
+    modelId: source.modelId,
+    command: source.command,
+    workflowMicrodollars: 1000000,
+    dailyMicrodollars: 10000000,
+  });
+  const revision = {
+    id: configRevisionId,
+    projectId: id,
+    repositorySha: source.sha,
+    config: JSON.parse(JSON.stringify(config)),
+    createdAt: now,
+    revision: 1,
+    configDigest: 'config',
+    modelDigest: 'model',
+    promptDigest: 'prompt',
+    environmentDigest: 'environment',
+    policyDigest: 'policy',
+  };
+  vi.spyOn(repo, 'getLatestConfigRevision').mockResolvedValue(revision);
+  const run: WorkflowRun = {
+    id: persistenceId('run', 'first'),
+    projectId: id,
+    pipeline: 'feature',
+    status: 'running',
+    configRevisionId,
+    createdAt: now,
+    updatedAt: now,
+    input: {
+      title: item!.title,
+      description: item!.description,
+      modelOverride: source.modelId,
+      delegation: { backlogId, revision: 1, itemId: item!.id },
+    },
+  };
+  const running = {
+    ...item!,
+    status: 'running' as const,
+    runId: run.id,
+    attempts: [run.id],
+  };
+  await repo.commitBacklog({
+    id: backlogId,
+    revision: queue.revision!,
+    updatedAt: now,
+    status: 'active',
+    changes: [running],
+  });
+  const check = () => delegatedTask(repo, run, now);
+  const first = await check();
+  expect(fixedSpecification(first!.task).specification.requirements).toContain(
+    'expect Count = 1',
+  );
+  await expect(delegatedTask(repo, run, record.expiresAt!)).rejects.toThrow(
+    /expired/,
+  );
+  vi.spyOn(repo, 'getAppSettings').mockResolvedValueOnce({
+    updatedAt: now,
+    runModelId: 'other',
+  });
+  await expect(check()).rejects.toThrow(/changed/);
+  vi.spyOn(repo, 'getLatestConfigRevision').mockResolvedValueOnce({
+    ...revision,
+    repositorySha: 'b'.repeat(40),
+  });
+  await expect(check()).rejects.toThrow(/changed/);
+  vi.spyOn(repo, 'listBacklogItems').mockResolvedValueOnce([
+    { ...running, attempts: ['old', run.id] },
+    second!,
+  ]);
+  await expect(check()).rejects.toThrow(/changed/);
+  expect(await check()).toBeDefined();
+  const active = (await readAlpha(repo, id))!;
+  await pauseAlpha(repo, id, { key: 'revoke', revision: active.revision });
+  await expect(check()).rejects.toThrow(/changed/);
+});
