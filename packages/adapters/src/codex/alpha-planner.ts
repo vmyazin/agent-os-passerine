@@ -40,7 +40,7 @@ export async function planAlpha(
         'Ask only about ambiguity that changes scope, risk or correctness. Use prior answers and surface minor assumptions. Cover all outcomes, examples and exclusions without adding features.',
         'Deliver one self-contained offline index.html. Use the fewest ordered tasks within available depth. Give each a permanent required literal (contains) that later changes preserve. Keep task descriptions under 700 characters, using complete sentences. Include exact behavior and accessible labels. The worker also gets the linked journeys, assumptions and exclusions.',
         'Each milestone lists its journey IDs. Tasks reference earlier task IDs in after. For a replacement plan describe remaining tasks only and recheck the full product, including earlier outcomes.',
-        'Each journey starts in a fresh browser. Use fill by exact accessible label, click by exact button name, expect visible exact text in a named output with aria-label. Choose manual:null for automated checks, or empty steps and a manual procedure with expected result when essential. Never treat a screenshot as behavior.',
+        'The offline preview blocks form submission, storage and network access. Use direct button click handlers. Each journey starts in a fresh browser. Use fill by exact accessible label, click by exact button name, expect visible exact text in a named output with aria-label. Choose manual:null for automated checks, or empty steps and a manual procedure with expected result when essential. Never treat a screenshot as behavior.',
         JSON.stringify({ version: 'alpha-proposal-v1', ...input }),
       ].join('\n'),
     });

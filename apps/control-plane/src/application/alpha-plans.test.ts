@@ -339,6 +339,9 @@ it('rechecks the alpha grant at use time and passes only linked examples to the 
   expect(fixedSpecification(first!.task).specification.requirements).toContain(
     'expect Count = 1',
   );
+  expect(
+    fixedSpecification(first!.task).specification.requirements.join(' '),
+  ).toContain('blocks form submission');
   await expect(delegatedTask(repo, run, record.expiresAt!)).rejects.toThrow(
     /expired/,
   );

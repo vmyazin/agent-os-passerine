@@ -251,6 +251,7 @@ export async function delegatedTask(
     // Carry the reviewed examples into the immutable feature spec. A short
     // task description alone can lose exact labels or product exclusions.
     requirements.push(
+      'The offline preview blocks form submission, storage and network access. Use type="button" with direct click handlers. Do not rely on submit events.',
       ...plan.exclusions.map((x) => 'Out of scope: ' + x),
       ...plan.assumptions.map((x) => 'Assumption: ' + x),
     );
