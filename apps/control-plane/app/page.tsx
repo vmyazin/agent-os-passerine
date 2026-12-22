@@ -1,6 +1,8 @@
 import { alphaProject, readAlpha } from '../src/application/alpha-plans';
 import { readEvidence } from '../src/application/alpha-verification';
 import { repositoryFromEnv } from '../src/persistence/repository-factory';
+import { projectProgress } from '../src/ui/alpha-progress-model';
+import { AlphaProgress } from '../src/ui/alpha-progress';
 import { AlphaReview } from '../src/ui/alpha-review';
 import { controlPlaneService } from '../src/application/runtime';
 import { requirePageSession } from '../src/auth/page-session';
@@ -30,13 +32,30 @@ export default async function HomePage() {
   const names = new Map(projects.map((p) => [p.id, p.name]));
   const milestones = [];
   const alphas = [];
+  const activity = [];
   for (const project of projects) {
     const id = alphaProject(project.id);
     const [queues, record] = await Promise.all([
       service.listBacklogs(project.id),
       readAlpha(repositoryFromEnv(), id),
     ]);
-    if (record?.backlogId && record.status !== 'accepted') {
+    if (
+      record &&
+      ![
+        'accepted',
+        'discarded',
+        'ready',
+        'manual',
+        'failed',
+        'paused',
+      ].includes(record.status)
+    ) {
+      activity.push({
+        id: project.id,
+        name: project.name,
+        progress: await projectProgress(service, record, queues, runs),
+      });
+    } else if (record?.backlogId && record.status !== 'accepted') {
       const evidence = await readEvidence(repositoryFromEnv(), id, record);
       const chain = record.finalRunId
         ? (await service.getRun(record.finalRunId)).chain
@@ -92,10 +111,27 @@ export default async function HomePage() {
           </h1>
           <div className="review-tools">
             {demoEnabled() && !names.has('e2e-project') && <ReviewExample />}
-            <RefreshFeed />
+            <RefreshFeed active={activity.some((a) => a.progress.active)} />
           </div>
         </div>
       </section>
+      {!!activity.length && (
+        <section className="alpha-activity" aria-label="Project activity">
+          {activity
+            .sort(
+              (a, b) =>
+                Number(b.progress.active) - Number(a.progress.active) ||
+                b.progress.since.localeCompare(a.progress.since),
+            )
+            .map(({ id, name, progress }) => (
+              <AlphaProgress
+                key={id}
+                project={{ id, name }}
+                progress={progress}
+              />
+            ))}
+        </section>
+      )}
       <section aria-label="Workspace summary" className="metric-grid">
         <MetricCard
           label="Projects"

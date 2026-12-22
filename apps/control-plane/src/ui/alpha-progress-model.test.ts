@@ -1,0 +1,90 @@
+import { it, expect } from 'vitest';
+import { alphaProgress } from './alpha-progress-model';
+const updatedAt = '2026-12-22T19:35:00.000Z';
+const record = {
+  status: 'running' as const,
+  updatedAt,
+  message: null,
+  brief: 'Book',
+};
+const item = {
+  ordinal: 1,
+  title: 'Build the recipe book',
+  status: 'running' as const,
+  runId: 'one',
+};
+const queue = { status: 'active' as const, items: [item] };
+it('distinguishes approval, dispatch, work and waiting for checks', () => {
+  expect(alphaProgress(record)).toMatchObject({
+    title: 'Starting the first task',
+    active: true,
+  });
+  expect(
+    alphaProgress(record, queue, { status: 'pending', steps: [] }),
+  ).toMatchObject({ title: 'Preparing the workspace', runId: 'one' });
+  const working = alphaProgress(record, queue, {
+    status: 'running',
+    steps: [
+      {
+        stepKey: 'implementation',
+        status: 'running',
+        progress: [{ message: 'Waiting on response' }],
+      },
+    ],
+  });
+  expect(working).toMatchObject({
+    title: 'Codex is building',
+    active: true,
+    runId: 'one',
+  });
+  expect(working.detail).toContain(item.title);
+  expect(working.detail).toContain('Waiting on response');
+  expect(
+    alphaProgress(record, queue, { status: 'succeeded', steps: [] }),
+  ).toMatchObject({ title: 'Waiting for final checks' });
+  expect(alphaProgress({ ...record, status: 'verifying' })).toMatchObject({
+    stage: 3,
+    active: true,
+  });
+});
+it('never masks a request for input or failed execution as active work', () => {
+  for (const status of ['failed', 'cancelled', 'waiting'] as const)
+    expect(alphaProgress(record, queue, { status, steps: [] })).toMatchObject({
+      active: false,
+      attention: true,
+    });
+  for (const status of [
+    'question',
+    'proposal',
+    'failed',
+    'manual',
+    'paused',
+    'ready',
+  ] as const)
+    expect(alphaProgress({ ...record, status })).toMatchObject({
+      active: false,
+      attention: true,
+    });
+});
+it('shows a saved brief before a queue exists and never retries planning itself', () => {
+  expect(alphaProgress({ ...record, status: 'draft' })).toMatchObject({
+    title: 'Brief saved',
+    active: false,
+  });
+  expect(
+    alphaProgress(
+      { ...record, status: 'planning' },
+      undefined,
+      undefined,
+      Date.parse(updatedAt) + 500,
+    ),
+  ).toMatchObject({ active: true });
+  expect(
+    alphaProgress(
+      { ...record, status: 'planning' },
+      undefined,
+      undefined,
+      Date.parse(updatedAt) + 151000,
+    ),
+  ).toMatchObject({ attention: true, active: false });
+});

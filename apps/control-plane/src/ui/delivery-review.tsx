@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState, useRef } from 'react';
+import { useProgressRefresh } from './alpha-progress';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Button } from './button';
@@ -42,19 +43,9 @@ export function ReviewExample() {
   );
 }
 
-export function RefreshFeed() {
+export function RefreshFeed({ active = false }: { active?: boolean }) {
   const router = useRouter();
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === 'visible') router.refresh();
-    };
-    const timer = setInterval(refresh, 60000);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [router]);
+  useProgressRefresh(active, true);
   return (
     <Button size="sm" variant="secondary" onClick={() => router.refresh()}>
       Refresh

@@ -2865,3 +2865,118 @@ button.dialog-close {
 .alpha-plan [role='alert'] {
   color: var(--danger-ink);
 }
+
+/* The same status stays above the long plan on both surfaces. */
+.alpha-activity {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 375px), 1fr));
+  gap: 14px;
+}
+.alpha-progress {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--surface-sheet);
+  --stage-color: var(--signal-violet);
+}
+.alpha-progress[data-state='active'] {
+  border-color: #d0c4f6;
+  background: linear-gradient(108deg, #f5f2ff, var(--surface-sheet));
+}
+.alpha-progress[data-state='attention'] {
+  --stage-color: #91601c;
+  background: var(--status-waiting-surface);
+  border-color: var(--status-waiting-line);
+}
+.alpha-progress-head,
+.alpha-next {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  justify-content: space-between;
+}
+.alpha-progress-head > div {
+  flex: 1 1 215px;
+  min-width: 0;
+}
+.alpha-progress-head strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.1rem;
+  letter-spacing: -0.02em;
+}
+.alpha-progress .status-spinner {
+  flex-shrink: 0;
+  color: var(--stage-color);
+  width: 16px;
+  height: 16px;
+}
+.alpha-progress .alpha-progress-head p {
+  margin: 5px 0 0;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+  font-size: 0.9rem;
+}
+.alpha-project,
+.alpha-next a {
+  color: var(--signal-violet-dark);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  justify-self: start;
+}
+.alpha-elapsed,
+.alpha-next {
+  color: var(--ink-secondary);
+  font-size: 0.83rem;
+  font-variant-numeric: tabular-nums;
+}
+.alpha-progress .alpha-stages {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  list-style: none;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+}
+.alpha-progress .alpha-stages li {
+  position: relative;
+  padding-top: 9px;
+  font-weight: 550;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+.alpha-stages li::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  border-radius: 6px;
+  background: var(--line-soft);
+}
+.alpha-stages li[data-complete='true']::before {
+  background: #4a8760;
+}
+.alpha-progress .alpha-stages li[aria-current] {
+  color: var(--stage-color);
+  font-weight: 750;
+}
+.alpha-stages li[aria-current]::before {
+  background: var(--stage-color);
+}
+@media (max-width: 520px) {
+  .alpha-progress {
+    padding: 12px;
+  }
+  .alpha-progress .alpha-stages li {
+    font-size: 0.7rem;
+    letter-spacing: -0.02em;
+  }
+}

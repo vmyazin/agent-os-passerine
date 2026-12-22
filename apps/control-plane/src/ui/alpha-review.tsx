@@ -2,6 +2,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import type { AlphaRecord, AlphaEvidence } from '@agentos/core';
 import { ReviewImages } from './delivery-review';
+import { notifyAlphaChange } from './alpha-progress';
 import { Button } from './button';
 
 const subscribe = () => () => {};
@@ -47,6 +48,7 @@ export function AlphaReview({
       });
       if (!res.ok)
         throw new Error((await res.json()).error?.message ?? 'Action refused.');
+      notifyAlphaChange();
       if (action === 'revise')
         location.assign(
           '/projects/' + encodeURIComponent(projectId) + '#alpha',

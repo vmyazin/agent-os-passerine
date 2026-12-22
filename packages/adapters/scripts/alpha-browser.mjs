@@ -3,7 +3,7 @@ import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import process from 'node:process';
 import console from 'node:console';
 import assert from 'node:assert/strict';
@@ -219,20 +219,45 @@ export async function alphaBrowser({ root, env, repo }) {
   try {
     await start();
     browser = await chromium.launch();
-    page = await browser.newPage({
+    const context = await browser.newContext({
       baseURL: url,
       viewport: { width: 1280, height: 2400 },
     });
+    page = await context.newPage();
     page.setDefaultTimeout(16000);
     await page.goto('/auth/local?returnTo=/setup');
     await field('New project name').fill('invoices');
     await button('Create project').click();
     const id = await configure();
     const invoiceStart = Date.now();
-    await draft(
+    const home = await page.context().newPage();
+    home.setDefaultTimeout(12000);
+    await home.goto(url + '/');
+    const hold = join(root, 'hold-planning');
+    writeFileSync(hold, '');
+    await button('Start from a brief').click();
+    await field('Project brief').fill(
       'Create invoices for a client, calculate totals and mark them paid. Exclude PDF export and online payments.',
     );
+    await action('Save draft');
+    await home.getByText('Brief saved', { exact: true }).waitFor();
+    const generating = generate();
+    try {
+      await page
+        .getByText('Preparing your proposal', { exact: true })
+        .waitFor();
+      await home
+        .getByText('Codex is preparing a proposal', { exact: true })
+        .waitFor();
+      await home.screenshot({ path: join(evidence, 'home-planning.png') });
+      assert.equal((await repo.listBacklogs(id)).length, 0);
+    } finally {
+      unlinkSync(hold);
+      await generating;
+    }
     await field('How should tax').waitFor();
+    await home.getByText('Codex has a question', { exact: true }).waitFor();
+    await home.close();
     await page.goto('about:blank');
     await stop();
     await start();
@@ -304,6 +329,42 @@ export async function alphaBrowser({ root, env, repo }) {
     assert.equal(stale, 409);
     assert.equal((await repo.listBacklogs(id)).length, 1);
     await page.getByRole('link', { name: 'View backlog' }).waitFor();
+    const active = page.getByRole('link', { name: 'View run activity' });
+    await active.waitFor();
+    const firstRun = (
+      await repo.listBacklogItems((await current(id)).backlogId)
+    )[0].runId;
+    assert.equal(await active.getAttribute('href'), '/runs/' + firstRun);
+    assert.equal(
+      await page
+        .getByText('Approved plan and requirements')
+        .evaluate((e) => e.parentElement.open),
+      false,
+    );
+    await page.setViewportSize({ width: 957, height: 1035 });
+    const box = await active.boundingBox();
+    assert.ok(box && box.y > 0 && box.y + box.height < 1035);
+    await page.screenshot({ path: join(evidence, 'active-project.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(evidence, 'active-mobile.png') });
+    assert.ok(
+      await page
+        .locator('#alpha')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+    await page.setViewportSize({ width: 1280, height: 2400 });
+    const overview = await page.context().newPage();
+    await overview.goto(url + '/');
+    assert.equal(
+      await overview
+        .getByRole('link', { name: 'View run activity' })
+        .getAttribute('href'),
+      '/runs/' + firstRun,
+    );
+    await overview.close();
+    await page
+      .getByText('Waiting for the next task', { exact: true })
+      .waitFor();
     const delivery = await advance(id, 'manual', true);
     console.log('Time to delivery review (ms)', Date.now() - invoiceStart);
     await page.goto('/');

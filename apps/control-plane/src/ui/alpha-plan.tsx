@@ -1,5 +1,11 @@
 'use client';
 import { useState, useSyncExternalStore } from 'react';
+import {
+  AlphaProgress,
+  notifyAlphaChange,
+  useProgressRefresh,
+} from './alpha-progress';
+import type { AlphaProgressState } from './alpha-progress-model';
 import { AlphaReview } from './alpha-review';
 import type { AlphaEvidence, AlphaRecord, AlphaPlan } from '@agentos/core';
 import { Button } from './button';
@@ -76,7 +82,33 @@ export function PlanDetails({ plan }: { plan: AlphaPlan }) {
     </div>
   );
 }
+const pendingActions = {
+  save: [
+    'Saving your brief',
+    'Your draft will be available on the homepage.',
+    0,
+  ],
+  generate: [
+    'Preparing your proposal',
+    'Checking the project and requesting a plan from Codex.',
+    0,
+  ],
+  answer: [
+    'Saving your answer',
+    'You can request the updated proposal next.',
+    0,
+  ],
+  approve: [
+    'Starting delivery',
+    'Checking the approved plan and preparing the first task.',
+    1,
+  ],
+  pause: ['Pausing delivery', 'Withdrawing permission for new tasks.', 2],
+  discard: ['Discarding draft', 'Updating your project.', 0],
+  decline: ['Restoring the previous plan', 'Declining the proposed change.', 1],
+} as const;
 export function AlphaPanel({
+  progress,
   projectId,
   record,
   evidence,
@@ -86,6 +118,7 @@ export function AlphaPanel({
   timeZone,
 }: {
   projectId: string;
+  progress: AlphaProgressState | null;
   record: AlphaRecord | null;
   evidence: AlphaEvidence | null;
   prior: AlphaRecord | null;
@@ -103,12 +136,31 @@ export function AlphaPanel({
   const [brief, setBrief] = useState(current?.brief ?? '');
   const [answer, setAnswer] = useState('');
   const [consent, setConsent] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<AlphaProgressState | null>(null);
+  useProgressRefresh(
+    !busy &&
+      !!current &&
+      ['planning', 'running', 'activating', 'authorized', 'verifying'].includes(
+        current.status,
+      ),
+  );
   const [error, setError] = useState('');
   const changed = brief.trim() !== current?.brief;
-  async function send(action: string, extra: object = {}) {
+  const display = busy ?? (current && !changed ? progress : null);
+  async function send(action: keyof typeof pendingActions, extra: object = {}) {
     if (busy) return;
-    setBusy(true);
+    const [title, detail, stage] = pendingActions[action];
+    setBusy({
+      title,
+      detail,
+      stage,
+      since: new Date().toISOString(),
+      active: true,
+      attention: false,
+      runId: undefined,
+    });
+    document.getElementById('alpha')?.scrollIntoView({ block: 'start' });
+    notifyAlphaChange();
     setError('');
     try {
       const response = await fetch('/api/alpha', {
@@ -126,9 +178,10 @@ export function AlphaPanel({
         throw new Error(
           (await response.json()).error?.message ?? 'The action was refused.',
         );
+      notifyAlphaChange();
       location.reload();
     } catch (e) {
-      setBusy(false);
+      setBusy(null);
       setError(
         e instanceof Error ? e.message : 'Refresh to check this request.',
       );
@@ -137,23 +190,8 @@ export function AlphaPanel({
   const status = current?.status;
   const editable =
     !status || ['draft', 'question', 'proposal'].includes(status);
-  if (!open)
-    return (
-      <Button disabled={!ready} onClick={() => setOpen(true)}>
-        Start from a brief
-      </Button>
-    );
-  return (
-    <section
-      className="owner-panel alpha-plan"
-      id="alpha"
-      aria-label="Alpha plan"
-      inert={!ready || busy}
-    >
-      <div className="section-heading">
-        <h2>Alpha plan</h2>
-        <small>{status ?? 'New brief'}</small>
-      </div>
+  const planDocument = (
+    <div className="alpha-details">
       {current?.reason && (
         <p>
           <strong>Change requested</strong> · {current.reason}
@@ -208,7 +246,7 @@ export function AlphaPanel({
           <strong>{a.question}</strong> {a.answer}
         </p>
       ))}
-      {current?.message && <p role="status">{current.message}</p>}
+
       {status === 'question' && current?.question && !changed && (
         <>
           <label>
@@ -231,42 +269,40 @@ export function AlphaPanel({
           </Button>
         </>
       )}
-      {(status === 'draft' || status === 'planning') && !changed && (
-        <>
-          {!available ? (
-            <p>
-              Configure local execution and select a signed-in Codex
-              subscription to generate a proposal.
-            </p>
-          ) : null}
-          {status === 'planning' && (
-            <p>
-              Planning call reserved. Refresh to check its outcome. If
-              interrupted, wait 150 seconds before explicitly retrying.
-            </p>
-          )}
-          <label>
-            <input
-              type="checkbox"
-              checked={consent}
-              disabled={!available}
-              onChange={(e) => setConsent(e.target.checked)}
-            />{' '}
-            Allow one read-only Codex call using my ChatGPT subscription. Share
-            this brief, answers, project memory, the committed index.html,
-            approved test command and any previous scope and change request.
-            Remaining quota is unknown. No paid fallback.
-          </label>
-          <Button
-            disabled={!available || !consent}
-            onClick={() => send('generate', { consent })}
-          >
-            {status === 'planning'
-              ? 'Retry interrupted request'
-              : 'Generate proposal'}
-          </Button>
-        </>
-      )}
+      {(status === 'draft' || (status === 'planning' && !progress?.active)) &&
+        !changed && (
+          <>
+            {!available ? (
+              <p>
+                Configure local execution and select a signed-in Codex
+                subscription to generate a proposal.
+              </p>
+            ) : null}
+            {status === 'planning' && (
+              <p>Retrying uses another subscription call.</p>
+            )}
+            <label>
+              <input
+                type="checkbox"
+                checked={consent}
+                disabled={!available}
+                onChange={(e) => setConsent(e.target.checked)}
+              />{' '}
+              Allow one read-only Codex call using my ChatGPT subscription.
+              Share this brief, answers, project memory, the committed
+              index.html, approved test command and any previous scope and
+              change request. Remaining quota is unknown. No paid fallback.
+            </label>
+            <Button
+              disabled={!available || !consent}
+              onClick={() => send('generate', { consent })}
+            >
+              {status === 'planning'
+                ? 'Retry interrupted request'
+                : 'Generate proposal'}
+            </Button>
+          </>
+        )}
       {current?.calls ? (
         <small>
           {current.calls} planning request{current.calls === 1 ? '' : 's'} ·{' '}
@@ -310,43 +346,89 @@ export function AlphaPanel({
           </p>
         </>
       )}
-      {current?.status === 'proposal' && !changed && (
-        <>
-          <p>
-            Approve this exact scope to start the ordered backlog. Changed
-            permissions or a failed attempt will stop automatic work. Merging
-            stays with you.
-          </p>
-          <Button
-            disabled={!available}
-            onClick={() => send('approve', { proposalId: current.proposalId })}
-          >
-            {current.replaces
-              ? 'Approve change and start'
-              : 'Approve and start'}
-          </Button>
-          <Button variant="secondary" onClick={() => send('save', { brief })}>
-            Return to draft
-          </Button>
-        </>
-      )}
-      {current?.backlogId && <a href={'#' + current.backlogId}>View backlog</a>}
-      {current &&
-        ['running', 'activating', 'authorized'].includes(current.status) && (
-          <Button variant="secondary" onClick={() => send('pause')}>
-            Pause and withdraw approval
+    </div>
+  );
+  if (!open)
+    return (
+      <Button disabled={!ready} onClick={() => setOpen(true)}>
+        Start from a brief
+      </Button>
+    );
+  return (
+    <section
+      className="owner-panel alpha-plan"
+      id="alpha"
+      aria-label="Alpha plan"
+    >
+      <div className="section-heading">
+        <h2>Alpha plan</h2>
+        {!display && <small>{status ?? 'New brief'}</small>}
+      </div>
+      {display && <AlphaProgress progress={display} />}
+      {error && <p role="alert">{error}</p>}
+      <div
+        className="alpha-details"
+        inert={!ready || !!busy}
+        aria-busy={!!busy}
+      >
+        {current?.message && current.message !== display?.detail && (
+          <p role="status">{current.message}</p>
+        )}
+        {current?.backlogId ? (
+          <details>
+            <summary>Approved plan and requirements</summary>
+            {planDocument}
+          </details>
+        ) : (
+          planDocument
+        )}
+        {current?.status === 'proposal' && !changed && (
+          <>
+            <p>
+              Approve this exact scope to start the ordered backlog. Changed
+              permissions or a failed attempt will stop automatic work. Merging
+              stays with you.
+            </p>
+            <Button
+              disabled={!available}
+              onClick={() =>
+                send('approve', { proposalId: current.proposalId })
+              }
+            >
+              {current.replaces
+                ? 'Approve change and start'
+                : 'Approve and start'}
+            </Button>
+            <Button variant="secondary" onClick={() => send('save', { brief })}>
+              Return to draft
+            </Button>
+          </>
+        )}
+        {current?.backlogId && (
+          <a href={'#' + current.backlogId}>View backlog</a>
+        )}
+        {current &&
+          ['running', 'activating', 'authorized'].includes(current.status) && (
+            <Button variant="secondary" onClick={() => send('pause')}>
+              Pause and withdraw approval
+            </Button>
+          )}
+        {editable && current && !current.replaces && (
+          <Button variant="quiet" onClick={() => send('discard')}>
+            Discard draft
           </Button>
         )}
-      {editable && current && !current.replaces && (
-        <Button variant="quiet" onClick={() => send('discard')}>
-          Discard draft
-        </Button>
-      )}
-      {current && (
-        <AlphaReview record={current} evidence={evidence} previous={previous} />
-      )}
-      {busy && <p role="status">Saving…</p>}
-      {error && <p role="alert">{error}</p>}
+        {current &&
+          !['activating', 'authorized', 'running', 'verifying'].includes(
+            current.status,
+          ) && (
+            <AlphaReview
+              record={current}
+              evidence={evidence}
+              previous={previous}
+            />
+          )}
+      </div>
     </section>
   );
 }

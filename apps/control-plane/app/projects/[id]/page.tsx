@@ -1,6 +1,7 @@
 import { readEvidence } from '../../../src/application/alpha-verification';
 import { alphaRevision } from '../../../src/application/alpha-plans';
 import { isAlphaBacklog } from '@agentos/core';
+import { projectProgress } from '../../../src/ui/alpha-progress-model';
 import { AlphaPanel } from '../../../src/ui/alpha-plan';
 import { readAlpha, alphaProject } from '../../../src/application/alpha-plans';
 import { localExecutionReadiness } from '../../../src/application/setup-readiness';
@@ -86,6 +87,14 @@ export default async function ProjectDetailPage({
   const chain = alpha?.finalRunId
     ? (await controlPlaneService().getRun(alpha.finalRunId)).chain
     : undefined;
+  const progress = alpha
+    ? await projectProgress(
+        controlPlaneService(),
+        alpha,
+        backlogs,
+        project.recentRuns,
+      )
+    : null;
   const setup = '/setup?projectId=' + encodeURIComponent(project.id);
   const runCountLabel =
     project.runCount === 1 ? '1 run' : `${project.runCount} runs`;
@@ -106,6 +115,7 @@ export default async function ProjectDetailPage({
         titleId="project-detail-title"
       />
       <AlphaPanel
+        progress={progress}
         timeZone={timeZone}
         projectId={project.id}
         record={alpha}
@@ -140,6 +150,7 @@ export default async function ProjectDetailPage({
           )}
         </div>
         <StartRunForm
+          label={progress?.active ? 'Start a separate run' : 'Start a run'}
           configured={project.latestRevision !== undefined}
           projectId={project.id}
           {...(project.drifted === true &&

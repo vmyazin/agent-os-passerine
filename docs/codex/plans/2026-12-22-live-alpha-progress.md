@@ -10,7 +10,7 @@
 
 ## Steps
 
-- [ ] Exercise scoped and concurrent claims in `control-plane-service.test.ts` and implement the approval path. Run the service and alpha suites with Vitest.
-- [ ] Test progress states, then integrate both pages and the shared component. Run `pnpm test`, `pnpm typecheck`, `pnpm lint` and `pnpm format:check`.
-- [ ] Exercise the real approval route without a scheduler tick, with synthetic providers. Run `pnpm test:alpha` and `pnpm test:e2e` on the isolated server copy.
-- [ ] Preserve local records, restart the signed-in server, and verify both pages and executor availability without submitting another brief.
+- [x] Exercise scoped and concurrent claims in `control-plane-service.test.ts` and implement the approval path. Run the service and alpha suites with Vitest.
+- [x] Test progress states, then integrate both pages and the shared component. Run `pnpm test`, `pnpm typecheck`, `pnpm lint` and `pnpm format:check`.
+- [x] Exercise the real approval route without a scheduler tick, with synthetic providers. Run `pnpm test:alpha` and `pnpm test:e2e` on the isolated server copy.
+- [x] Preserve local records, restart the signed-in server, and verify both pages and executor availability without submitting another brief.
