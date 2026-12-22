@@ -99,9 +99,21 @@ export function POST(request: Request) {
             requireSessionAuthentication(request).login,
           );
           break;
-        case 'approve':
-          await approveAlpha(repo, service, id, input);
+        case 'approve': {
+          const queue = await approveAlpha(repo, service, id, input);
+          if (queue) {
+            try {
+              await service.advanceBacklogs(id, queue);
+            } catch {
+              // The approval is already durable. A later sweep can safely
+              // reclaim an interrupted dispatch with the same task key.
+              console.warn(
+                'Initial alpha dispatch interrupted. Recovery will retry.',
+              );
+            }
+          }
           break;
+        }
         case 'pause':
           await pauseAlpha(repo, id, input);
           break;

@@ -25,32 +25,40 @@ export async function approveAlpha(
   load: (record: AlphaRecord) => Promise<AlphaSource> = async (record) =>
     (await alphaContext(repo, service, id, record)).source,
 ) {
-  await alphaChange(repo, id, 'approve', input, async (current) => {
-    if (
-      current?.status !== 'proposal' ||
-      current.id !== input.proposalId ||
-      current.proposalId !== current.id ||
-      !current.source ||
-      !current.plan ||
-      !current.expiresAt ||
-      Date.parse(current.expiresAt) <= Date.now() ||
-      current.totalMicrodollars === null
-    )
-      alphaConflict('Review the latest proposal before approving.');
-    const source = await load(current);
-    if (canonicalJsonValue(source) !== canonicalJsonValue(current.source))
-      alphaConflict(
-        'Source, worker or decisions changed. Generate an updated proposal.',
-      );
-    parseAlphaPlan(current.plan, source.available);
-    return {
-      ...current,
-      status: 'activating',
-      approvedId: current.id,
-      backlogId: alphaBacklogId(current.id),
-    };
-  });
+  const { changed } = await alphaChange(
+    repo,
+    id,
+    'approve',
+    input,
+    async (current) => {
+      if (
+        current?.status !== 'proposal' ||
+        current.id !== input.proposalId ||
+        current.proposalId !== current.id ||
+        !current.source ||
+        !current.plan ||
+        !current.expiresAt ||
+        Date.parse(current.expiresAt) <= Date.now() ||
+        current.totalMicrodollars === null
+      )
+        alphaConflict('Review the latest proposal before approving.');
+      const source = await load(current);
+      if (canonicalJsonValue(source) !== canonicalJsonValue(current.source))
+        alphaConflict(
+          'Source, worker or decisions changed. Generate an updated proposal.',
+        );
+      parseAlphaPlan(current.plan, source.available);
+      return {
+        ...current,
+        status: 'activating',
+        approvedId: current.id,
+        backlogId: alphaBacklogId(current.id),
+      };
+    },
+  );
   await recoverActivation(repo, service, id);
+  // A replay may repair activation, but cannot advance a later task.
+  return changed ? alphaBacklogId(input.proposalId) : null;
 }
 
 async function bind(

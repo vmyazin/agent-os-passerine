@@ -217,6 +217,11 @@ it.each(['binding', 'queue', 'item', 'grant', 'activation'] as const)(
     expect((await readAlpha(repo, id))?.status).toBe('running');
   },
 );
+it('returns a scoped start only for the first approval', async () => {
+  const { approve, record } = await proposal();
+  expect(await approve()).toBe(alphaBacklogId(record.id));
+  expect(await approve()).toBeNull();
+});
 it('rejects a double approval from a stale tab', async () => {
   const { repo, id, service, record, approve } = await proposal();
   const results = await Promise.allSettled([

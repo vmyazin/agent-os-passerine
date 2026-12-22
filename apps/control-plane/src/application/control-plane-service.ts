@@ -2812,12 +2812,22 @@ export class ControlPlaneService {
    * concurrently: the dispatch key is deterministic and the attach is a CAS,
    * so a second pass over the same state creates nothing.
    */
-  async advanceBacklogs(projectId: string): Promise<void> {
-    const backlogs = await this.repository.listBacklogs(
-      persistenceId('project', projectId),
-      { limit: 100 },
-    );
+  async advanceBacklogs(
+    projectId: string,
+    onlyBacklogId?: string,
+  ): Promise<void> {
+    const project = persistenceId('project', projectId);
+    // An approval may only wake its own queue, even beyond the first page.
+    const backlogs =
+      onlyBacklogId === undefined
+        ? await this.repository.listBacklogs(project, { limit: 100 })
+        : [
+            await this.repository.getBacklog(
+              persistenceId('backlog', onlyBacklogId),
+            ),
+          ];
     for (const backlog of backlogs) {
+      if (!backlog || backlog.projectId !== project) continue;
       if (backlog.status === 'completed') continue;
       if (isAlphaBacklog(backlog.id) && backlog.status === 'active') {
         const alpha = asObject(

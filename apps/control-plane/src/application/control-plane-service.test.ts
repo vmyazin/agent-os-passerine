@@ -2943,6 +2943,32 @@ runtime: { provider: local }
     return { repository, service, applied, backlog };
   };
 
+  it('starts only the selected queue and shares its claim with the recovery sweep', async () => {
+    const { service, applied, backlog, repository } = await configured();
+    const other = await service.createBacklog('backlog-2', {
+      projectId: applied.projectId,
+      title: 'Other',
+      items: [{ title: 'Wait', description: 'Not approved here' }],
+    });
+    await service.advanceBacklogs(applied.projectId, backlog.id);
+    const queues = await service.listBacklogs(applied.projectId);
+    expect(queues.find((q) => q.id === other.id)?.items[0]?.status).toBe(
+      'pending',
+    );
+    expect(
+      queues.find((q) => q.id === backlog.id)?.items[0]?.runId,
+    ).toBeTruthy();
+    await Promise.all([
+      service.advanceBacklogs(applied.projectId, other.id),
+      service.advanceBacklogs(applied.projectId),
+    ]);
+    expect(
+      await repository.listRuns({
+        projectId: persistenceId('project', applied.projectId),
+      }),
+    ).toHaveLength(2);
+  });
+
   it('reclaims a dispatch interrupted before run creation exactly once', async () => {
     const { service, applied, backlog, repository } = await configured();
     const id = persistenceId('backlog', backlog.id);

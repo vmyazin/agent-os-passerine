@@ -161,8 +161,13 @@ export async function alphaBrowser({ root, env, repo }) {
     }
     assert.equal(approvals.size, record.replaces ? 2 : 1);
     const items = await repo.listBacklogItems(record.backlogId);
+    assert.ok(
+      items[0]?.runId,
+      'Approval must attach the first run without a sweep',
+    );
+    assert.equal(items[0].attempts.length, 1);
     for (const [i, item] of items.entries()) {
-      await sweep();
+      if (i > 0) await sweep();
       const run = await until(async () => {
         const live = (await repo.listBacklogItems(record.backlogId)).find(
           (t) => t.id === item.id,
