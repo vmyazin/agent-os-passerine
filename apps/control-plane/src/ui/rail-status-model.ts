@@ -8,9 +8,11 @@ import type {
 export function countInboxAttention(
   approvals: readonly ApprovalProjection[],
   messages: readonly InboxProjection[],
+  alphaDecisions: readonly { projectId: string }[] = [],
 ): number {
   return (
     approvals.length +
+    new Set(alphaDecisions.map((d) => d.projectId)).size +
     messages.filter((message) => message.status === 'pending').length
   );
 }

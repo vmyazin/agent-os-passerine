@@ -1,3 +1,6 @@
+import { AlphaPanel } from '../../../src/ui/alpha-plan';
+import { readAlpha, alphaProject } from '../../../src/application/alpha-plans';
+import { localExecutionReadiness } from '../../../src/application/setup-readiness';
 // app/projects/[id]/page.tsx
 import { projectBrief } from '../../../src/application/supervision';
 import { repositoryFromEnv } from '../../../src/persistence/repository-factory';
@@ -53,10 +56,11 @@ export default async function ProjectDetailPage({
     controlPlaneService().listBacklogs(project.id),
     loadUserTimeZone(session.login),
   ]);
-  const [brief, models, waitingRunIds] = await Promise.all([
+  const [brief, models, waitingRunIds, alpha] = await Promise.all([
     projectBrief(repositoryFromEnv(), project.id, backlogs),
     controlPlaneService().getRunModelSettings(),
     controlPlaneService().waitingRunIds(project.id),
+    readAlpha(repositoryFromEnv(), alphaProject(project.id)),
   ]);
   const setup = '/setup?projectId=' + encodeURIComponent(project.id);
   const runCountLabel =
@@ -76,6 +80,16 @@ export default async function ProjectDetailPage({
         description={project.binding}
         title={project.name}
         titleId="project-detail-title"
+      />
+      <AlphaPanel
+        projectId={project.id}
+        record={alpha}
+        available={
+          !!brief.config &&
+          !localExecutionReadiness(process.env).preview &&
+          models.options.some((m) => m.id === 'codex/chatgpt' && m.available) &&
+          (!models.selectedId || models.selectedId === 'codex/chatgpt')
+        }
       />
       <Decisions
         projectId={project.id}

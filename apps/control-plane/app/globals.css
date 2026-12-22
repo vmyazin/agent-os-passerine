@@ -2805,3 +2805,50 @@ button.dialog-close {
     max-height: 14rem;
   }
 }
+
+.alpha-plan,
+.alpha-details,
+.alpha-mile {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.alpha-plan {
+  scroll-margin-top: 20px;
+}
+.alpha-plan :is(h2, h3, p, ol) {
+  margin: 0;
+}
+.alpha-plan :is(button, small) {
+  justify-self: start;
+}
+.alpha-plan small {
+  color: var(--ink-secondary);
+}
+.alpha-plan textarea {
+  resize: vertical;
+  min-height: 70px;
+}
+.alpha-plan label:has(input[type='checkbox']) {
+  display: block;
+}
+.alpha-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+}
+.alpha-mile {
+  border-left: 3px solid var(--signal-violet);
+  padding: 4px 16px;
+}
+.alpha-plan details > div {
+  margin-top: 12px;
+}
+.alpha-plan li {
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+.alpha-plan [role='alert'] {
+  color: var(--danger-ink);
+}

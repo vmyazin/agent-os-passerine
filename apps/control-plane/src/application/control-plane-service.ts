@@ -535,6 +535,7 @@ export interface RunNotificationProjection {
 }
 
 export interface InboxDigest {
+  readonly alphaDecisions?: readonly import('@agentos/core').AlphaDecision[];
   readonly approvals: readonly InboxApprovalItem[];
   readonly messages: readonly (InboxProjection & {
     readonly projectName?: string;
@@ -3443,7 +3444,11 @@ export class ControlPlaneService {
     const { approvals, messages } = await this.repository.listPendingInbox(
       this.clock(),
     );
-    return approvals.length + messages.length;
+    return (
+      approvals.length +
+      messages.length +
+      (await this.repository.listPendingAlphaDecisions()).length
+    );
   }
 
   async waitingRunIds(projectId?: string): Promise<ReadonlySet<string>> {
@@ -3465,6 +3470,12 @@ export class ControlPlaneService {
     }
   }
 
+  private async alphaAttention(projectId?: string) {
+    const alphaDecisions = await this.repository.listPendingAlphaDecisions(
+      projectId === undefined ? undefined : persistenceId('project', projectId),
+    );
+    return alphaDecisions.length ? { alphaDecisions } : {};
+  }
   /** Recent history plus every actionable decision, even for older runs. */
   async inboxDigest(
     limit = 50,
@@ -3604,6 +3615,7 @@ export class ControlPlaneService {
     const byNewest = (a: { createdAt: string }, b: { createdAt: string }) =>
       b.createdAt.localeCompare(a.createdAt);
     return {
+      ...(await this.alphaAttention(projectId)),
       approvals: [...approvals].sort(byNewest),
       messages: withPending(
         pages.flatMap((page) => page.messages),

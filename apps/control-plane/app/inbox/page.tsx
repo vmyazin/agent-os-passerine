@@ -26,6 +26,7 @@ export default async function InboxPage({
   const pendingCount = countInboxAttention(
     digest.approvals.filter((approval) => approval.status === 'pending'),
     digest.messages,
+    digest.alphaDecisions,
   );
   const isEmpty =
     digest.messages.length === 0 &&
@@ -49,10 +50,29 @@ export default async function InboxPage({
         basePath="/inbox"
         projects={projects}
       />
+      {digest.alphaDecisions?.length ? (
+        <div className="pulse-list">
+          {digest.alphaDecisions.map((item) => (
+            <a
+              key={item.projectId}
+              href={
+                '/projects/' + encodeURIComponent(item.projectId) + '#alpha'
+              }
+            >
+              <small>
+                {projects.find((p) => p.id === item.projectId)?.name} · Alpha
+              </small>
+              <strong>{item.message}</strong>
+            </a>
+          ))}
+        </div>
+      ) : null}
       {isEmpty ? (
-        <EmptyState title="Inbox clear">
-          Nothing needs your attention right now.
-        </EmptyState>
+        digest.alphaDecisions?.length ? null : (
+          <EmptyState title="Inbox clear">
+            Nothing needs your attention right now.
+          </EmptyState>
+        )
       ) : (
         <InboxView
           digest={digest}

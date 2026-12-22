@@ -74,7 +74,7 @@ export default async function HomePage() {
         <MetricCard
           label="Needs a reply"
           href="/inbox"
-          value={attention.length}
+          value={attention.length + (digest.alphaDecisions?.length ?? 0)}
           detail="Approvals and questions"
         />
         <MetricCard
@@ -91,9 +91,20 @@ export default async function HomePage() {
             <a href="/inbox">Inbox</a>
           </div>
           <div className="pulse-list">
-            {!attention.length && !failed.length && (
-              <p>No open questions or recent failures.</p>
-            )}
+            {digest.alphaDecisions?.map((item) => (
+              <a
+                key={item.projectId}
+                href={
+                  '/projects/' + encodeURIComponent(item.projectId) + '#alpha'
+                }
+              >
+                <small>{names.get(item.projectId)} · Alpha</small>
+                <strong>{item.message}</strong>
+              </a>
+            ))}
+            {!digest.alphaDecisions?.length &&
+              !attention.length &&
+              !failed.length && <p>No open questions or recent failures.</p>}
             {attention.map((item) => (
               <a
                 key={item.id}

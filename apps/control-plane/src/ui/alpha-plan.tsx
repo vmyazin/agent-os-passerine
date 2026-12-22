@@ -1,0 +1,275 @@
+'use client';
+import { useState, useSyncExternalStore } from 'react';
+import type { AlphaRecord, AlphaPlan } from '@agentos/core';
+import { Button } from './button';
+
+const subscribe = () => () => {};
+export function PlanDetails({ plan }: { plan: AlphaPlan }) {
+  return (
+    <div className="alpha-details">
+      <h3>{plan.summary}</h3>
+      <div className="alpha-columns">
+        <div>
+          <strong>Assumptions</strong>
+          <p>{plan.assumptions.join(' · ') || 'None'}</p>
+        </div>
+        <div>
+          <strong>Out of scope</strong>
+          <p>{plan.exclusions.join(' · ') || 'None'}</p>
+        </div>
+      </div>
+      {plan.milestones.map((m, i) => (
+        <div key={m.id} className="alpha-mile">
+          <p className="eyebrow">Milestone {i + 1}</p>
+          <h3>{m.title}</h3>
+          {plan.journeys
+            .filter((j) => m.journeyIds.includes(j.id))
+            .map((j) => (
+              <div key={j.id}>
+                <strong>{j.outcome}</strong>
+                <p>Try it with {j.sample}</p>
+                {j.manual ? (
+                  <p>
+                    Manual check · {j.manual.procedure} → {j.manual.expected}
+                  </p>
+                ) : (
+                  <ol>
+                    {j.steps.map((s, n) => (
+                      <li key={n}>
+                        {s.action === 'click'
+                          ? 'Click ' + s.label
+                          : s.action === 'expect'
+                            ? 'Expect ' + s.label + ' to show “' + s.value + '”'
+                            : 'Enter “' + s.value + '” in ' + s.label}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            ))}
+        </div>
+      ))}
+      <details>
+        <summary>
+          Inspect {plan.tasks.length} ordered tasks and file permissions
+        </summary>
+        {plan.tasks.map((t, i) => (
+          <div key={t.id}>
+            <strong>
+              {i + 1}. {t.title}
+            </strong>
+            <p>{t.description}</p>
+            <p>
+              <code>{t.path}</code> must contain <code>{t.contains}</code> ·{' '}
+              {t.after.length
+                ? 'After ' +
+                  t.after
+                    .map((id) => plan.tasks.find((a) => a.id === id)?.title)
+                    .join(', ')
+                : 'No prerequisites'}
+            </p>
+          </div>
+        ))}
+      </details>
+    </div>
+  );
+}
+export function AlphaPanel({
+  projectId,
+  record,
+  available,
+}: {
+  projectId: string;
+  record: AlphaRecord | null;
+  available: boolean;
+}) {
+  const ready = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
+  const current = record?.status === 'discarded' ? null : record;
+  const [open, setOpen] = useState(!!current);
+  const [brief, setBrief] = useState(current?.brief ?? '');
+  const [answer, setAnswer] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const changed = brief.trim() !== current?.brief;
+  async function send(action: string, extra: object = {}) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/alpha', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          revision: record?.revision ?? 0,
+          key: crypto.randomUUID(),
+          action,
+          ...extra,
+        }),
+      });
+      if (!response.ok)
+        throw new Error(
+          (await response.json()).error?.message ?? 'The action was refused.',
+        );
+      location.reload();
+    } catch (e) {
+      setBusy(false);
+      setError(
+        e instanceof Error ? e.message : 'Refresh to check this request.',
+      );
+    }
+  }
+  const status = current?.status;
+  const editable =
+    !status || ['draft', 'question', 'proposal'].includes(status);
+  if (!open)
+    return (
+      <Button disabled={!ready} onClick={() => setOpen(true)}>
+        Start from a brief
+      </Button>
+    );
+  return (
+    <section
+      className="owner-panel alpha-plan"
+      id="alpha"
+      aria-label="Alpha plan"
+      inert={!ready || busy}
+    >
+      <div className="section-heading">
+        <h2>Alpha plan</h2>
+        <small>{status ?? 'New brief'}</small>
+      </div>
+      {editable ? (
+        <>
+          <label>
+            Project brief
+            <textarea
+              value={brief}
+              rows={4}
+              maxLength={4000}
+              placeholder="Who is this for? What should they be able to do? What can wait?"
+              onChange={(e) => {
+                setBrief(e.target.value);
+                setConsent(false);
+              }}
+            />
+          </label>
+          {changed && (
+            <Button
+              disabled={!brief.trim()}
+              onClick={() => send('save', { brief })}
+            >
+              Save draft
+            </Button>
+          )}
+        </>
+      ) : (
+        <p>{current?.brief}</p>
+      )}
+      {current?.answers.map((a, i) => (
+        <p key={i}>
+          <strong>{a.question}</strong> {a.answer}
+        </p>
+      ))}
+      {current?.message && <p role="status">{current.message}</p>}
+      {status === 'question' && current?.question && !changed && (
+        <>
+          <label>
+            {current.question.question}
+            <textarea
+              value={answer}
+              onChange={(e) => setAnswer(e.target.value)}
+              maxLength={1000}
+            />
+          </label>
+          <p>
+            {current.question.impact} Suggested answer ·{' '}
+            {current.question.suggestion}
+          </p>
+          <Button
+            disabled={!answer.trim()}
+            onClick={() => send('answer', { answer })}
+          >
+            Save answer
+          </Button>
+        </>
+      )}
+      {(status === 'draft' || status === 'planning') && !changed && (
+        <>
+          {!available ? (
+            <p>
+              Configure local execution and select a signed-in Codex
+              subscription to generate a proposal.
+            </p>
+          ) : null}
+          {status === 'planning' && (
+            <p>
+              Planning call reserved. Refresh to check its outcome. If
+              interrupted, wait 150 seconds before explicitly retrying.
+            </p>
+          )}
+          <label>
+            <input
+              type="checkbox"
+              checked={consent}
+              disabled={!available}
+              onChange={(e) => setConsent(e.target.checked)}
+            />{' '}
+            Allow one read-only Codex call using my ChatGPT subscription. Share
+            this brief, answers, project memory, the current index.html and
+            approved test command. Remaining quota is unknown. No paid fallback.
+          </label>
+          <Button
+            disabled={!available || !consent}
+            onClick={() => send('generate', { consent })}
+          >
+            {status === 'planning'
+              ? 'Retry interrupted request'
+              : 'Generate proposal'}
+          </Button>
+        </>
+      )}
+      {current?.calls ? (
+        <small>
+          {current.calls} planning request{current.calls === 1 ? '' : 's'} ·{' '}
+          {current.usage
+            ? 'Last reported usage ' +
+              current.usage.inputTokens +
+              ' input and ' +
+              current.usage.outputTokens +
+              ' output tokens'
+            : 'Usage unknown'}
+        </small>
+      ) : null}
+      {!changed && current?.plan && current.source && (
+        <>
+          <PlanDetails plan={current.plan} />
+          <p>
+            Codex · ChatGPT subscription · {current.source.command} · one
+            attempt per task
+          </p>
+          <p>
+            {current.source.branch} · <code>{current.source.sha}</code>
+          </p>
+          <p>
+            Policy limits · ${current.source.perTaskMicrodollars / 1000000} per
+            task · ${(current.totalMicrodollars ?? 0) / 1000000} total · expires{' '}
+            {current.expiresAt}
+          </p>
+        </>
+      )}
+      {editable && current && !current.replaces && (
+        <Button variant="quiet" onClick={() => send('discard')}>
+          Discard draft
+        </Button>
+      )}
+      {busy && <p role="status">Saving…</p>}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}

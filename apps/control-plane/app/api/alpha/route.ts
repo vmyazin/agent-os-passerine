@@ -1,0 +1,77 @@
+import { z } from 'zod';
+import { persistenceId } from '@agentos/core';
+import { handleApi } from '../../../src/http/api';
+import { requireSessionAuthentication } from '../../../src/http/authenticated';
+import { repositoryFromEnv } from '../../../src/persistence/repository-factory';
+import { controlPlaneService } from '../../../src/application/runtime';
+import {
+  alphaChange,
+  alphaConflict,
+  saveBrief,
+} from '../../../src/application/alpha-plans';
+import {
+  answerAlpha,
+  generateAlpha,
+} from '../../../src/application/alpha-planning';
+import { alphaContext } from '../../../src/application/alpha-source';
+
+const base = {
+  projectId: z.string().min(1).max(200),
+  key: z.uuid(),
+  revision: z.number().int().nonnegative(),
+};
+const body = z.discriminatedUnion('action', [
+  z.strictObject({
+    ...base,
+    action: z.literal('save'),
+    brief: z.string().trim().min(1).max(4000),
+  }),
+  z.strictObject({
+    ...base,
+    action: z.literal('generate'),
+    consent: z.literal(true),
+  }),
+  z.strictObject({
+    ...base,
+    action: z.literal('answer'),
+    answer: z.string().trim().min(1).max(1000),
+  }),
+  z.strictObject({ ...base, action: z.literal('discard') }),
+]);
+
+export function POST(request: Request) {
+  return handleApi(
+    request,
+    { authorize: () => requireSessionAuthentication(request), body },
+    async (input) => {
+      const repo = repositoryFromEnv(),
+        id = persistenceId('project', input.projectId);
+      const service = controlPlaneService();
+      switch (input.action) {
+        case 'save':
+          await saveBrief(repo, id, input);
+          break;
+        case 'generate':
+          await generateAlpha(repo, id, input, (current) =>
+            alphaContext(repo, service, id, current),
+          );
+          break;
+        case 'answer':
+          await answerAlpha(repo, id, input);
+          break;
+        case 'discard':
+          await alphaChange(repo, id, input.action, input, (current) => {
+            if (
+              !current ||
+              current.replaces ||
+              !['draft', 'proposal', 'question'].includes(current.status)
+            )
+              alphaConflict('This draft cannot be discarded.');
+            return { ...current, status: 'discarded' };
+          });
+          break;
+      }
+      return { saved: true };
+    },
+  );
+}
