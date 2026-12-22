@@ -52,7 +52,8 @@ export function PlanDetails({ plan }: { plan: AlphaPlan }) {
       ))}
       <details>
         <summary>
-          Inspect {plan.tasks.length} ordered tasks and file permissions
+          Inspect {plan.tasks.length} ordered{' '}
+          {plan.tasks.length === 1 ? 'task' : 'tasks'} and file permissions
         </summary>
         {plan.tasks.map((t, i) => (
           <div key={t.id}>
@@ -134,6 +135,13 @@ export function AlphaPanel({
     }
   }
   const status = current?.status;
+  const overBudget = !!(
+    current?.plan &&
+    current.source &&
+    current.totalMicrodollars &&
+    current.plan.tasks.length * current.source.perTaskMicrodollars >
+      current.totalMicrodollars
+  );
   const editable =
     !status || ['draft', 'question', 'proposal'].includes(status);
   if (!open)
@@ -253,8 +261,9 @@ export function AlphaPanel({
               onChange={(e) => setConsent(e.target.checked)}
             />{' '}
             Allow one read-only Codex call using my ChatGPT subscription. Share
-            this brief, answers, project memory, the current index.html and
-            approved test command. Remaining quota is unknown. No paid fallback.
+            this brief, answers, project memory, the committed index.html,
+            approved test command and any previous scope and change request.
+            Remaining quota is unknown. No paid fallback.
           </label>
           <Button
             disabled={!available || !consent}
@@ -282,11 +291,12 @@ export function AlphaPanel({
         <>
           <PlanDetails plan={current.plan} />
           <p>
-            Codex · ChatGPT subscription · {current.source.command} · one
-            attempt per task
+            Codex · ChatGPT subscription · quota unknown · baseline passed ·{' '}
+            {current.source.command} · one attempt per task
           </p>
           <p>
-            {current.source.branch} · <code>{current.source.sha}</code>
+            {current.source.parentBranch ?? current.source.branch} ·{' '}
+            <code>{current.source.sha}</code>
           </p>
           <p>
             Policy limits · ${current.source.perTaskMicrodollars / 1000000} per
@@ -302,18 +312,27 @@ export function AlphaPanel({
       )}
       {current?.status === 'proposal' && !changed && (
         <>
+          {overBudget && (
+            <p role="alert">
+              This plan exceeds the daily allowance. Narrow the brief and
+              generate a smaller proposal.
+            </p>
+          )}
           <p>
             Approve this exact scope to start the ordered backlog. Changed
             permissions or a failed attempt will stop automatic work. Merging
             stays with you.
           </p>
           <Button
-            disabled={!available}
+            disabled={!available || overBudget}
             onClick={() => send('approve', { proposalId: current.proposalId })}
           >
             {current.replaces
               ? 'Approve change and start'
               : 'Approve and start'}
+          </Button>
+          <Button variant="secondary" onClick={() => send('save', { brief })}>
+            Return to draft
           </Button>
         </>
       )}

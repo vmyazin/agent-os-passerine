@@ -122,6 +122,16 @@ export async function alphaChange<T extends Change>(
     record,
   );
   const immutable = created ? record : await alphaRevision(repo, id, record.id);
+  // A process may have stopped between the history write and the pointer
+  // update. A replay must never plan against inputs from another snapshot.
+  if (
+    !created &&
+    canonicalJsonValue({ ...record, updatedAt: immutable.updatedAt }) !==
+      canonicalJsonValue(immutable)
+  )
+    alphaConflict(
+      'The saved action has different inputs. Refresh and review the current plan.',
+    );
   if (
     !(await repo.saveProjectDocument(
       id,

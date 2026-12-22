@@ -34,6 +34,9 @@ export async function alphaBrowser({ root, env, repo }) {
     NODE_OPTIONS:
       '--import=' + pathToFileURL(resolve('scripts/trial-postgres.mjs')).href,
     NEXT_TELEMETRY_DISABLED: '1',
+    // The test drives the real reconciliation endpoint at each checkpoint.
+    // Disable Next's independent 10-second sweep during the restart trial.
+    AGENTOS_E2E_SEED: 'enabled',
     PASSERINE_TRIAL_DIR: root,
     AGENTOS_PUBLIC_URL: url,
     AGENTOS_SESSION_SECRET: secret(),
@@ -97,13 +100,16 @@ export async function alphaBrowser({ root, env, repo }) {
     await field('Allow one read-only').check();
     await action('Generate proposal');
   }
-  async function configure() {
+  async function baseline() {
     await field('Test command').waitFor();
     await page
       .getByRole('combobox', { name: 'Agent', exact: true })
       .selectOption('codex/chatgpt');
     await field('Allow this workspace').check();
     await button('Run baseline and configure').click();
+  }
+  async function configure() {
+    await baseline();
     await page.getByRole('link', { name: 'Open project' }).click();
     await page.waitForURL('**/projects/*');
     return page.url().split('/projects/')[1];
@@ -119,6 +125,20 @@ export async function alphaBrowser({ root, env, repo }) {
   async function advance(id, expected, restart = false) {
     const record = await current(id);
     assert.equal(record.status, 'running');
+    const approvals = new Set();
+    let snapshot = record;
+    while (snapshot) {
+      if (snapshot.approvedId) approvals.add(snapshot.approvedId);
+      snapshot = snapshot.previousId
+        ? (
+            await repo.getProjectDocument(
+              id,
+              'alpha:revision:' + snapshot.previousId,
+            )
+          )?.data
+        : null;
+    }
+    assert.equal(approvals.size, record.replaces ? 2 : 1);
     const items = await repo.listBacklogItems(record.backlogId);
     for (const [i, item] of items.entries()) {
       await sweep();
@@ -153,6 +173,21 @@ export async function alphaBrowser({ root, env, repo }) {
       expected,
       JSON.stringify([done.status, done.message]),
     );
+    const attempts = (await repo.listBacklogItems(record.backlogId)).map(
+      (item) => item.attempts.length,
+    );
+    assert.deepEqual(
+      attempts,
+      items.map(() => 1),
+    );
+    console.log(
+      'Scope approvals',
+      approvals.size,
+      'Planning requests',
+      record.calls,
+      'Task attempts',
+      attempts,
+    );
     return done;
   }
   try {
@@ -167,10 +202,15 @@ export async function alphaBrowser({ root, env, repo }) {
     await field('New project name').fill('invoices');
     await button('Create project').click();
     const id = await configure();
+    const invoiceStart = Date.now();
     await draft(
       'Create invoices for a client, calculate totals and mark them paid. Exclude PDF export and online payments.',
     );
     await field('How should tax').waitFor();
+    await page.goto('about:blank');
+    await stop();
+    await start();
+    assert.equal((await current(id)).status, 'question');
     const at = new Date().toISOString();
     await repo.createProject({
       id: 'other',
@@ -188,7 +228,7 @@ export async function alphaBrowser({ root, env, repo }) {
         updatedAt: at,
         completedAt: at,
       });
-    await page.goto('/');
+    await page.goto('/auth/local?returnTo=/');
     await page.getByText('How should tax affect the total?').waitFor();
     await page.goto('/inbox');
     await page.getByText('How should tax affect the total?').click();
@@ -225,6 +265,7 @@ export async function alphaBrowser({ root, env, repo }) {
     assert.equal((await repo.listBacklogs(id)).length, 1);
     await page.getByRole('link', { name: 'View backlog' }).waitFor();
     const delivery = await advance(id, 'manual', true);
+    console.log('Time to delivery review (ms)', Date.now() - invoiceStart);
     await page.goto('/');
     const panel = page.getByRole('region', { name: 'Alpha evidence' });
     await panel.getByText('Needs your test', { exact: true }).waitFor();
@@ -273,10 +314,20 @@ export async function alphaBrowser({ root, env, repo }) {
     );
     await page.goto('/projects/' + imported);
     await button('Start from a brief').click();
-    await field('Project brief').fill('Show unfinished items.');
+    const taskStart = Date.now();
+    await field('Project brief').fill(
+      'Add a way to show only unfinished tasks in this local task list. Keep the original list and completion behavior.',
+    );
     await action('Save draft');
     assert.ok(await button('Generate proposal').isDisabled());
     await page.goto('/setup?projectId=' + imported);
+    const restore = existing.breakBaseline();
+    await page.reload();
+    await baseline();
+    await page.getByText(/Baseline failed\./).waitFor();
+    assert.equal(await repo.getLatestConfigRevision(imported), undefined);
+    restore();
+    await page.reload();
     const tasks = await configure();
     assert.equal(tasks, imported);
     await generate();
@@ -302,7 +353,24 @@ export async function alphaBrowser({ root, env, repo }) {
     );
     await action('Approve and start');
     const feature = await advance(tasks, 'ready');
+    console.log('Time to feature review (ms)', Date.now() - taskStart);
     existing.verify(feature.finalSha);
+    const ref =
+      'refs/heads/' +
+      (await repo.getRun(feature.finalRunId)).output.publishedBranch;
+    existing.git('update-ref', ref, existing.sha, feature.finalSha);
+    await sweep();
+    const staleEvidence = await current(tasks);
+    assert.equal(staleEvidence.status, 'failed');
+    assert.match(staleEvidence.message, /revision or its evidence/);
+    existing.git('update-ref', ref, feature.finalSha, existing.sha);
+    await page.goto('/projects/' + tasks);
+    await action('Retry verification');
+    await sweep();
+    const rechecked = await current(tasks);
+    assert.equal(rechecked.status, 'ready');
+    assert.notEqual(rechecked.evidenceId, feature.evidenceId);
+    assert.equal(rechecked.finalSha, feature.finalSha);
     await page.goto('/');
     const taskPanel = page
       .locator('article.alpha-plan')

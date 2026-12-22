@@ -46,6 +46,23 @@ export async function seedTaskList(root) {
     localPath,
     sha,
     git,
+    breakBaseline() {
+      writeFileSync(
+        join(localPath, 'test/tasks.test.mjs'),
+        "throw new Error('Broken existing check');",
+      );
+      git('commit', '-qam', 'Simulate broken original tests');
+      return () => {
+        git(
+          'restore',
+          '--source=' + sha,
+          '--staged',
+          '--worktree',
+          'test/tasks.test.mjs',
+        );
+        git('update-ref', 'refs/heads/main', sha, git('rev-parse', 'HEAD'));
+      };
+    },
     verify(finalSha) {
       assert.equal(git('rev-parse', finalSha + '^'), sha);
       assert.equal(

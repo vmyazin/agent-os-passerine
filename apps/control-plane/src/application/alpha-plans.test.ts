@@ -365,3 +365,31 @@ it('rechecks the alpha grant at use time and passes only linked examples to the 
   await pauseAlpha(repo, id, { key: 'revoke', revision: active.revision });
   await expect(check()).rejects.toThrow(/changed/);
 });
+
+it('refuses to promote a stranded planning reservation after its source changes', async () => {
+  const { repo, id } = await fixture();
+  await saveBrief(repo, id, { key: 'd', brief: 'Quotes', revision: 0 });
+  const save = repo.saveProjectDocument.bind(repo);
+  const spy = vi
+    .spyOn(repo, 'saveProjectDocument')
+    .mockImplementation(async (...args) => {
+      if (args[1] === 'alpha:current') throw new Error('interrupted');
+      return save(...args);
+    });
+  const planner = vi.fn(async () => {
+    throw new Error('Unexpected call');
+  });
+  const generate = (sha: string) =>
+    generateAlpha(
+      repo,
+      id,
+      { key: 'g', revision: 1 },
+      async () => ({ source: { ...source, sha }, html: '', prior: null }),
+      planner,
+    );
+  await expect(generate(source.sha)).rejects.toThrow('interrupted');
+  spy.mockRestore();
+  await expect(generate('b'.repeat(40))).rejects.toMatchObject({ status: 409 });
+  expect(planner).not.toHaveBeenCalled();
+  expect((await readAlpha(repo, id))?.status).toBe('draft');
+});

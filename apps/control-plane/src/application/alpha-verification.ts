@@ -169,6 +169,27 @@ export async function verifyAlpha(
 ) {
   const current = await readAlpha(repo, id);
   if (!current) return;
+  if (current.status === 'ready' || current.status === 'manual') {
+    try {
+      await currentDelivery(repo, id, current);
+      if (!(await readEvidence(repo, id, current)))
+        alphaConflict('Missing evidence.');
+    } catch {
+      await alphaChange(
+        repo,
+        id,
+        'stale',
+        { key: randomUUID(), revision: current.revision },
+        () => ({
+          ...current,
+          status: 'failed',
+          message:
+            'The verified revision or its evidence is unavailable. Check the branch and configuration before retrying verification.',
+        }),
+      );
+    }
+    return;
+  }
   if (current.status === 'paused') {
     await settlePause(repo, id, current);
     return;
@@ -198,8 +219,11 @@ export async function verifyAlpha(
         ...current,
         status: 'paused',
         message:
-          'Delivery paused. ' +
-          (queue.pausedReason ?? 'Review the last attempt.'),
+          queue.pausedReason === 'chain_too_deep'
+            ? 'Merge the last delivery locally before requesting a new plan.'
+            : queue.pausedReason === 'delegation_changed'
+              ? 'The grant changed or expired. Review the completed work and request a fresh plan.'
+              : 'Delivery paused. Review the last task and request a scope change to authorize another attempt.',
       }),
     );
     return;

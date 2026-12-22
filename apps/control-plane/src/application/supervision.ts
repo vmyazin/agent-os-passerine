@@ -48,6 +48,7 @@ export async function projectBrief(
         ? {
             id: config.id,
             path: cfg.project.localPath,
+            codex: cfg.models.selected?.provider === 'codex',
             sha: config.repositorySha,
             commands: cfg.verification?.trustedTestCommands ?? [],
             limit: cfg.budgets.workflowMicrodollars,

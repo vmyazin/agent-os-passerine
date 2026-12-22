@@ -112,7 +112,9 @@ export default async function ProjectDetailPage({
           !!brief.config &&
           !localExecutionReadiness(process.env).preview &&
           models.options.some((m) => m.id === 'codex/chatgpt' && m.available) &&
-          (!models.selectedId || models.selectedId === 'codex/chatgpt')
+          (models.selectedId
+            ? models.selectedId === 'codex/chatgpt'
+            : brief.config.codex)
         }
       />
       <Decisions
@@ -305,8 +307,10 @@ export default async function ProjectDetailPage({
                 {view.paused === undefined ? null : (
                   <p className="backlog-paused">
                     {view.paused.sentence}{' '}
-                    {view.paused.action ??
-                      'Nothing else starts until you resume it, and the work already published stays where it is.'}
+                    {planned
+                      ? 'Use the alpha plan to review completed work and request changes.'
+                      : (view.paused.action ??
+                        'Nothing else starts until you resume it, and the work already published stays where it is.')}
                   </p>
                 )}
                 {!planned && (
