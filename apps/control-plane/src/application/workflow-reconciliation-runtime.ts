@@ -1,3 +1,4 @@
+import { verifyAlpha } from './alpha-verification';
 import { recoverActivation } from './alpha-activation';
 import { createNeonWorkflowReconciliationCursorStore } from '@agentos/adapters';
 import { repositoryFromEnv } from '../persistence/repository-factory';
@@ -25,6 +26,7 @@ export async function runConfiguredWorkflowReconciliation(): Promise<unknown> {
           const service = controlPlaneService();
           await recoverActivation(repository, service, projectId);
           await service.advanceBacklogs(projectId);
+          await verifyAlpha(repository, service, projectId);
         },
       },
     );

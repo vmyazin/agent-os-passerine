@@ -1,0 +1,361 @@
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
+import { z } from 'zod';
+import {
+  alphaCheckSchema,
+  alphaEvidenceSchema,
+  alphaOutcome,
+  evidenceKey,
+  parseAgentOsConfig,
+  parseAlphaPlan,
+  persistenceId,
+  type AlphaEvidence,
+  type AlphaRecord,
+  type DomainRepository,
+  type ProjectId,
+} from '@agentos/core';
+import {
+  alphaCheckout,
+  runGit,
+  assertContainedRepository,
+} from '@agentos/adapters';
+import { reviewRevision } from '../local-system/review';
+import { alphaChange, alphaConflict, readAlpha } from './alpha-plans';
+import { settlePause } from './alpha-activation';
+import { verifiedParent } from './alpha-source';
+import { runLocalBaseline } from './local-baseline';
+import type { ControlPlaneService } from './control-plane-service';
+
+export async function readEvidence(
+  repo: DomainRepository,
+  id: ProjectId,
+  record: AlphaRecord,
+) {
+  const { approvedId, finalSha, evidenceId, finalRunId } = record;
+  if (!approvedId || !finalSha || !evidenceId) return null;
+  const doc = await repo.getProjectDocument(
+    id,
+    evidenceKey(approvedId, finalSha, evidenceId),
+  );
+  const parsed = alphaEvidenceSchema.safeParse(doc?.data);
+  if (
+    doc?.revision !== 1 ||
+    !parsed.success ||
+    parsed.data.id !== evidenceId ||
+    parsed.data.proposalId !== approvedId ||
+    parsed.data.sha !== finalSha ||
+    parsed.data.runId !== finalRunId
+  )
+    alphaConflict('This delivery has no matching evidence.');
+  return parsed.data;
+}
+
+async function currentDelivery(
+  repo: DomainRepository,
+  id: ProjectId,
+  record: AlphaRecord,
+) {
+  const parent = await verifiedParent(repo, id, record);
+  const cfg = await repo.getLatestConfigRevision(id);
+  const root = process.env.AGENTOS_LOCAL_WORKSPACES_ROOT?.trim();
+  if (
+    !parent ||
+    !root ||
+    !cfg ||
+    !record.source ||
+    !record.plan ||
+    !record.approvedId ||
+    cfg.id !== record.source.configId
+  )
+    alphaConflict(
+      'Review the pinned configuration and publication before continuing.',
+    );
+  const localPath = parseAgentOsConfig(cfg.config).project.localPath;
+  if (
+    !localPath ||
+    (await assertContainedRepository(localPath, root)) !== localPath ||
+    (await runGit(localPath, ['rev-parse', 'refs/heads/' + parent.branch])) !==
+      parent.sha ||
+    (await runGit(localPath, ['merge-base', record.source.sha, parent.sha])) !==
+      record.source.sha ||
+    (record.finalSha && record.finalSha !== parent.sha)
+  )
+    alphaConflict('The published branch no longer matches this alpha.');
+  return { parent, root, localPath };
+}
+
+export function checkJourneys(
+  html: string,
+  journeys: NonNullable<AlphaRecord['plan']>['journeys'],
+) {
+  return new Promise<AlphaEvidence['checks']>((ok, fail) => {
+    const child = execFile(
+      process.execPath,
+      [
+        resolve(
+          /* turbopackIgnore: true */ process.cwd(),
+          '../../scripts/verify-alpha.mjs',
+        ),
+      ],
+      {
+        timeout: 45000,
+        killSignal: 'SIGKILL',
+        maxBuffer: 500000,
+        env: {
+          NODE_ENV: process.env.NODE_ENV,
+          HOME: process.env.HOME,
+          PATH: process.env.PATH,
+          TMPDIR: process.env.TMPDIR,
+          PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
+        },
+      },
+      (err, out) => {
+        if (err) return fail(err);
+        try {
+          ok(z.array(alphaCheckSchema).parse(JSON.parse(out)));
+        } catch (error) {
+          fail(error);
+        }
+      },
+    );
+    child.stdin?.on('error', fail);
+    child.stdin?.end(JSON.stringify({ html, journeys }));
+  });
+}
+
+async function attach(
+  repo: DomainRepository,
+  id: ProjectId,
+  current: AlphaRecord,
+  evidence: AlphaEvidence,
+) {
+  const { sha, runId, proposalId } = evidence;
+  if (!current.plan || current.approvedId !== proposalId)
+    alphaConflict('Proposal changed.');
+  const status = alphaOutcome(
+    evidence,
+    proposalId,
+    sha,
+    current.plan.journeys.map((j) => j.id),
+  );
+  if (
+    !(await repo.saveProjectDocument(
+      id,
+      evidenceKey(proposalId, sha, evidence.id),
+      0,
+      evidence,
+    ))
+  )
+    alphaConflict('Duplicate evidence.');
+  return {
+    ...current,
+    status,
+    finalSha: sha,
+    finalRunId: runId,
+    evidenceId: evidence.id,
+    message:
+      status === 'failed'
+        ? 'Required checks failed. Review the observations and request a change.'
+        : null,
+  };
+}
+
+let active = false;
+export async function verifyAlpha(
+  repo: DomainRepository,
+  service: ControlPlaneService,
+  id: ProjectId,
+) {
+  const current = await readAlpha(repo, id);
+  if (!current) return;
+  if (current.status === 'paused') {
+    await settlePause(repo, id, current);
+    return;
+  }
+  if (
+    !current.backlogId ||
+    !current.plan ||
+    !current.source ||
+    !current.approvedId ||
+    active
+  )
+    return;
+  if (current.status === 'verifying') {
+    if (Date.now() - Date.parse(current.updatedAt) < 180000) return;
+  } else if (current.status !== 'running') return;
+  const queue = await repo.getBacklog(
+    persistenceId('backlog', current.backlogId),
+  );
+  if (!queue || queue.projectId !== id) return;
+  if (queue.status === 'paused') {
+    await alphaChange(
+      repo,
+      id,
+      'held',
+      { key: randomUUID(), revision: current.revision },
+      () => ({
+        ...current,
+        status: 'paused',
+        message:
+          'Delivery paused. ' +
+          (queue.pausedReason ?? 'Review the last attempt.'),
+      }),
+    );
+    return;
+  }
+  if (queue.status !== 'completed') return;
+  const { plan, source, approvedId } = current;
+  if (active) return;
+  active = true;
+  try {
+    const { record } = await alphaChange(
+      repo,
+      id,
+      'verify',
+      { key: randomUUID(), revision: current.revision },
+      () => ({ ...current, status: 'verifying' }),
+    );
+    try {
+      const items = await repo.listBacklogItems(queue.id, { limit: 100 });
+      if (
+        items.length !== plan.tasks.length ||
+        items.some((i) => i.status !== 'succeeded' || !i.runId)
+      )
+        alphaConflict('Incomplete delivery.');
+      const { parent, root, localPath } = await currentDelivery(
+        repo,
+        id,
+        record,
+      );
+      const { files, html } = await alphaCheckout({
+        projectId: id,
+        root,
+        localPath,
+        branch: parent.branch,
+        sha: parent.sha,
+      });
+      if (!html) alphaConflict('Missing page.');
+      const baseline = await runLocalBaseline(files, source.command);
+      const checks = await checkJourneys(
+        html,
+        parseAlphaPlan(plan, source.available).journeys,
+      );
+      const run = await service.getRun(parent.runId);
+      await reviewRevision(
+        repo,
+        run,
+        { runId: run.id, sha: parent.sha, actions: [] },
+        root,
+      );
+      const confirmed = await currentDelivery(repo, id, record);
+      if (confirmed.parent.sha !== parent.sha)
+        alphaConflict('Revision changed.');
+      const evidence = {
+        id: randomUUID(),
+        proposalId: approvedId,
+        previous: null,
+        runId: parent.runId,
+        sha: parent.sha,
+        baseline,
+        checks,
+        recordedAt: new Date().toISOString(),
+        operator: null,
+      };
+      await alphaChange(
+        repo,
+        id,
+        'verified',
+        { key: randomUUID(), revision: record.revision },
+        () => attach(repo, id, record, evidence),
+      );
+    } catch {
+      await alphaChange(
+        repo,
+        id,
+        'failed',
+        { key: randomUUID(), revision: record.revision },
+        () => ({
+          ...record,
+          status: 'failed',
+          message:
+            'Verification could not finish. Check the branch, local baseline and sandboxed Chromium, then retry verification.',
+        }),
+      );
+    }
+  } finally {
+    active = false;
+  }
+}
+export async function reviewAlpha(
+  repo: DomainRepository,
+  id: ProjectId,
+  input: {
+    revision: number;
+    key: string;
+    action: 'accept' | 'recheck' | 'observe';
+    sha?: string;
+    journeyId?: string;
+    passed?: boolean;
+    observed?: string;
+  },
+  operator: string,
+) {
+  return alphaChange(repo, id, input.action, input, async (current) => {
+    if (!current?.plan || !current.approvedId)
+      alphaConflict('No approved plan.');
+    if (input.action === 'recheck') {
+      if (current.status !== 'failed')
+        alphaConflict('Only failed verification can be repeated.');
+      return {
+        ...current,
+        status: 'running',
+        message: 'Awaiting verification.',
+      };
+    }
+    if (input.sha !== current.finalSha)
+      alphaConflict('Refresh the delivered revision.');
+    await currentDelivery(repo, id, current);
+    const evidence = await readEvidence(repo, id, current);
+    if (!evidence) alphaConflict('No verification evidence.');
+    if (input.action === 'accept') {
+      if (
+        current.status !== 'ready' ||
+        alphaOutcome(
+          evidence,
+          current.approvedId,
+          input.sha,
+          current.plan.journeys.map((j) => j.id),
+        ) !== 'ready'
+      )
+        alphaConflict('Unresolved checks prevent acceptance.');
+      return {
+        ...current,
+        status: 'accepted',
+        message:
+          'Accepted by ' + operator + '. Merge and deployment remain separate.',
+      };
+    }
+    const target = evidence.checks.find((c) => c.id === input.journeyId);
+    if (
+      current.status !== 'manual' ||
+      target?.kind !== 'manual' ||
+      target.passed !== null ||
+      typeof input.passed !== 'boolean' ||
+      !input.observed
+    )
+      alphaConflict('That check cannot be recorded manually.');
+    return attach(repo, id, current, {
+      ...evidence,
+      id: randomUUID(),
+      previous: evidence.id,
+      operator,
+      recordedAt: new Date().toISOString(),
+      checks: evidence.checks.map((c) =>
+        c === target
+          ? { ...c, passed: input.passed!, observed: input.observed! }
+          : c,
+      ),
+    });
+  });
+}
