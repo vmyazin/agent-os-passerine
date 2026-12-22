@@ -228,6 +228,13 @@ export class PostgresWorkflowCheckpointStore implements WorkflowCheckpointStore 
         readonly reason: 'workflow_budget' | 'daily_budget' | 'concurrency';
       }
   > {
+    if (
+      request.subscription
+        ? request.estimatedMicrodollars !== 0
+        : request.estimatedMicrodollars <= 0
+    )
+      throw new Error('Invalid reservation for billing model');
+
     const rows = await this.sql.execute(
       `select "agentos_admit_workflow_session"(
         $1, $2, $3, $4, $5::bigint, $6::bigint, $7::bigint,

@@ -175,6 +175,11 @@ export function LocalSetupApproval({
   } = review;
   const [modelId, setModelId] = useState(agents.selectedId ?? '');
   const [command, setCommand] = useState(commands[0] ?? '');
+  const defaults = review.defaultSubscriptionLimits;
+  const [tasks, setTasks] = useState(String(defaults.tasksPerDay));
+  const [attempts, setAttempts] = useState(String(defaults.attemptsPerTask));
+  const [minutes, setMinutes] = useState(String(defaults.minutesPerAttempt));
+  const [apiMinutes, setApiMinutes] = useState('60');
   const [budget, setBudget] = useState('10');
   const [daily, setDaily] = useState('20');
   const [confirmed, setConfirmed] = useState(false);
@@ -188,9 +193,15 @@ export function LocalSetupApproval({
       (!agents.selectedId || option.id === agents.selectedId),
   );
   const target = '/projects/' + encodeURIComponent(projectId);
+  const subscription = selected?.subscriptionStatus !== undefined;
+  const inRange = (v: string, max: number) =>
+    Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= max;
   const valid =
-    Number(budget) > 0 &&
-    Number(daily) >= Number(budget) &&
+    (subscription
+      ? inRange(tasks, 100) && inRange(attempts, 5) && inRange(minutes, 60)
+      : Number(budget) >= 0.01 &&
+        Number(daily) >= Number(budget) &&
+        inRange(apiMinutes, 60)) &&
     selected?.available &&
     command !== '';
   async function configure() {
@@ -206,8 +217,19 @@ export function LocalSetupApproval({
         revision,
         modelId,
         command,
-        workflowMicrodollars: Math.round(Number(budget) * 1000000),
-        dailyMicrodollars: Math.round(Number(daily) * 1000000),
+        ...(subscription
+          ? {
+              subscription: {
+                tasksPerDay: Number(tasks),
+                attemptsPerTask: Number(attempts),
+                minutesPerAttempt: Number(minutes),
+              },
+            }
+          : {
+              minutesPerAttempt: Number(apiMinutes),
+              workflowMicrodollars: Math.round(Number(budget) * 1000000),
+              dailyMicrodollars: Math.round(Number(daily) * 1000000),
+            }),
         allowExecution: true,
       });
       setDone(result);
@@ -336,35 +358,91 @@ export function LocalSetupApproval({
         ) : null}
         {selected ? (
           <p className="settings-preview">
-            {selected.model.endsWith('-default')
-              ? 'Uses your subscription quota. No automatic paid fallback.'
+            {subscription
+              ? (selected.available ? 'Signed in. ' : 'Sign-in required. ') +
+                'Remaining subscription quota is unknown. Work pauses when quota runs out. No automatic paid fallback.'
               : 'This agent uses metered API billing.'}
           </p>
         ) : null}
-        <label>
-          Budget per task ($)
-          <input
-            type="number"
-            required
-            min="0.01"
-            step="0.01"
-            disabled={pending}
-            value={budget}
-            onChange={(event) => setBudget(event.target.value)}
-          />
-        </label>
-        <label>
-          Daily budget ($)
-          <input
-            type="number"
-            required
-            min={budget || '0.01'}
-            step="0.01"
-            disabled={pending}
-            value={daily}
-            onChange={(event) => setDaily(event.target.value)}
-          />
-        </label>
+        {selected && !subscription && (
+          <>
+            <label>
+              Budget per task ($)
+              <input
+                type="number"
+                required
+                min="0.01"
+                step="0.01"
+                disabled={pending}
+                value={budget}
+                onChange={(event) => setBudget(event.target.value)}
+              />
+            </label>
+            <label>
+              Daily budget ($)
+              <input
+                type="number"
+                required
+                min={budget || '0.01'}
+                step="0.01"
+                disabled={pending}
+                value={daily}
+                onChange={(event) => setDaily(event.target.value)}
+              />
+            </label>
+          </>
+        )}
+        {selected && (
+          <details className="owner-panel">
+            <summary>Advanced limits</summary>
+            {subscription && (
+              <>
+                <label>
+                  Maximum tasks per day (UTC)
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max="100"
+                    disabled={pending}
+                    value={tasks}
+                    onChange={(e) => setTasks(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Maximum attempts per task
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max="5"
+                    disabled={pending}
+                    value={attempts}
+                    onChange={(e) => setAttempts(e.target.value)}
+                  />
+                </label>
+                <p className="settings-preview">
+                  Limits apply to this project. A delegated plan allows one
+                  attempt per task. Generating a proposal uses a separate call.
+                </p>
+              </>
+            )}
+            <label>
+              Maximum execution time per attempt (minutes)
+              <input
+                type="number"
+                required
+                min="1"
+                max="60"
+                disabled={pending}
+                value={subscription ? minutes : apiMinutes}
+                onChange={(e) =>
+                  (subscription ? setMinutes : setApiMinutes)(e.target.value)
+                }
+              />
+            </label>
+          </details>
+        )}
         <p className="settings-preview">
           Approval lets Passerine run repository code for this baseline and save
           these settings. Starting work later sends the snapshot to the selected

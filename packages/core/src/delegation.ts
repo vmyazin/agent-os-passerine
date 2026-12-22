@@ -1,3 +1,5 @@
+import { isSubscriptionModel } from './model-catalog.js';
+import { defaultSubscriptionLimits } from './subscription-limits.js';
 import {
   alphaCurrentKey,
   alphaRevisionKey,
@@ -50,7 +52,7 @@ const legacyGrant = z
     repositorySha: z.string().regex(/^[0-9a-f]{40}$/),
     modelId: z.string().min(1),
     command: z.string().min(1),
-    perTaskMicrodollars: z.number().int().positive(),
+    perTaskMicrodollars: z.number().int().nonnegative(),
     expiresAt: z.iso.datetime(),
     memoryRevision: z.number().int().nonnegative(),
     tasks: z
@@ -68,7 +70,7 @@ const legacyGrant = z
 export const alphaGrantSchema = legacyGrant.extend({
   version: z.literal('alpha-delegation-v1'),
   proposalId: z.uuid(),
-  totalMicrodollars: z.number().int().positive(),
+  totalMicrodollars: z.number().int().nonnegative(),
   parent: z
     .strictObject({ runId: z.string(), sha: z.string(), branch: z.string() })
     .nullable(),
@@ -179,7 +181,9 @@ export async function delegatedTask(
   if (
     !cfg.project.localPath ||
     !cfg.verification?.trustedTestCommands?.includes(g.command) ||
-    g.perTaskMicrodollars > cfg.budgets.workflowMicrodollars
+    (!isSubscriptionModel(g.modelId) &&
+      (g.perTaskMicrodollars <= 0 ||
+        g.perTaskMicrodollars > cfg.budgets.workflowMicrodollars))
   )
     throw invalid();
   if (isAlphaBacklog(id) !== (g.version === 'alpha-delegation-v1'))
@@ -195,6 +199,7 @@ export async function delegatedTask(
     const active = alphaRecordSchema.parse(current?.data);
     const approved = alphaRecordSchema.parse(snapshot?.data);
     const source = approved.source;
+    const limits = cfg.budgets.subscription ?? defaultSubscriptionLimits;
     if (
       !source ||
       !approved.plan ||
@@ -221,12 +226,9 @@ export async function delegatedTask(
       source.perTaskMicrodollars !== g.perTaskMicrodollars ||
       approved.expiresAt !== g.expiresAt ||
       approved.totalMicrodollars !== g.totalMicrodollars ||
-      !withinAllowance(
-        items.length,
-        g.perTaskMicrodollars,
-        g.totalMicrodollars,
-      ) ||
-      g.totalMicrodollars > cfg.budgets.dailyMicrodollars ||
+      source.subscription.tasksPerDay !== limits.tasksPerDay ||
+      source.subscription.attemptsPerTask !== limits.attemptsPerTask ||
+      source.subscription.minutesPerAttempt !== limits.minutesPerAttempt ||
       (g.parent?.runId ?? null) !== source.parentRunId ||
       (g.parent?.branch ?? null) !== source.parentBranch ||
       (g.parent?.sha ?? g.repositorySha) !== source.sha

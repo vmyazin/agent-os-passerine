@@ -73,10 +73,7 @@ export async function generateAlpha(
               plan: parseAlphaPlan(result.plan, source.available),
               usage,
               expiresAt: new Date(Date.now() + 86400000).toISOString(),
-              totalMicrodollars: Math.min(
-                source.dailyMicrodollars,
-                result.plan.tasks.length * source.perTaskMicrodollars,
-              ),
+              totalMicrodollars: 0,
             };
   } catch (error) {
     const oversized =

@@ -2931,6 +2931,70 @@ describe('three-step pipeline', () => {
     },
   });
 
+  it.each(['available', 'daily', 'attempt'])(
+    'enforces subscription limits before a model call (%s)',
+    async (state) => {
+      const f = await fixture();
+      const project = persistenceId('project', 'project-1');
+      if (state === 'daily')
+        await f.repository.saveProjectDocument(
+          project,
+          'subscription:day:2026-08-17',
+          0,
+          ['run:other'],
+        );
+      if (state === 'attempt')
+        await f.repository.saveProjectDocument(
+          project,
+          'subscription:attempts:run:run-1',
+          0,
+          ['previous'],
+        );
+      const start = vi
+        .spyOn(f.runtime, 'start')
+        .mockRejectedValue(new WorkflowTransientError('quota exhausted'));
+      const result = await createDurableFeatureWorkflow({
+        ...dependenciesFor(
+          f,
+          f.runtime,
+          {
+            ...roles,
+            specification: {
+              ...roles.specification!,
+              agent: { ...roles.specification!.agent, modelProvider: 'codex' },
+            },
+          },
+          [],
+        ),
+        subscriptionLimits: {
+          tasksPerDay: 1,
+          attemptsPerTask: 1,
+          minutesPerAttempt: 3,
+        },
+        budgetLimits: {
+          workflowLimitMicrodollars: 0,
+          dailyLimitMicrodollars: 0,
+          admissionNumerator: 80,
+          admissionDenominator: 100,
+        },
+      }).run(input);
+
+      expect(result.status).toBe('failed');
+      if (state === 'available') {
+        expect(start).toHaveBeenCalledTimes(1);
+        const request = start.mock.calls[0]![0];
+        expect(request).toMatchObject({ timeoutMs: 180000 });
+        expect(request).not.toHaveProperty('maxCostMicrodollars');
+      } else {
+        expect(start).not.toHaveBeenCalled();
+        expect(result).toMatchObject({
+          reason: expect.stringContaining(
+            state === 'daily' ? 'task limit' : 'attempt limit',
+          ),
+        });
+      }
+    },
+  );
   it('runs specification, implementation, and verification when planning and review are not declared', async () => {
     const f = await fixture();
     const threeRoles = Object.fromEntries(

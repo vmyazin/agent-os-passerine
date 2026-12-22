@@ -17,6 +17,11 @@ describe('local setup entry points', () => {
     const html = renderToStaticMarkup(
       <LocalSetupApproval
         review={{
+          defaultSubscriptionLimits: {
+            tasksPerDay: 10,
+            attemptsPerTask: 2,
+            minutesPerAttempt: 15,
+          },
           name: 'demo',
           projectId: 'demo',
           localPath: '/work/demo',
@@ -38,6 +43,7 @@ describe('local setup entry points', () => {
                 provider: 'codex',
                 providerLabel: 'OpenAI',
                 model: 'codex-default',
+                subscriptionStatus: 'login_required',
                 available: false,
               },
               {
@@ -54,6 +60,8 @@ describe('local setup entry points', () => {
       />,
     );
     expect(html).toContain('No agent available');
+    expect(html).toContain('Advanced limits');
+    expect(html).not.toContain('Budget per task');
     expect(html).toContain('Preview only');
     expect(html).toContain('DATABASE_URL');
     expect(html).toContain('Sign in');

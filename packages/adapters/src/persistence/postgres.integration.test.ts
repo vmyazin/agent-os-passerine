@@ -375,6 +375,34 @@ describePostgres('PostgreSQL persistence integration', () => {
     });
     await store.releaseSession(projectId, runId, 'implementation');
 
+    const subscription = {
+      subscription: true,
+      reservationKey: 'subscription:' + runId,
+      projectId,
+      runId,
+      stepKey: 'specification',
+      estimatedMicrodollars: 0,
+      workflowSpentMicrodollars: 0,
+      dailySpentMicrodollars: 0,
+      workflowLimitMicrodollars: 0,
+      dailyLimitMicrodollars: 0,
+      admissionNumerator: 80,
+      admissionDenominator: 100,
+      now: at,
+      leaseExpiresAt: isoTimestamp('2026-08-17T12:21:00.000Z'),
+    };
+    await expect(store.admitSession(subscription)).resolves.toEqual({
+      admitted: true,
+    });
+    await expect(
+      store.admitSession({
+        ...subscription,
+        reservationKey: 'second:' + runId,
+        stepKey: 'review',
+      }),
+    ).resolves.toEqual({ admitted: false, reason: 'concurrency' });
+    await store.settleSession({ ...subscription, actualMicrodollars: 0 });
+    await store.releaseSession(projectId, runId, 'specification');
     const fencedDraft = {
       ...effect,
       key: `publisher:${suffix}`,

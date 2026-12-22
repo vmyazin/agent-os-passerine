@@ -40,7 +40,7 @@ const body = z.discriminatedUnion('action', [
           command: z.string().min(1).max(2000),
           expiresAt: z.iso.datetime(),
           memoryRevision: z.number().int().nonnegative(),
-          perTaskMicrodollars: z.number().int().positive(),
+          perTaskMicrodollars: z.number().int().nonnegative().default(0),
           checks: z.array(scopeCheck).min(1).max(50),
         })
         .strict()

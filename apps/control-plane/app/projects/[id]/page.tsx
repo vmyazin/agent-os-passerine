@@ -65,6 +65,14 @@ export default async function ProjectDetailPage({
     controlPlaneService().waitingRunIds(project.id),
     readAlpha(repositoryFromEnv(), alphaProject(project.id)),
   ]);
+  const subscription = (
+    models.selectedId
+      ? models.options.find((m) => m.id === models.selectedId)
+          ?.subscriptionStatus !== undefined
+      : brief.config?.subscriptionModel
+  )
+    ? brief.config?.subscription
+    : undefined;
   const evidence = alpha
     ? await readEvidence(repositoryFromEnv(), alphaProject(project.id), alpha)
     : null;
@@ -144,12 +152,12 @@ export default async function ProjectDetailPage({
                 },
               }
             : {})}
-          {...(project.workflowBudgetMicrodollars === undefined
+          {...(subscription || project.workflowBudgetMicrodollars === undefined
             ? {}
             : {
                 workflowBudgetMicrodollars: project.workflowBudgetMicrodollars,
               })}
-          {...(project.dailyBudgetMicrodollars === undefined
+          {...(subscription || project.dailyBudgetMicrodollars === undefined
             ? {}
             : { dailyBudgetMicrodollars: project.dailyBudgetMicrodollars })}
         />
@@ -173,19 +181,32 @@ export default async function ProjectDetailPage({
               : `r${project.latestRevision}`
           }
         />
-        <MetricCard
-          detail={
-            project.dailyBudgetMicrodollars === undefined
-              ? 'Not configured'
-              : `${formatBudgetMicrodollars(project.dailyBudgetMicrodollars)} daily cap`
-          }
-          label="Budget"
-          value={
-            project.workflowBudgetMicrodollars === undefined
-              ? '—'
-              : formatBudgetMicrodollars(project.workflowBudgetMicrodollars)
-          }
-        />
+        {subscription ? (
+          <MetricCard
+            label="Subscription"
+            value={subscription.tasksPerDay + ' tasks/day'}
+            detail={
+              subscription.attemptsPerTask +
+              ' attempts per task · ' +
+              subscription.minutesPerAttempt +
+              ' min each'
+            }
+          />
+        ) : (
+          <MetricCard
+            detail={
+              project.dailyBudgetMicrodollars === undefined
+                ? 'Not configured'
+                : `${formatBudgetMicrodollars(project.dailyBudgetMicrodollars)} daily cap`
+            }
+            label="Budget"
+            value={
+              project.workflowBudgetMicrodollars === undefined
+                ? '—'
+                : formatBudgetMicrodollars(project.workflowBudgetMicrodollars)
+            }
+          />
+        )}
       </section>
       <section aria-labelledby="project-provenance">
         <div className="section-heading">

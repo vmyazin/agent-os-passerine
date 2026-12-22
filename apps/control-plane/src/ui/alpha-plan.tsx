@@ -135,13 +135,6 @@ export function AlphaPanel({
     }
   }
   const status = current?.status;
-  const overBudget = !!(
-    current?.plan &&
-    current.source &&
-    current.totalMicrodollars &&
-    current.plan.tasks.length * current.source.perTaskMicrodollars >
-      current.totalMicrodollars
-  );
   const editable =
     !status || ['draft', 'question', 'proposal'].includes(status);
   if (!open)
@@ -172,8 +165,7 @@ export function AlphaPanel({
             <summary>Compare previous scope and checks</summary>
             <PlanDetails plan={prior.plan} />
             <p>
-              Previous limit · ${(prior.totalMicrodollars ?? 0) / 1000000} ·{' '}
-              {prior.source?.modelId} · {prior.source?.command}
+              Previous agent · {prior.source?.modelId} · {prior.source?.command}
             </p>
             {prior.backlogId && (
               <a href={'#' + prior.backlogId}>Review preserved work</a>
@@ -299,8 +291,16 @@ export function AlphaPanel({
             <code>{current.source.sha}</code>
           </p>
           <p>
-            Policy limits · ${current.source.perTaskMicrodollars / 1000000} per
-            task · ${(current.totalMicrodollars ?? 0) / 1000000} total · expires{' '}
+            One attempt per task ·{' '}
+            {current.source.subscription && (
+              <>
+                {' '}
+                {current.source.subscription.tasksPerDay} tasks per UTC day ·{' '}
+                {current.source.subscription.minutesPerAttempt} minutes per
+                attempt ·{' '}
+              </>
+            )}{' '}
+            expires{' '}
             {current.expiresAt &&
               new Intl.DateTimeFormat('en', {
                 timeZone,
@@ -312,19 +312,13 @@ export function AlphaPanel({
       )}
       {current?.status === 'proposal' && !changed && (
         <>
-          {overBudget && (
-            <p role="alert">
-              This plan exceeds the daily allowance. Narrow the brief and
-              generate a smaller proposal.
-            </p>
-          )}
           <p>
             Approve this exact scope to start the ordered backlog. Changed
             permissions or a failed attempt will stop automatic work. Merging
             stays with you.
           </p>
           <Button
-            disabled={!available || overBudget}
+            disabled={!available}
             onClick={() => send('approve', { proposalId: current.proposalId })}
           >
             {current.replaces

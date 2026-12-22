@@ -1,3 +1,7 @@
+import {
+  defaultSubscriptionLimits,
+  subscriptionLimitsSchema,
+} from './subscription-limits.js';
 import { z } from 'zod';
 
 const id = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/);
@@ -156,8 +160,9 @@ export const alphaSourceSchema = z.strictObject({
   memory: z.string(),
   command: z.enum(['node --test', 'pnpm test', 'npm test']),
   modelId: z.literal('codex/chatgpt'),
-  perTaskMicrodollars: z.number().int().positive(),
-  dailyMicrodollars: z.number().int().positive(),
+  subscription: subscriptionLimitsSchema.default(defaultSubscriptionLimits),
+  perTaskMicrodollars: z.number().int().nonnegative(),
+  dailyMicrodollars: z.number().int().nonnegative(),
   available: z.number().int().nonnegative(),
   parentRunId: z.string().nullable(),
   parentBranch: z.string().nullable(),
@@ -198,7 +203,7 @@ export const alphaRecordSchema = z.strictObject({
   reason: z.string().nullable(),
   message: z.string().nullable(),
   expiresAt: z.iso.datetime().nullable(),
-  totalMicrodollars: z.number().int().positive().nullable(),
+  totalMicrodollars: z.number().int().nonnegative().nullable(),
   calls: z.number().int().nonnegative(),
   usage: z
     .strictObject({ inputTokens: z.number(), outputTokens: z.number() })

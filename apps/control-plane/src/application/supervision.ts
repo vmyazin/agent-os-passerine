@@ -1,4 +1,6 @@
 import {
+  SUBSCRIPTION_MODELS,
+  defaultSubscriptionLimits,
   asObject,
   delegationKey,
   delegationSchema,
@@ -51,6 +53,10 @@ export async function projectBrief(
             codex: cfg.models.selected?.provider === 'codex',
             sha: config.repositorySha,
             commands: cfg.verification?.trustedTestCommands ?? [],
+            subscription: cfg.budgets.subscription ?? defaultSubscriptionLimits,
+            subscriptionModel: SUBSCRIPTION_MODELS.some(
+              (m) => m.providerId === cfg.models.selected?.provider,
+            ),
             limit: cfg.budgets.workflowMicrodollars,
           }
         : null,

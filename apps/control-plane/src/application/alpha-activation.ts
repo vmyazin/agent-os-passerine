@@ -7,7 +7,6 @@ import {
   isoTimestamp,
   parseAlphaPlan,
   persistenceId,
-  withinAllowance,
   type AlphaRecord,
   type AlphaSource,
   type DomainRepository,
@@ -35,7 +34,7 @@ export async function approveAlpha(
       !current.plan ||
       !current.expiresAt ||
       Date.parse(current.expiresAt) <= Date.now() ||
-      !current.totalMicrodollars
+      current.totalMicrodollars === null
     )
       alphaConflict('Review the latest proposal before approving.');
     const source = await load(current);
@@ -43,16 +42,7 @@ export async function approveAlpha(
       alphaConflict(
         'Source, worker or decisions changed. Generate an updated proposal.',
       );
-    const plan = parseAlphaPlan(current.plan, source.available);
-    if (
-      !withinAllowance(
-        plan.tasks.length,
-        source.perTaskMicrodollars,
-        current.totalMicrodollars,
-      ) ||
-      current.totalMicrodollars > source.dailyMicrodollars
-    )
-      alphaConflict('Reduce scope to fit the approved daily limit.');
+    parseAlphaPlan(current.plan, source.available);
     return {
       ...current,
       status: 'activating',
@@ -95,7 +85,7 @@ export async function recoverActivation(
     backlogId !== alphaBacklogId(approvedId) ||
     !source ||
     !expiresAt ||
-    !totalMicrodollars
+    totalMicrodollars === null
   )
     alphaConflict('Incomplete approval.');
   const plan = parseAlphaPlan(record.plan, source.available);

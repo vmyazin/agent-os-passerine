@@ -1,4 +1,7 @@
 import {
+  defaultSubscriptionLimits,
+  isSubscriptionModel,
+  type SubscriptionLimits,
   findSelectableModel,
   loadAgentOsConfig,
   parseAgentOsConfig,
@@ -13,8 +16,10 @@ export interface LocalSetupOptions {
   readonly defaultBranch: string;
   readonly modelId: string;
   readonly command: string;
-  readonly workflowMicrodollars: number;
-  readonly dailyMicrodollars: number;
+  readonly workflowMicrodollars?: number | undefined;
+  readonly dailyMicrodollars?: number | undefined;
+  readonly minutesPerAttempt?: number | undefined;
+  readonly subscription?: SubscriptionLimits | undefined;
 }
 
 /** Parse only the checked-in template. A repository path or branch is data,
@@ -33,6 +38,15 @@ export function buildLocalSetupConfig(
     workflowMicrodollars,
     dailyMicrodollars,
   } = options;
+  const subscription = isSubscriptionModel(options.modelId);
+  if (
+    !subscription &&
+    (!workflowMicrodollars ||
+      !dailyMicrodollars ||
+      workflowMicrodollars > dailyMicrodollars ||
+      options.subscription)
+  )
+    throw new Error('Invalid metered budgets');
   return parseAgentOsConfig({
     ...template,
     project: { name, localPath, defaultBranch },
@@ -79,7 +93,20 @@ export function buildLocalSetupConfig(
         },
       ]),
     ),
-    budgets: { ...template.budgets, workflowMicrodollars, dailyMicrodollars },
+    budgets: {
+      ...template.budgets,
+      ...(subscription
+        ? {
+            workflowMicrodollars: 0,
+            dailyMicrodollars: 0,
+            subscription: options.subscription ?? defaultSubscriptionLimits,
+          }
+        : {
+            workflowMicrodollars,
+            dailyMicrodollars,
+            minutesPerAttempt: options.minutesPerAttempt ?? 60,
+          }),
+    },
     verification: { trustedTestCommands: [command], registryHosts: [] },
   });
 }

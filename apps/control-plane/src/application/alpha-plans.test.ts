@@ -48,6 +48,7 @@ const source = {
   memory: '',
   command: 'node --test' as const,
   modelId: 'codex/chatgpt' as const,
+  subscription: { tasksPerDay: 10, attemptsPerTask: 2, minutesPerAttempt: 15 },
   perTaskMicrodollars: 1,
   dailyMicrodollars: 10,
   available: 3,
@@ -136,7 +137,7 @@ const demoPlan = parseAlphaPlan(
   3,
 );
 
-async function proposal() {
+async function proposal(plan = demoPlan, dailyMicrodollars = 10) {
   const { repo, id } = await fixture();
   const service = new ControlPlaneService(
     repo,
@@ -153,15 +154,18 @@ async function proposal() {
       ...draft!,
       status: 'proposal',
       proposalId: nextId,
-      plan: demoPlan,
-      source,
+      plan,
+      source: { ...source, dailyMicrodollars },
       expiresAt: new Date(Date.now() + 100000).toISOString(),
-      totalMicrodollars: 2,
+      totalMicrodollars: Math.min(dailyMicrodollars, plan.tasks.length),
     }),
   );
   const input = { key: 'approve', revision: 2, proposalId: record.id };
   const approve = () =>
-    approveAlpha(repo, service, id, input, async () => source);
+    approveAlpha(repo, service, id, input, async () => ({
+      ...source,
+      dailyMicrodollars,
+    }));
   return { repo, id, service, approve, record };
 }
 it.each(['binding', 'queue', 'item', 'grant', 'activation'] as const)(
@@ -392,4 +396,17 @@ it('refuses to promote a stranded planning reservation after its source changes'
   await expect(generate('b'.repeat(40))).rejects.toMatchObject({ status: 409 });
   expect(planner).not.toHaveBeenCalled();
   expect((await readAlpha(repo, id))?.status).toBe('draft');
+});
+
+it('accepts three subscription tasks even when legacy dollar policy fits only two', async () => {
+  const plan = {
+    ...demoPlan,
+    tasks: [
+      ...demoPlan.tasks,
+      { ...demoPlan.tasks[0]!, id: 'Third', title: 'Third' },
+    ],
+  };
+  const { approve, repo, id } = await proposal(plan, 2);
+  await approve();
+  expect((await readAlpha(repo, id))?.status).toBe('running');
 });

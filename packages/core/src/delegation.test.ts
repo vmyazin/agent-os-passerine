@@ -155,6 +155,8 @@ describe('milestone delegation', () => {
         grant.data.command = 'pnpm test';
         break;
       case 'budget':
+        grant.data.modelId = run.input.modelOverride =
+          'anthropic/claude-haiku-4-5';
         grant.data.perTaskMicrodollars++;
         break;
       case 'revision':

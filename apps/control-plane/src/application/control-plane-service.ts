@@ -61,6 +61,7 @@ import {
   canonicalPublicationPolicyDigest,
   loadAgentOsConfig,
   normalizePublicationPolicySnapshot,
+  isSubscriptionModel,
   parseAgentOsConfig,
   persistenceId,
   resolveProjectVerificationPolicy,
@@ -2546,7 +2547,10 @@ export class ControlPlaneService {
       if (
         !applied.project.localPath ||
         !applied.verification?.trustedTestCommands?.includes(options.command) ||
-        options.perTaskMicrodollars > applied.budgets.workflowMicrodollars ||
+        (!isSubscriptionModel(options.modelId) &&
+          (options.perTaskMicrodollars <= 0 ||
+            options.perTaskMicrodollars >
+              applied.budgets.workflowMicrodollars)) ||
         Date.parse(options.expiresAt) <= Date.parse(this.clock()) ||
         Date.parse(options.expiresAt) > Date.parse(this.clock()) + 7 * 86400000
       )
@@ -2559,7 +2563,9 @@ export class ControlPlaneService {
         repositorySha: config.repositorySha,
         modelId: options.modelId,
         command: options.command,
-        perTaskMicrodollars: options.perTaskMicrodollars,
+        perTaskMicrodollars: isSubscriptionModel(options.modelId)
+          ? 0
+          : options.perTaskMicrodollars,
         expiresAt: options.expiresAt,
         memoryRevision: options.memoryRevision,
         tasks: items.map((item, i) => ({
@@ -3017,6 +3023,7 @@ export class ControlPlaneService {
                 modelId: grant.modelId,
               }
             : undefined,
+          item.id,
         );
       }
     } catch (error) {
@@ -3070,6 +3077,7 @@ export class ControlPlaneService {
       itemId: string;
       modelId: string;
     },
+    backlogTaskId?: string,
   ): Promise<RunProjection> {
     const id = this.generateId('run', `${pipeline}:${idempotencyKey}`);
     const requestInput = JSON.parse(canonicalJsonValue(input)) as
@@ -3131,6 +3139,7 @@ export class ControlPlaneService {
       ? record(original.input)?.projectMemory
       : asObject(memory?.data)?.text;
     const runInput = {
+      ...(backlogTaskId ? { backlogTaskId } : {}),
       ...(typeof notes === 'string' && notes ? { projectMemory: notes } : {}),
       ...(grant
         ? {

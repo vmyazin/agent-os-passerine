@@ -3,6 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   AcceptancePathReservedError,
   SUBSCRIPTION_MODELS,
+  claimSubscriptionTask,
+  defaultSubscriptionLimits,
   delegatedTask,
   fixedSpecification,
   asObject,
@@ -1491,6 +1493,13 @@ async function runAgentStep<T>(
   ) => Promise<unknown>,
 ): Promise<T> {
   const inputFingerprint = hash(input);
+  const subscription = SUBSCRIPTION_MODELS.some(
+    (m) => m.providerId === dependencies.roles[role]?.agent.modelProvider,
+  );
+  // A subscription failure needs a new operator-authorized attempt.
+  const maxStepAttempts = subscription
+    ? 1
+    : FEATURE_WORKFLOW_DEFAULTS.maxStepAttempts;
   const resumeGeneration = await resumeGenerationOf(
     dependencies,
     workflow.runId,
@@ -1522,11 +1531,7 @@ async function runAgentStep<T>(
   }
 
   let lastError: unknown;
-  for (
-    let attempt = 1;
-    attempt <= FEATURE_WORKFLOW_DEFAULTS.maxStepAttempts;
-    attempt += 1
-  ) {
+  for (let attempt = 1; attempt <= maxStepAttempts; attempt += 1) {
     await assertContinuable(dependencies, workflow, deadlineMs);
     const stepId = persistenceId(
       'stepRun',
@@ -1538,6 +1543,31 @@ async function runAgentStep<T>(
       throw new WorkflowPermanentError(
         `feature role '${role}' is not declared by this project`,
       );
+    if (subscription) {
+      const run = await dependencies.repository.getRun(
+        persistenceId('run', workflow.runId),
+      );
+      if (!run) throw new WorkflowPermanentError('Workflow run does not exist');
+      const item =
+        asObject(run.input)?.backlogTaskId ??
+        asObject(asObject(run.input)?.delegation)?.itemId;
+      const result = await claimSubscriptionTask(
+        dependencies.repository,
+        run.projectId,
+        {
+          taskId: typeof item === 'string' ? 'item:' + item : 'run:' + run.id,
+          attempt: run.id + ':' + String(resumeGeneration),
+          now,
+          limits: dependencies.subscriptionLimits ?? defaultSubscriptionLimits,
+        },
+      );
+      if (result !== 'admitted')
+        throw new WorkflowPermanentError(
+          result === 'daily_limit'
+            ? 'Subscription task limit reached. Retry after midnight UTC.'
+            : 'Subscription attempt limit reached for this task.',
+        );
+    }
     const prior = existing.find(
       (candidate) =>
         candidate.stepKey === stepKey && candidate.attempt === attempt,
@@ -1645,31 +1675,37 @@ async function runAgentStep<T>(
       dependencies,
       workflow.runId,
     );
-    const projectDailyUsage =
-      resolveProjectDailyUsageMicrodollars(dependencies);
-    const workflowSpent = await sumWorkflowUsage(dependencies, workflow.runId);
-    const dailySpent = await projectDailyUsage(
-      dependencies.clock(),
-      workflow.projectId,
-    );
+    const workflowSpent = subscription
+      ? 0
+      : await sumWorkflowUsage(dependencies, workflow.runId);
+    const dailySpent = subscription
+      ? 0
+      : await resolveProjectDailyUsageMicrodollars(dependencies)(
+          dependencies.clock(),
+          workflow.projectId,
+        );
     const deploymentSpent =
+      subscription ||
       dependencies.deploymentDailyUsageMicrodollars === undefined
         ? undefined
         : await dependencies.deploymentDailyUsageMicrodollars(
             dependencies.clock(),
           );
-    const estimatedMicrodollars =
-      roleDefinition.maxReservationMicrodollars ??
-      FEATURE_WORKFLOW_DEFAULTS.defaultSessionReservationMicrodollars;
+    const estimatedMicrodollars = subscription
+      ? 0
+      : (roleDefinition.maxReservationMicrodollars ??
+        FEATURE_WORKFLOW_DEFAULTS.defaultSessionReservationMicrodollars);
     if (
-      !Number.isSafeInteger(estimatedMicrodollars) ||
-      estimatedMicrodollars < 1 ||
-      estimatedMicrodollars > budgetLimits.workflowLimitMicrodollars
+      !subscription &&
+      (!Number.isSafeInteger(estimatedMicrodollars) ||
+        estimatedMicrodollars < 1 ||
+        estimatedMicrodollars > budgetLimits.workflowLimitMicrodollars)
     ) {
       throw new WorkflowPermanentError('role cost reservation is invalid');
     }
     const reservationKey = `reservation:${effectKey}`;
     const admission = await dependencies.checkpoints.admitSession({
+      subscription,
       reservationKey,
       projectId: workflow.projectId,
       runId: workflow.runId,
@@ -1734,10 +1770,9 @@ async function runAgentStep<T>(
         if (candidate !== undefined) {
           try {
             const reported = await dependencies.runtime.usage(candidate);
-            const priced = dependencies.priceUsage(
-              reported,
-              roleDefinition.agent.model,
-            );
+            const priced = subscription
+              ? 0
+              : dependencies.priceUsage(reported, roleDefinition.agent.model);
             if (!Number.isSafeInteger(priced) || priced < 0)
               throw new Error('invalid reported price');
             usage = reported;
@@ -1877,9 +1912,12 @@ async function runAgentStep<T>(
         ...(outputContractSchema === undefined
           ? {}
           : { outputSchema: outputContractSchema }),
-        timeoutMs: FEATURE_WORKFLOW_DEFAULTS.sessionTimeoutMs,
+        timeoutMs: Math.min(
+          FEATURE_WORKFLOW_DEFAULTS.sessionTimeoutMs,
+          Math.max(1, deadlineMs - Date.parse(dependencies.clock())),
+        ),
         idempotencyKey: effectKey,
-        maxCostMicrodollars: estimatedMicrodollars,
+        ...(subscription ? {} : { maxCostMicrodollars: estimatedMicrodollars }),
         ...(runtimeAccess === undefined
           ? {}
           : {
@@ -2186,20 +2224,22 @@ async function runAgentStep<T>(
       } catch (settlementError) {
         failure = settlementError;
       }
-      const error = classifiedRuntimeError(failure);
+      const classified = classifiedRuntimeError(failure);
+      // A task-level retry would start a new CLI request even if the
+      // per-step retry loop is disabled. Leave that decision to the owner.
+      const error =
+        subscription && classified instanceof WorkflowTransientError
+          ? new WorkflowPermanentError(safeError(classified))
+          : classified;
       lastError = error;
       const transient = error instanceof WorkflowTransientError;
       await recordStepProgress(
         dependencies,
         workflow.runId,
         progressContext,
-        transient && attempt < FEATURE_WORKFLOW_DEFAULTS.maxStepAttempts
-          ? 'retrying'
-          : 'failed',
-        transient && attempt < FEATURE_WORKFLOW_DEFAULTS.maxStepAttempts
-          ? 'retrying'
-          : 'failed',
-        transient && attempt < FEATURE_WORKFLOW_DEFAULTS.maxStepAttempts
+        transient && attempt < maxStepAttempts ? 'retrying' : 'failed',
+        transient && attempt < maxStepAttempts ? 'retrying' : 'failed',
+        transient && attempt < maxStepAttempts
           ? 'Step interrupted; retrying'
           : 'Step failed',
       );
@@ -2273,7 +2313,7 @@ async function runAgentStep<T>(
           workflow.runId,
           stepKey,
         );
-        if (!settlement.settled)
+        if (!settlement.settled && !subscription)
           settlementFailure = new WorkflowBudgetExhaustedError(
             settlement.reason,
           );
@@ -2344,17 +2384,23 @@ export function createDurableFeatureWorkflow(
       if (run === undefined)
         throw new WorkflowPermanentError('workflow run does not exist');
       if (isTerminalRun(run.status)) return terminalResult(run);
-      // The execution clock starts when an operator decides, not when the run
-      // was first created: an approval already re-anchors it below, and a
-      // resume is the same kind of decision. Anchoring a resumed run at its
-      // original creation would hand it a deadline that had already passed --
-      // it would fail on the clock while replaying work it had already paid
-      // for.
-      let deadlineMs =
-        Math.max(
-          Date.parse(run.createdAt),
-          await latestResumeMs(dependencies, workflow.runId),
-        ) + FEATURE_WORKFLOW_DEFAULTS.workflowTimeoutMs;
+      // Each resume starts a fresh execution window. Waiting for the
+      // operator's approval is excluded once the decision is consumed.
+      const workflowTimeoutMs = Object.values(dependencies.roles).some((role) =>
+        SUBSCRIPTION_MODELS.some(
+          (m) => m.providerId === role?.agent.modelProvider,
+        ),
+      )
+        ? (dependencies.subscriptionLimits ?? defaultSubscriptionLimits)
+            .minutesPerAttempt * 60_000
+        : dependencies.minutesPerAttempt
+          ? dependencies.minutesPerAttempt * 60_000
+          : FEATURE_WORKFLOW_DEFAULTS.workflowTimeoutMs;
+      const attemptStart = Math.max(
+        Date.parse(run.createdAt),
+        await latestResumeMs(dependencies, workflow.runId),
+      );
+      let deadlineMs = attemptStart + workflowTimeoutMs;
       const started = await dependencies.repository.transitionRun(
         runId,
         ['pending', 'running', 'waiting'],
@@ -2604,13 +2650,12 @@ export function createDurableFeatureWorkflow(
           if (consumed?.consumedAt === undefined) {
             throw new WorkflowPermanentError('approval_consumed_at_missing');
           }
-          // Never backwards: on a resumed run the approval was consumed before
-          // the resume, and re-anchoring to it would hand the run a deadline
-          // that already passed while it was replaying paid-for work.
-          deadlineMs = Math.max(
-            deadlineMs,
-            Date.parse(consumed.consumedAt) +
-              FEATURE_WORKFLOW_DEFAULTS.workflowTimeoutMs,
+          // Only the time spent waiting for approval is free. An approval
+          // consumed before a resume gives the new attempt no extra time.
+          deadlineMs += Math.max(
+            0,
+            Date.parse(consumed.consumedAt) -
+              Math.max(attemptStart, Date.parse(consumed.createdAt)),
           );
 
           if (

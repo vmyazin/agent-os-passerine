@@ -17,6 +17,7 @@ import type { FeatureWorkflowResult } from './types.js';
 
 const runInputSchema = z
   .object({
+    backlogTaskId: z.string().optional(),
     delegation: delegationRef.optional(),
     projectMemory: z.string().max(4000).optional(),
     modelOverride: z.string().max(255).nullable().optional(),
