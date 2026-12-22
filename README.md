@@ -1,6 +1,6 @@
 # Agent OS Passerine
 
-Passerine lets one operator delegate feature work across Git projects, answer questions and review tested revisions from **Home**. Today you supply the tasks and expected outcomes. Turning a product brief into a complete alpha is [planned for Phase 3](docs/roadmap.md).
+Passerine lets one operator delegate feature work across Git projects, answer questions and review tested revisions from **Home**. Start with a brief for a small offline app, or write the tasks yourself. Review the proposed outcomes and limits once, then check the results against the delivered commit.
 
 ## Try Home without credentials
 
@@ -29,6 +29,14 @@ pnpm test:supervision
 This runs a temporary server on port 3283, a private PostgreSQL cluster and a real Git publication workflow. Synthetic Codex and Claude Code clients exercise the switch without provider sign-ins. The browser tests a counter, requests a change, saves a decision, switches workers, resumes the task, approves the specification and compares the resulting commit. Find the screenshots in `.turbo/supervision/`. The trial removes its database and repositories on exit.
 
 For concurrent delivery, failure recovery and repeated feedback after a merge, run `node scripts/phase-one-trial.mjs --fixture`. See the [trial record](docs/codex/phase-one-trial.md) for the separate six-task ChatGPT exercise.
+
+## Try brief-to-alpha delivery
+
+With the same local prerequisites, run `pnpm test:alpha`. The browser starts an invoice tracker from a brief, then adds an unfinished filter to an existing task list. It also tries an incorrect total hidden behind a passing text check. Inspect `.turbo/alpha/proposal.png`, `checks.png` and `existing.png`. The trial uses port 3293, disposable Git repositories, PostgreSQL and synthetic clients. See the [trial results](docs/codex/phase-three-trial.md) for the separate subscription evaluation.
+
+In a configured local project, select **Start from a brief**. Save the outline for free. Each proposal request needs consent to share the listed inputs with Codex through ChatGPT. Review the examples, exclusions, tasks, permitted file and spending limits before **Approve and start**. Return to Home for questions, screenshots, failed checks and hands-on testing. Acceptance leaves merging and deployment to you.
+
+[Brief-to-alpha delivery](docs/architecture/brief-to-alpha.md) currently targets a self-contained root `index.html`. Use the manual workflow for other providers, frameworks or multi-file changes.
 
 ## Run your own projects
 

@@ -1,0 +1,709 @@
+{
+  "date": "2026-12-22",
+  "provider": "Codex CLI with ChatGPT",
+  "maxCalls": 10,
+  "calls": [
+    {
+      "role": "planning",
+      "status": 1,
+      "reason": "Strict response schema rejected oneOf. No usage reported."
+    },
+    {
+      "role": "planning",
+      "status": 0,
+      "usage": {
+        "input_tokens": 12211,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 925,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "role": "implementation",
+      "status": 0,
+      "usage": {
+        "input_tokens": 123083,
+        "cached_input_tokens": 106082,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2349,
+        "reasoning_output_tokens": 19
+      }
+    },
+    {
+      "role": "planning",
+      "status": 0,
+      "usage": {
+        "input_tokens": 12448,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 690,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "role": "planning",
+      "status": 0,
+      "usage": {
+        "input_tokens": 14451,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 858,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "role": "implementation",
+      "status": 0,
+      "usage": {
+        "input_tokens": 89883,
+        "cached_input_tokens": 73956,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 732,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "role": "implementation",
+      "status": 0,
+      "usage": {
+        "input_tokens": 118310,
+        "cached_input_tokens": 102464,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 884,
+        "reasoning_output_tokens": 0
+      }
+    }
+  ],
+  "evaluations": [
+    {
+      "name": "Quote calculator",
+      "brief": "A freelance editor needs a single-session quote calculator. Enter a client name, hours and hourly rate. Show the client and the quote amount in USD with two decimal places. Let me mark the quote accepted and see that status without losing the amount. For example Pine Press, 3 hours at 15.50 comes to 46.50. One quote at a time. No tax, storage, sending or billing.",
+      "reason": null,
+      "startingSha": "8e69ec6d4c5ff7149d3fe31a3642cc63482837b7",
+      "reviewedProposal": {
+        "tasks": [
+          {
+            "id": "T1",
+            "path": "index.html",
+            "after": [],
+            "title": "Build the complete offline quote calculator",
+            "contains": "aria-label=\"Quote amount\"",
+            "journeyIds": ["J1", "J2", "J3"],
+            "description": "Create index.html with embedded HTML, CSS and JavaScript and no external dependencies. Permanent required literal (contains): aria-label=\"Quote amount\". Preserve this literal in all later changes. Provide associated input labels exactly \"Client name\", \"Hours\" and \"Hourly rate\", and buttons named exactly \"Calculate quote\" and \"Mark accepted\". Require a nonblank client name and positive decimal hours and rate before calculation. Multiply hours by hourly rate, round to the nearest cent and display USD with a dollar sign and exactly two decimal places. Render the client safely as text. Use separate visible output elements with aria-label=\"Quote client\", aria-label=\"Quote amount\" and aria-label=\"Quote status\", each containing only its corresponding value. Calculating Pine Press, 3 and 15.50 must show Pine Press, $46.50 and Pending. Enable acceptance only after calculation. Clicking Mark accepted changes the status to Accepted while preserving the client and amount. Each subsequent valid mis",
+            "milestoneId": "M1"
+          }
+        ],
+        "summary": "Build a single-session quote calculator in one self-contained offline index.html. Calculate a client’s quote in USD and allow acceptance while keeping the amount visible.",
+        "version": "alpha-v1",
+        "journeys": [
+          {
+            "id": "J1",
+            "steps": [
+              {
+                "label": "Client name",
+                "value": "Pine Press",
+                "action": "fill"
+              },
+              {
+                "label": "Hours",
+                "value": "3",
+                "action": "fill"
+              },
+              {
+                "label": "Hourly rate",
+                "value": "15.50",
+                "action": "fill"
+              },
+              {
+                "label": "Calculate quote",
+                "action": "click"
+              },
+              {
+                "label": "Quote client",
+                "value": "Pine Press",
+                "action": "expect"
+              },
+              {
+                "label": "Quote amount",
+                "value": "$46.50",
+                "action": "expect"
+              },
+              {
+                "label": "Quote status",
+                "value": "Pending",
+                "action": "expect"
+              }
+            ],
+            "manual": null,
+            "sample": "Pine Press, 3 hours at $15.50 per hour produces $46.50.",
+            "outcome": "Calculate and display a quote with the client name and formatted USD amount."
+          },
+          {
+            "id": "J2",
+            "steps": [
+              {
+                "label": "Client name",
+                "value": "Pine Press",
+                "action": "fill"
+              },
+              {
+                "label": "Hours",
+                "value": "3",
+                "action": "fill"
+              },
+              {
+                "label": "Hourly rate",
+                "value": "15.50",
+                "action": "fill"
+              },
+              {
+                "label": "Calculate quote",
+                "action": "click"
+              },
+              {
+                "label": "Mark accepted",
+                "action": "click"
+              },
+              {
+                "label": "Quote status",
+                "value": "Accepted",
+                "action": "expect"
+              },
+              {
+                "label": "Quote client",
+                "value": "Pine Press",
+                "action": "expect"
+              },
+              {
+                "label": "Quote amount",
+                "value": "$46.50",
+                "action": "expect"
+              }
+            ],
+            "manual": null,
+            "sample": "Accept the $46.50 Pine Press quote.",
+            "outcome": "Accept a quote while preserving its client and amount."
+          },
+          {
+            "id": "J3",
+            "steps": [
+              {
+                "label": "Client name",
+                "value": "Pine Press",
+                "action": "fill"
+              },
+              {
+                "label": "Hours",
+                "value": "3",
+                "action": "fill"
+              },
+              {
+                "label": "Hourly rate",
+                "value": "15.50",
+                "action": "fill"
+              },
+              {
+                "label": "Calculate quote",
+                "action": "click"
+              },
+              {
+                "label": "Mark accepted",
+                "action": "click"
+              },
+              {
+                "label": "Client name",
+                "value": "Oak Books",
+                "action": "fill"
+              },
+              {
+                "label": "Hours",
+                "value": "2.5",
+                "action": "fill"
+              },
+              {
+                "label": "Hourly rate",
+                "value": "20.00",
+                "action": "fill"
+              },
+              {
+                "label": "Calculate quote",
+                "action": "click"
+              },
+              {
+                "label": "Quote client",
+                "value": "Oak Books",
+                "action": "expect"
+              },
+              {
+                "label": "Quote amount",
+                "value": "$50.00",
+                "action": "expect"
+              },
+              {
+                "label": "Quote status",
+                "value": "Pending",
+                "action": "expect"
+              }
+            ],
+            "manual": null,
+            "sample": "Replace Pine Press with Oak Books, 2.5 hours at $20.00 per hour.",
+            "outcome": "Replace an accepted quote with one new pending quote."
+          }
+        ],
+        "exclusions": [
+          "Tax calculations",
+          "Persistent storage",
+          "Sending quotes",
+          "Billing or invoicing",
+          "Multiple simultaneous quotes"
+        ],
+        "milestones": [
+          {
+            "id": "M1",
+            "title": "Calculate, accept and replace a single quote offline",
+            "journeyIds": ["J1", "J2", "J3"]
+          }
+        ],
+        "assumptions": [
+          "Hours and hourly rate accept positive decimal numbers.",
+          "Display USD amounts with a dollar sign and exactly two decimal places, rounded to the nearest cent.",
+          "Calculating a new quote replaces the current quote and resets its status to Pending.",
+          "Reloading the page clears the quote."
+        ]
+      },
+      "evidence": {
+        "id": "eadbec40-952d-434a-b243-b54aaa2dcb31",
+        "sha": "7ac6ba80102a51ed9adae7cd8832f854ed46b20d",
+        "runId": "run_ecc51c9edc6816f87e0b1b3799a7265d",
+        "checks": [
+          {
+            "id": "J1",
+            "kind": "automatic",
+            "passed": false,
+            "expected": "Quote client = Pine Press · Quote amount = $46.50 · Quote status = Pending",
+            "observed": "Quote client = — · Quote amount = — · Quote status = —"
+          },
+          {
+            "id": "J2",
+            "kind": "automatic",
+            "passed": false,
+            "expected": "Quote status = Accepted · Quote client = Pine Press · Quote amount = $46.50",
+            "observed": "Could not click “Mark accepted”. Check visibility and unique labels."
+          },
+          {
+            "id": "J3",
+            "kind": "automatic",
+            "passed": false,
+            "expected": "Quote client = Oak Books · Quote amount = $50.00 · Quote status = Pending",
+            "observed": "Could not click “Mark accepted”. Check visibility and unique labels."
+          }
+        ],
+        "baseline": "passed",
+        "operator": null,
+        "previous": null,
+        "proposalId": "bcb8040e-1039-4008-bf2c-c9c414421733",
+        "recordedAt": "2026-12-22T05:57:00.419Z"
+      }
+    },
+    {
+      "name": "Quote correction",
+      "brief": "A freelance editor needs a single-session quote calculator. Enter a client name, hours and hourly rate. Show the client and the quote amount in USD with two decimal places. Let me mark the quote accepted and see that status without losing the amount. For example Pine Press, 3 hours at 15.50 comes to 46.50. One quote at a time. No tax, storage, sending or billing.",
+      "reason": "The preview cannot submit forms. Make Calculate quote work when form submission is blocked. Keep the previous three journeys, examples, exact labels, statuses, exclusions and amounts unchanged.",
+      "startingSha": "7ac6ba80102a51ed9adae7cd8832f854ed46b20d",
+      "reviewedProposal": {
+        "tasks": [
+          {
+            "id": "T2",
+            "path": "index.html",
+            "after": [],
+            "title": "Calculate directly on button activation and recheck all outcomes",
+            "contains": "aria-label=\"Quote amount\"",
+            "journeyIds": ["J1", "J2", "J3"],
+            "description": "Give Calculate quote type=\"button\" and run calculation directly from its click handler without submitting the form. Call form.reportValidity() before calculating and leave the quote unchanged on invalid input. Preserve Client name, Hours and Hourly rate labels, exact decimal rounding and visible outputs labeled Quote client, Quote amount and Quote status. Each valid calculation replaces the quote, sets Pending and enables Mark accepted. Acceptance sets Accepted without changing the client or amount. Recheck J1–J3 with submission blocked. Permanent required literal (contains) is aria-label=\"Quote amount\". Preserve it in later changes.",
+            "milestoneId": "M2"
+          }
+        ],
+        "summary": "Repair the existing offline quote calculator so Calculate quote works when form submission is blocked. Preserve calculation, acceptance and replacement behavior in one self-contained index.html.",
+        "version": "alpha-v1",
+        "journeys": [
+          {
+            "id": "J1",
+            "steps": [
+              {
+                "label": "Client name",
+                "value": "Pine Press",
+                "action": "fill"
+              },
+              {
+                "label": "Hours",
+                "value": "3",
+                "action": "fill"
+              },
+              {
+                "label": "Hourly rate",
+                "value": "15.50",
+                "action": "fill"
+              },
+              {
+                "label": "Calculate quote",
+                "action": "click"
+              },
+              {
+                "label": "Quote client",
+                "value": "Pine Press",
+                "action": "expect"
+              },
+              {
+                "label": "Quote amount",
+                "value": "$46.50",
+                "action": "expect"
+              },
+              {
+                "label": "Quote status",
+                "value": "Pending",
+                "action": "expect"
+              }
+            ],
+            "manual": null,
+            "sample": "Pine Press, 3 hours at $15.50 per hour produces $46.50.",
+            "outcome": "Calculate and display a quote with the client name and formatted USD amount."
+          },
+          {
+            "id": "J2",
+            "steps": [
+              {
+                "label": "Client name",
+                "value": "Pine Press",
+                "action": "fill"
+              },
+              {
+                "label": "Hours",
+                "value": "3",
+                "action": "fill"
+              },
+              {
+                "label": "Hourly rate",
+                "value": "15.50",
+                "action": "fill"
+              },
+              {
+                "label": "Calculate quote",
+                "action": "click"
+              },
+              {
+                "label": "Mark accepted",
+                "action": "click"
+              },
+              {
+                "label": "Quote status",
+                "value": "Accepted",
+                "action": "expect"
+              },
+              {
+                "label": "Quote client",
+                "value": "Pine Press",
+                "action": "expect"
+              },
+              {
+                "label": "Quote amount",
+                "value": "$46.50",
+                "action": "expect"
+              }
+            ],
+            "manual": null,
+            "sample": "Accept the $46.50 Pine Press quote.",
+            "outcome": "Accept a quote while preserving its client and amount."
+          },
+          {
+            "id": "J3",
+            "steps": [
+              {
+                "label": "Client name",
+                "value": "Pine Press",
+                "action": "fill"
+              },
+              {
+                "label": "Hours",
+                "value": "3",
+                "action": "fill"
+              },
+              {
+                "label": "Hourly rate",
+                "value": "15.50",
+                "action": "fill"
+              },
+              {
+                "label": "Calculate quote",
+                "action": "click"
+              },
+              {
+                "label": "Mark accepted",
+                "action": "click"
+              },
+              {
+                "label": "Client name",
+                "value": "Oak Books",
+                "action": "fill"
+              },
+              {
+                "label": "Hours",
+                "value": "2.5",
+                "action": "fill"
+              },
+              {
+                "label": "Hourly rate",
+                "value": "20.00",
+                "action": "fill"
+              },
+              {
+                "label": "Calculate quote",
+                "action": "click"
+              },
+              {
+                "label": "Quote client",
+                "value": "Oak Books",
+                "action": "expect"
+              },
+              {
+                "label": "Quote amount",
+                "value": "$50.00",
+                "action": "expect"
+              },
+              {
+                "label": "Quote status",
+                "value": "Pending",
+                "action": "expect"
+              }
+            ],
+            "manual": null,
+            "sample": "Replace Pine Press with Oak Books, 2.5 hours at $20.00 per hour.",
+            "outcome": "Replace an accepted quote with one new pending quote."
+          }
+        ],
+        "exclusions": [
+          "Tax calculations",
+          "Persistent storage",
+          "Sending quotes",
+          "Billing or invoicing",
+          "Multiple simultaneous quotes"
+        ],
+        "milestones": [
+          {
+            "id": "M2",
+            "title": "Restore calculation in the restricted preview and verify all quote journeys",
+            "journeyIds": ["J1", "J2", "J3"]
+          }
+        ],
+        "assumptions": [
+          "Hours and hourly rate accept positive decimal numbers.",
+          "Display USD amounts with a dollar sign and exactly two decimal places, rounded to the nearest cent.",
+          "Calculating a new quote replaces the current quote and resets its status to Pending.",
+          "Reloading the page clears the quote."
+        ]
+      },
+      "evidence": {
+        "id": "3e5ca84a-8656-4711-8e83-5cb96ee8dd67",
+        "sha": "15b94c70821418dbd354045f3dbf329a533a5459",
+        "runId": "run_10c44ff29127727bc76a1972036aca27",
+        "checks": [
+          {
+            "id": "J1",
+            "kind": "automatic",
+            "passed": true,
+            "expected": "Quote client = Pine Press · Quote amount = $46.50 · Quote status = Pending",
+            "observed": "Quote client = Pine Press · Quote amount = $46.50 · Quote status = Pending"
+          },
+          {
+            "id": "J2",
+            "kind": "automatic",
+            "passed": true,
+            "expected": "Quote status = Accepted · Quote client = Pine Press · Quote amount = $46.50",
+            "observed": "Quote status = Accepted · Quote client = Pine Press · Quote amount = $46.50"
+          },
+          {
+            "id": "J3",
+            "kind": "automatic",
+            "passed": true,
+            "expected": "Quote client = Oak Books · Quote amount = $50.00 · Quote status = Pending",
+            "observed": "Quote client = Oak Books · Quote amount = $50.00 · Quote status = Pending"
+          }
+        ],
+        "baseline": "passed",
+        "operator": null,
+        "previous": null,
+        "proposalId": "7c3b501f-7e6c-44e6-85a6-7f14f6189edb",
+        "recordedAt": "2026-12-22T06:00:23.446Z"
+      }
+    },
+    {
+      "name": "Finished task filter",
+      "brief": "In my task list, let me see only finished tasks. I need to be able to reopen a finished task right there, then show all tasks again without losing either item. Preserve existing task names and toggle behavior. Session only, no new storage or dependencies.",
+      "reason": null,
+      "startingSha": "6900717efe8b5d031e65703773dda83d80255895",
+      "reviewedProposal": {
+        "tasks": [
+          {
+            "id": "T1",
+            "path": "index.html",
+            "after": [],
+            "title": "Implement the finished-only filter in the existing task list",
+            "contains": "Show finished tasks",
+            "journeyIds": ["J1", "J2"],
+            "description": "Keep the offline page and original items. Add a button outside the output labeled “Tasks” that toggles filtered and switches its accessible name between “Show finished tasks” and “Show all tasks”. Render all items initially and only done items when filtered, preserving order and object references. Show “No finished tasks” when filtered results are empty. Keep each task’s exact name, aria-pressed state, strike-through and click-to-toggle behavior. Rerender immediately after every toggle without resetting the filter or losing items. Required literal (contains): Show finished tasks.",
+            "milestoneId": "M1"
+          }
+        ],
+        "summary": "Add a finished-only filter to the existing task list. Reopening a finished task removes it from the filtered view, and showing all tasks restores both items with their updated completion states.",
+        "version": "alpha-v1",
+        "journeys": [
+          {
+            "id": "J1",
+            "steps": [
+              {
+                "label": "Tasks",
+                "value": "Send estimate Book room",
+                "action": "expect"
+              },
+              {
+                "label": "Show finished tasks",
+                "action": "click"
+              },
+              {
+                "label": "Tasks",
+                "value": "Book room",
+                "action": "expect"
+              },
+              {
+                "label": "Book room",
+                "action": "click"
+              },
+              {
+                "label": "Tasks",
+                "value": "No finished tasks",
+                "action": "expect"
+              },
+              {
+                "label": "Show all tasks",
+                "action": "click"
+              },
+              {
+                "label": "Tasks",
+                "value": "Send estimate Book room",
+                "action": "expect"
+              },
+              {
+                "label": "Show finished tasks",
+                "action": "click"
+              },
+              {
+                "label": "Tasks",
+                "value": "No finished tasks",
+                "action": "expect"
+              }
+            ],
+            "manual": null,
+            "sample": "Book room starts finished. Reopening it leaves no finished tasks.",
+            "outcome": "Show only finished tasks, reopen one directly, and return to all tasks without losing either item."
+          },
+          {
+            "id": "J2",
+            "steps": [
+              {
+                "label": "Send estimate",
+                "action": "click"
+              },
+              {
+                "label": "Show finished tasks",
+                "action": "click"
+              },
+              {
+                "label": "Tasks",
+                "value": "Send estimate Book room",
+                "action": "expect"
+              },
+              {
+                "label": "Book room",
+                "action": "click"
+              },
+              {
+                "label": "Tasks",
+                "value": "Send estimate",
+                "action": "expect"
+              },
+              {
+                "label": "Show all tasks",
+                "action": "click"
+              },
+              {
+                "label": "Tasks",
+                "value": "Send estimate Book room",
+                "action": "expect"
+              },
+              {
+                "label": "Send estimate",
+                "action": "click"
+              },
+              {
+                "label": "Show finished tasks",
+                "action": "click"
+              },
+              {
+                "label": "Tasks",
+                "value": "No finished tasks",
+                "action": "expect"
+              }
+            ],
+            "manual": null,
+            "sample": "Finish Send estimate, then reopen Book room while viewing both finished tasks.",
+            "outcome": "Existing completion toggles update the filtered list while preserving task names and order."
+          }
+        ],
+        "exclusions": [
+          "No persistent storage, external dependencies or network access.",
+          "No task creation, deletion, renaming or reordering.",
+          "No additional filters or changes to the existing task toggle behavior."
+        ],
+        "milestones": [
+          {
+            "id": "M1",
+            "title": "Filter finished tasks and reopen them in place",
+            "journeyIds": ["J1", "J2"]
+          }
+        ],
+        "assumptions": [
+          "The initial view shows all tasks in their existing order.",
+          "A single filter button switches between “Show finished tasks” and “Show all tasks”.",
+          "When no finished tasks remain, the list displays “No finished tasks”.",
+          "Reloading restores the original task states and shows all tasks."
+        ]
+      },
+      "evidence": {
+        "id": "20cf6f96-83b4-4be8-b4a1-cc9dece85798",
+        "sha": "1ffa52c37ecb22f4bffb27933448b87aeb8fe95a",
+        "runId": "run_e83b38a94e92e290246e1fd25fd96f2c",
+        "checks": [
+          {
+            "id": "J1",
+            "kind": "automatic",
+            "passed": true,
+            "expected": "Tasks = Send estimate Book room · Tasks = Book room · Tasks = No finished tasks · Tasks = Send estimate Book room · Tasks = No finished tasks",
+            "observed": "Tasks = Send estimate Book room · Tasks = Book room · Tasks = No finished tasks · Tasks = Send estimate Book room · Tasks = No finished tasks"
+          },
+          {
+            "id": "J2",
+            "kind": "automatic",
+            "passed": true,
+            "expected": "Tasks = Send estimate Book room · Tasks = Send estimate · Tasks = Send estimate Book room · Tasks = No finished tasks",
+            "observed": "Tasks = Send estimate Book room · Tasks = Send estimate · Tasks = Send estimate Book room · Tasks = No finished tasks"
+          }
+        ],
+        "baseline": "passed",
+        "operator": null,
+        "previous": null,
+        "proposalId": "db6a4cb1-9029-4517-9274-e26fde6ecb2c",
+        "recordedAt": "2026-12-22T06:01:07.211Z"
+      }
+    }
+  ]
+}
