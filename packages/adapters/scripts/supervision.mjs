@@ -65,6 +65,9 @@ export async function superviseTrial({
           '--import=' +
           pathToFileURL(resolve('scripts/trial-postgres.mjs')).href,
         NEXT_TELEMETRY_DISABLED: '1',
+        // This trial calls the authenticated sweep itself. A simultaneous
+        // dev interval can take the source lease during the same request.
+        AGENTOS_E2E_SEED: 'enabled',
         PASSERINE_TRIAL_DIR: root,
         AGENTOS_CLAUDE_BIN: claude,
         AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED: 'true',

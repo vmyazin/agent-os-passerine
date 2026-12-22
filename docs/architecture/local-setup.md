@@ -14,7 +14,13 @@ export AGENTOS_TRUSTED_TEST_COMMANDS_JSON='{"node --test":{"executable":"node","
 
 Guided setup recognizes `node --test`, `npm test` and `pnpm test` when the committed files suggest them and the deployment authorizes that exact executable and argument. A repository script cannot add a command to this list. An npm or pnpm test can execute arbitrary scripts defined in the repository. Review the commit before granting permission.
 
-Inspection reads Git metadata and the committed package manifest. It shows detected instruction filenames, stack, revision and available agents. It runs no project scripts. Check the workspace and branch, select the agent, and set the per-task and daily budgets. A global model selection in **Configuration** takes precedence. Setup never changes that selection. Subscription usage counts against the signed-in account's quota, which a dollar budget cannot enforce.
+Inspection reads Git metadata and the committed package manifest. It shows detected instruction filenames, stack, revision and available agents. It runs no project scripts. Check the workspace and branch, select the agent and review its limits. A global model selection in **Configuration** takes precedence. Setup never changes that selection. Subscription usage counts against the signed-in account's quota. Passerine cannot report remaining quota and never switches to paid API billing automatically.
+
+## Limits by agent
+
+Codex with ChatGPT and Claude Code use **Advanced limits**. Each project defaults to 10 distinct tasks per UTC day (1–100), 2 attempts per task (1–5) and 15 minutes of execution per attempt (1–60). A task may involve several model calls. An approved plan or delegated milestone allows one attempt per task. Proposal generation requires separate consent. A failed run stops its queue for review. The daily limit resets at midnight UTC. Resuming a run or retrying a backlog item uses another attempt. Replaying a completed step does not. Waiting for approval is excluded from execution time.
+
+Metered agents require positive dollar limits per task and per rolling 24 hours. They default to 60 minutes per attempt. Guided subscription setup stores zero API spend authority. Configure metered limits explicitly before switching such a project to API billing. Existing subscription projects without explicit limits use the defaults. Apply migration `0029_subscription_sessions` before updating the worker so subscription sessions keep their exclusive project lease without reserving money.
 
 ## What confirmation does
 

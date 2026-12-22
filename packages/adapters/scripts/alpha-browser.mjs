@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 const { fetch } = globalThis;
-const port = 3293;
+const port = Number(process.env.PASSERINE_ALPHA_PORT ?? 3293);
 const url = 'http://127.0.0.1:' + port;
 const evidence = resolve('../../.turbo/alpha');
 const secret = () => randomBytes(32).toString('hex');
@@ -28,6 +28,7 @@ export async function alphaBrowser({ root, env, repo }) {
   const cron = secret();
   const settings = {
     ...env,
+    ANTHROPIC_API_KEY: 'synthetic-form-check-only',
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     TMPDIR: process.env.TMPDIR,
@@ -104,7 +105,23 @@ export async function alphaBrowser({ root, env, repo }) {
     await field('Test command').waitFor();
     await page
       .getByRole('combobox', { name: 'Agent', exact: true })
+      .selectOption('anthropic/claude-haiku-4-5');
+    assert.equal(await field('Budget per task').inputValue(), '10');
+    assert.equal(await field('Daily budget').inputValue(), '20');
+    assert.equal(await field('Maximum attempts per task').count(), 0);
+    await field('Allow this workspace').check();
+    await page
+      .getByRole('combobox', { name: 'Agent', exact: true })
       .selectOption('codex/chatgpt');
+    assert.equal(await field('Allow this workspace').isChecked(), false);
+    assert.equal(await field('Budget per task').count(), 0);
+    assert.equal(await field('Daily budget').count(), 0);
+    await page.getByText('Advanced limits', { exact: true }).click();
+    assert.equal(await field('Maximum tasks per day').inputValue(), '10');
+    assert.equal(await field('Maximum attempts per task').inputValue(), '2');
+    assert.equal(await field('Maximum execution time').inputValue(), '15');
+    await field('Maximum tasks per day').fill('8');
+    await field('Maximum execution time').fill('12');
     await field('Allow this workspace').check();
     await button('Run baseline and configure').click();
   }
@@ -112,6 +129,10 @@ export async function alphaBrowser({ root, env, repo }) {
     await baseline();
     await page.getByRole('link', { name: 'Open project' }).click();
     await page.waitForURL('**/projects/*');
+    await page.getByText('8 tasks/day', { exact: true }).waitFor();
+    await page
+      .getByText('2 attempts per task · 12 min each', { exact: true })
+      .waitFor();
     return page.url().split('/projects/')[1];
   }
   async function draft(text) {
