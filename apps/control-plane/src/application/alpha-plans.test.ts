@@ -228,3 +228,42 @@ it('rejects a double approval from a stale tab', async () => {
   expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
   expect(await service.listBacklogs(id)).toHaveLength(1);
 });
+
+import { reviseAlpha, declineAlpha } from './alpha-revisions';
+import { pauseAlpha } from './alpha-activation';
+it('requires explicit withdrawal and never reauthorizes a declined change', async () => {
+  const { repo, id, approve } = await proposal();
+  await approve();
+  const original = (await readAlpha(repo, id))!;
+  const reason = 'Change tax';
+  await expect(
+    reviseAlpha(repo, id, {
+      key: 'invalid',
+      revision: original.revision,
+      reason,
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  await pauseAlpha(repo, id, { key: 'stop', revision: original.revision });
+  const paused = (await readAlpha(repo, id))!;
+  const next = await reviseAlpha(repo, id, {
+    key: 'revise',
+    revision: paused.revision,
+    reason,
+  });
+  expect(next.record.replaces).toBe(paused.id);
+  expect(next.record.approvedId).toBeNull();
+  await declineAlpha(repo, id, {
+    key: 'decline',
+    revision: next.record.revision,
+  });
+  const restored = await readAlpha(repo, id);
+  expect(restored).toMatchObject({
+    status: 'paused',
+    plan: original.plan,
+    backlogId: original.backlogId,
+  });
+  expect(
+    (await repo.getBacklog(persistenceId('backlog', original.backlogId!)))
+      ?.status,
+  ).toBe('paused');
+});

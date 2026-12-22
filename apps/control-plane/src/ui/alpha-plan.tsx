@@ -1,6 +1,7 @@
 'use client';
 import { useState, useSyncExternalStore } from 'react';
-import type { AlphaRecord, AlphaPlan } from '@agentos/core';
+import { AlphaReview } from './alpha-review';
+import type { AlphaEvidence, AlphaRecord, AlphaPlan } from '@agentos/core';
 import { Button } from './button';
 
 const subscribe = () => () => {};
@@ -77,11 +78,17 @@ export function PlanDetails({ plan }: { plan: AlphaPlan }) {
 export function AlphaPanel({
   projectId,
   record,
+  evidence,
+  prior,
+  previous,
   available,
   timeZone,
 }: {
   projectId: string;
   record: AlphaRecord | null;
+  evidence: AlphaEvidence | null;
+  prior: AlphaRecord | null;
+  previous?: { runId: string; sha: string } | undefined;
   available: boolean;
   timeZone: string;
 }) {
@@ -146,6 +153,29 @@ export function AlphaPanel({
         <h2>Alpha plan</h2>
         <small>{status ?? 'New brief'}</small>
       </div>
+      {current?.reason && (
+        <p>
+          <strong>Change requested</strong> · {current.reason}
+        </p>
+      )}
+      {current?.replaces && prior?.plan && editable && (
+        <>
+          <details>
+            <summary>Compare previous scope and checks</summary>
+            <PlanDetails plan={prior.plan} />
+            <p>
+              Previous limit · ${(prior.totalMicrodollars ?? 0) / 1000000} ·{' '}
+              {prior.source?.modelId} · {prior.source?.command}
+            </p>
+            {prior.backlogId && (
+              <a href={'#' + prior.backlogId}>Review preserved work</a>
+            )}
+          </details>
+          <Button variant="secondary" onClick={() => send('decline')}>
+            Decline scope change
+          </Button>
+        </>
+      )}
       {editable ? (
         <>
           <label>
@@ -298,6 +328,9 @@ export function AlphaPanel({
         <Button variant="quiet" onClick={() => send('discard')}>
           Discard draft
         </Button>
+      )}
+      {current && (
+        <AlphaReview record={current} evidence={evidence} previous={previous} />
       )}
       {busy && <p role="status">Saving…</p>}
       {error && <p role="alert">{error}</p>}

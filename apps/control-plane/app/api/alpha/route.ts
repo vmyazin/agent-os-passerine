@@ -1,4 +1,9 @@
 import {
+  reviseAlpha,
+  declineAlpha,
+} from '../../../src/application/alpha-revisions';
+import { reviewAlpha } from '../../../src/application/alpha-verification';
+import {
   approveAlpha,
   pauseAlpha,
 } from '../../../src/application/alpha-activation';
@@ -25,6 +30,26 @@ const base = {
   revision: z.number().int().nonnegative(),
 };
 const body = z.discriminatedUnion('action', [
+  z.strictObject({
+    ...base,
+    action: z.literal('revise'),
+    reason: z.string().trim().min(1).max(1000),
+  }),
+  z.strictObject({ ...base, action: z.literal('decline') }),
+  z.strictObject({
+    ...base,
+    action: z.literal('accept'),
+    sha: z.string().length(40),
+  }),
+  z.strictObject({ ...base, action: z.literal('recheck') }),
+  z.strictObject({
+    ...base,
+    action: z.literal('observe'),
+    sha: z.string().length(40),
+    journeyId: z.string().max(64),
+    passed: z.boolean(),
+    observed: z.string().trim().min(1).max(1000),
+  }),
   z.strictObject({
     ...base,
     action: z.literal('save'),
@@ -58,6 +83,22 @@ export function POST(request: Request) {
         id = persistenceId('project', input.projectId);
       const service = controlPlaneService();
       switch (input.action) {
+        case 'revise':
+          await reviseAlpha(repo, id, input);
+          break;
+        case 'decline':
+          await declineAlpha(repo, id, input);
+          break;
+        case 'observe':
+        case 'accept':
+        case 'recheck':
+          await reviewAlpha(
+            repo,
+            id,
+            input,
+            requireSessionAuthentication(request).login,
+          );
+          break;
         case 'approve':
           await approveAlpha(repo, service, id, input);
           break;

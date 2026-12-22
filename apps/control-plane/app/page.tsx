@@ -1,3 +1,7 @@
+import { alphaProject, readAlpha } from '../src/application/alpha-plans';
+import { readEvidence } from '../src/application/alpha-verification';
+import { repositoryFromEnv } from '../src/persistence/repository-factory';
+import { AlphaReview } from '../src/ui/alpha-review';
 import { controlPlaneService } from '../src/application/runtime';
 import { requirePageSession } from '../src/auth/page-session';
 import { EmptyState, MetricCard, RunStatusBadge } from '../src/ui/components';
@@ -25,8 +29,23 @@ export default async function HomePage() {
   ]);
   const names = new Map(projects.map((p) => [p.id, p.name]));
   const milestones = [];
+  const alphas = [];
   for (const project of projects) {
-    const queues = await service.listBacklogs(project.id);
+    const id = alphaProject(project.id);
+    const [queues, record] = await Promise.all([
+      service.listBacklogs(project.id),
+      readAlpha(repositoryFromEnv(), id),
+    ]);
+    if (record?.backlogId && record.status !== 'accepted') {
+      const evidence = await readEvidence(repositoryFromEnv(), id, record);
+      const chain = record.finalRunId
+        ? (await service.getRun(record.finalRunId)).chain
+        : undefined;
+      const previous = chain
+        ? { runId: chain.baseRunId, sha: chain.baseCommitSha }
+        : undefined;
+      alphas.push({ project, record, evidence, previous });
+    }
     for (const q of queues) {
       if (q.status === 'completed') continue;
       const view = backlogView(q, { waitingRunIds });
@@ -182,6 +201,21 @@ export default async function HomePage() {
           </div>
         </section>
       </div>
+      {alphas.map(({ project, record, evidence, previous }) => (
+        <article
+          key={project.id}
+          className="owner-panel alpha-plan"
+          aria-label={project.name + ' alpha'}
+        >
+          <h2>{project.name}</h2>
+          <AlphaReview
+            record={record}
+            evidence={evidence}
+            previous={previous}
+            home
+          />
+        </article>
+      ))}
       <section aria-labelledby="deliveries">
         <div className="section-heading">
           <h2 id="deliveries">Ready to test</h2>

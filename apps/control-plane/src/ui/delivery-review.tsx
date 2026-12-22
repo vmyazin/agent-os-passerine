@@ -107,7 +107,7 @@ function screenshot(image: string, view: Viewport, title: string) {
     />
   );
 }
-function ReviewImages({
+export function ReviewImages({
   current,
   previous,
 }: {

@@ -1,3 +1,5 @@
+import { readEvidence } from '../../../src/application/alpha-verification';
+import { alphaRevision } from '../../../src/application/alpha-plans';
 import { isAlphaBacklog } from '@agentos/core';
 import { AlphaPanel } from '../../../src/ui/alpha-plan';
 import { readAlpha, alphaProject } from '../../../src/application/alpha-plans';
@@ -63,6 +65,19 @@ export default async function ProjectDetailPage({
     controlPlaneService().waitingRunIds(project.id),
     readAlpha(repositoryFromEnv(), alphaProject(project.id)),
   ]);
+  const evidence = alpha
+    ? await readEvidence(repositoryFromEnv(), alphaProject(project.id), alpha)
+    : null;
+  const prior = alpha?.replaces
+    ? await alphaRevision(
+        repositoryFromEnv(),
+        alphaProject(project.id),
+        alpha.replaces,
+      )
+    : null;
+  const chain = alpha?.finalRunId
+    ? (await controlPlaneService().getRun(alpha.finalRunId)).chain
+    : undefined;
   const setup = '/setup?projectId=' + encodeURIComponent(project.id);
   const runCountLabel =
     project.runCount === 1 ? '1 run' : `${project.runCount} runs`;
@@ -86,6 +101,13 @@ export default async function ProjectDetailPage({
         timeZone={timeZone}
         projectId={project.id}
         record={alpha}
+        evidence={evidence}
+        prior={prior}
+        previous={
+          chain
+            ? { runId: chain.baseRunId, sha: chain.baseCommitSha }
+            : undefined
+        }
         available={
           !!brief.config &&
           !localExecutionReadiness(process.env).preview &&
