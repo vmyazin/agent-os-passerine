@@ -1,17 +1,19 @@
-// Preloaded only in the disposable Next server. Translate the Neon driver's
+// Preloaded only for local PostgreSQL development and trials. Translate the Neon driver's
 // text/array wire format to the private PostgreSQL socket. There is no HTTP
 // listener for SQL and no runtime switch in the application.
 import postgres from 'postgres';
 import console from 'node:console';
 import process from 'node:process';
 const { Request, Response } = globalThis;
-const root = process.env.PASSERINE_TRIAL_DIR;
+const root =
+  process.env.PASSERINE_DEV_SOCKET ?? process.env.PASSERINE_TRIAL_DIR;
 if (
   !root ||
+  process.env.NODE_ENV === 'production' ||
   process.env.DATABASE_URL !==
     'postgresql://trial:test@db.passerine.invalid/postgres'
 )
-  throw new Error('Expected the private supervision fixture');
+  throw new Error('Expected the private local PostgreSQL socket');
 const sql = postgres({
   host: root,
   user: 'trial',
@@ -47,7 +49,7 @@ globalThis.fetch = async (input, init) => {
       rowCount: result.count,
     });
   } catch (error) {
-    console.error('PostgreSQL fixture', error.code, error.message);
+    console.error('Local PostgreSQL', error.code);
     return Response.json(
       {
         message: error.message,

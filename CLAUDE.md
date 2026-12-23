@@ -2,6 +2,8 @@ Refer to AGENTS.md for the agent instructions.
 
 ## Auto-load routing
 
+- Development storage or restart tests → read `docs/architecture/local-setup.md` first because `npm run dev` resumes persistent work and `npm run dev:demo` isolates samples in memory.
+
 - Briefs, alpha approvals or final journey checks → read `docs/architecture/brief-to-alpha.md` first because planning consent, execution and acceptance are separate decisions.
 
 - Local project onboarding or baseline checks → read `docs/architecture/local-setup.md` first because import and execution have separate permissions.

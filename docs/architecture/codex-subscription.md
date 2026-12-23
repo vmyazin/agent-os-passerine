@@ -15,7 +15,7 @@ Selecting a worker authorizes no repository access by itself. Starting a feature
 
 ## Local discovery
 
-The single-owner memory preview started by `npm run dev` checks for Codex and Claude Code in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. It ignores the project's executable search path. Run `AGENTOS_LOCAL_SUBSCRIPTIONS=0 npm run dev` to disable discovery. The preview keeps settings in memory until restart.
+The single-owner memory preview started by `npm run dev:demo` checks for Codex and Claude Code in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. It ignores the project's executable search path. Run `AGENTOS_LOCAL_SUBSCRIPTIONS=0 npm run dev:demo` to disable discovery. The preview keeps settings in memory until restart.
 
 For a private local worker running Next.js in development, set `AGENTOS_LOCAL_SUBSCRIPTIONS=1` and use a loopback public URL and listener. Leave discovery off on shared servers. Production ignores the flag. Explicit absolute paths take precedence. For other locations set `AGENTOS_CODEX_BIN` to the result of `command -v codex` in the worker's ignored environment file and restart the control plane. Use a trusted installation.
 

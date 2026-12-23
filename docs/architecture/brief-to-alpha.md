@@ -17,7 +17,7 @@ Approval dispatches the first task immediately after authorization. The periodic
 
 ## Planning without a worker
 
-Run `npm run dev` and open [Projects](http://localhost:3271/auth/local?returnTo=/projects). On a new project, follow **Plan from a brief** on the access review screen. An imported project also supports planning before configuration. Use **Settings** to connect a local client or enter a provider key. The preview creates a temporary encryption key. Restarting clears its keys, selections, drafts and proposals.
+Run `npm run dev:demo` and open [Projects](http://localhost:3271/auth/local?returnTo=/projects). On a new project, follow **Plan from a brief** on the access review screen. An imported project also supports planning before configuration. Use **Settings** to connect a local client or enter a provider key. The preview creates a temporary encryption key. Restarting clears its keys, selections, drafts and proposals.
 
 **What gets shared?** lists the inputs before you send them. Brief-only planning shares the brief, answers, project memory and any previous proposal, scope and change request with the selected provider. Keep secrets out of these inputs. This works without a database, checkout, baseline or execution permission. The provider still needs a working login or API key and a network connection. A brief-only plan is for review and cannot authorize tasks. Metered proposals always use this mode.
 
@@ -38,7 +38,7 @@ The planner gives three concrete answers, or two for a two-way decision. Each ha
 
 The Inbox links to project planning questions and uses the same controls for agent messages with options. Supply the recommended option first. The interface adds free entry. Older messages without suggestions still accept a typed reply.
 
-For a credential-free preview, run `PASSERINE_DEV_PORT=3377 npm run dev`. Sign in locally, then POST to `/api/test/seed?question=1` from the same origin in the development memory preview. Visit `/projects/e2e-project#alpha` and `/inbox`. This seed leaves an existing brief untouched.
+For a credential-free preview, run `PASSERINE_DEV_PORT=3377 npm run dev:demo`. Sign in locally, then POST to `/api/test/seed?question=1` from the same origin in the development memory preview. Visit `/projects/e2e-project#alpha` and `/inbox`. This seed leaves an existing brief untouched.
 
 ## Supported boundary
 
