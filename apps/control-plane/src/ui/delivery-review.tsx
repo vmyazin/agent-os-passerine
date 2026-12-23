@@ -21,6 +21,7 @@ export function ReviewExample() {
   return (
     <>
       <Button
+        variant="secondary"
         disabled={pending}
         onClick={async () => {
           setPending(true);

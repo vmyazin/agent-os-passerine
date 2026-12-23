@@ -8,8 +8,12 @@ import { StartRunForm } from './start-run-form';
 describe('local setup entry points', () => {
   it('opens on the repository picker with advanced setup collapsed', () => {
     const html = renderToStaticMarkup(<SetupWizard />);
-    expect(html).toContain('Existing Git directory');
-    expect(html).toContain('New project name');
+    expect(html).toContain('Start from scratch');
+    expect(html).toContain('Import existing project');
+    expect(html).toContain('Advanced setup');
+    expect(html.match(/<button[^>]+disabled/g)).toHaveLength(2);
+    expect(html).not.toContain('New project name');
+    expect(html).not.toContain('Repository path');
     expect(html).not.toContain('Start goal run');
     expect(html).not.toContain('Configuration YAML');
   });

@@ -2,6 +2,7 @@ import { alphaProject, readAlpha } from '../src/application/alpha-plans';
 import { readEvidence } from '../src/application/alpha-verification';
 import { repositoryFromEnv } from '../src/persistence/repository-factory';
 import { projectProgress } from '../src/ui/alpha-progress-model';
+import { AddProjectLink } from '../src/ui/add-project-link';
 import { AlphaProgress } from '../src/ui/alpha-progress';
 import { AlphaReview } from '../src/ui/alpha-review';
 import { controlPlaneService } from '../src/application/runtime';
@@ -101,20 +102,45 @@ export default async function HomePage() {
     hour: 'numeric',
     minute: '2-digit',
   });
+  const header = (
+    <section aria-labelledby="page-title" className="page-heading">
+      <p className="eyebrow">Overview</p>
+      <div className="section-heading">
+        <h1 id="page-title">
+          {timeOfDayGreeting(new Date(), timeZone)}, {session.login}.
+        </h1>
+        <div className="review-tools">
+          {demoEnabled() && !names.has('e2e-project') && <ReviewExample />}
+          <RefreshFeed active={activity.some((a) => a.progress.active)} />
+        </div>
+      </div>
+    </section>
+  );
+  if (
+    !projects.length &&
+    !runs.length &&
+    !attention.length &&
+    !digest.alphaDecisions?.length
+  ) {
+    return (
+      <div className="page-stack portfolio">
+        {header}
+        <section
+          className="first-project"
+          aria-labelledby="first-project-title"
+        >
+          <div>
+            <h2 id="first-project-title">Add your first project</h2>
+            <p>Start with a new idea or bring in an existing repository.</p>
+          </div>
+          <AddProjectLink />
+        </section>
+      </div>
+    );
+  }
   return (
     <div className="page-stack portfolio">
-      <section aria-labelledby="page-title" className="page-heading">
-        <p className="eyebrow">Overview</p>
-        <div className="section-heading">
-          <h1 id="page-title">
-            {timeOfDayGreeting(new Date(), timeZone)}, {session.login}.
-          </h1>
-          <div className="review-tools">
-            {demoEnabled() && !names.has('e2e-project') && <ReviewExample />}
-            <RefreshFeed active={activity.some((a) => a.progress.active)} />
-          </div>
-        </div>
-      </section>
+      {header}
       {!!activity.length && (
         <section className="alpha-activity" aria-label="Project activity">
           {activity

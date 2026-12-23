@@ -1,6 +1,11 @@
 # Local project setup
 
-Open **Setup** and enter the top-level directory of an existing Git repository, or choose a new name to create a repository with a Node.js smoke test. You can also open setup from an imported project. Advanced setup remains available for an existing configuration or a custom pipeline.
+Select **+ Add project** in Projects or on the homepage when there are no projects. The chooser also opens at `/setup`.
+
+- **Start from scratch** creates a local Git repository with a Node.js smoke test and opens the access review. After configuration, open the project to write a brief or add tasks.
+- **Import existing project** inspects a GitHub repository or a local Git directory. Confirm the import to view the project. For local work, choose **Configure local execution** from the project page to review access.
+
+**Advanced setup** is available below the two options for an existing configuration or a custom pipeline.
 
 ## Before granting access
 

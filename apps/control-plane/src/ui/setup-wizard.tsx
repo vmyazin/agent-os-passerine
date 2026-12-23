@@ -119,14 +119,19 @@ function StepHeading({
 export function SetupWizard({
   projectId = '',
   advanced = false,
+  localPickerAvailable = false,
 }: {
   readonly projectId?: string;
   readonly advanced?: boolean;
+  readonly localPickerAvailable?: boolean;
 }) {
   return advanced ? (
     <AdvancedSetup projectId={projectId} />
   ) : (
-    <LocalSetup projectId={projectId} />
+    <LocalSetup
+      projectId={projectId}
+      localPickerAvailable={localPickerAvailable}
+    />
   );
 }
 

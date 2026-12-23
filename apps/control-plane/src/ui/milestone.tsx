@@ -1,18 +1,11 @@
 'use client';
-import { useSyncExternalStore, useState } from 'react';
+import { useState } from 'react';
+import { useClientReady } from './use-client-ready';
 import type { BacklogProjection } from '../application/control-plane-service';
 import type { projectBrief } from '../application/supervision';
 import { Button } from './button';
 import type { RunModelOptionView } from './run-model-selector';
 
-const subscribe = () => () => {};
-function useClientReady() {
-  return useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  );
-}
 type Brief = Awaited<ReturnType<typeof projectBrief>>;
 export async function supervise(body: object) {
   const response = await fetch('/api/supervision', {

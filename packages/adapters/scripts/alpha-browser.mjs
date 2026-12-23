@@ -225,7 +225,21 @@ export async function alphaBrowser({ root, env, repo }) {
     });
     page = await context.newPage();
     page.setDefaultTimeout(16000);
-    await page.goto('/auth/local?returnTo=/setup');
+    await page.goto('/auth/local?returnTo=/');
+    const add = page.getByRole('link', { name: 'Add project' });
+    await add.waitFor();
+    await page.setViewportSize({ width: 1024, height: 720 });
+    await page.screenshot({ path: join(evidence, 'empty-home.png') });
+    await add.click();
+    await until(
+      () => button('Start from scratch').isEnabled(),
+      'interactive project chooser',
+    );
+    await page.screenshot({ path: join(evidence, 'add-project.png') });
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.screenshot({ path: join(evidence, 'add-project-mobile.png') });
+    await button('Start from scratch').click();
+    await page.setViewportSize({ width: 1280, height: 2400 });
     await field('New project name').fill('invoices');
     await button('Create project').click();
     const id = await configure();
@@ -233,6 +247,10 @@ export async function alphaBrowser({ root, env, repo }) {
     const home = await page.context().newPage();
     home.setDefaultTimeout(12000);
     await home.goto(url + '/');
+    assert.equal(
+      await home.getByRole('link', { name: 'Add project' }).count(),
+      0,
+    );
     const hold = join(root, 'hold-planning');
     writeFileSync(hold, '');
     await button('Start from a brief').click();
@@ -407,14 +425,17 @@ export async function alphaBrowser({ root, env, repo }) {
     console.log('Approved replacement built on', delivery.finalSha);
 
     const existing = await seedTaskList(root);
-    await page.goto('/setup');
-    await field('Existing Git directory').fill(existing.localPath);
-    await button('Inspect project').click();
-    await field('Test command').waitFor();
-    const imported = new globalThis.URL(page.url()).searchParams.get(
-      'projectId',
-    );
-    await page.goto('/projects/' + imported);
+    await page.goto('/projects');
+    await add.click();
+    await button('Import existing project').click();
+    await page.getByRole('radio', { name: 'Local repository' }).click();
+    await page
+      .getByLabel('Repository path', { exact: true })
+      .fill(existing.localPath);
+    await button('Inspect repository').click();
+    await button('Import and open project').click();
+    await page.waitForURL('**/projects/*');
+    const imported = page.url().split('/projects/')[1];
     await button('Start from a brief').click();
     const taskStart = Date.now();
     await field('Project brief').fill(
@@ -488,6 +509,7 @@ export async function alphaBrowser({ root, env, repo }) {
     assert.equal((await current(id)).status, 'manual');
     console.log('Task list alpha accepted', feature.finalSha);
     await page.goto('/setup');
+    await button('Start from scratch').click();
     await field('New project name').fill('negative');
     await button('Create project').click();
     const bad = await configure();

@@ -145,7 +145,12 @@ test('local setup requires explicit consent, then an operator can grant and with
 }) => {
   test.setTimeout(32000);
   page.setDefaultTimeout(6500);
-  await page.goto('/setup');
+  await page.goto('/projects');
+  await page.getByRole('link', { name: 'Add project' }).click();
+  await expect(
+    page.getByRole('navigation').getByRole('link', { name: /^Projects/ }),
+  ).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Start from scratch' }).click();
   const projectName = 'trial-' + Date.now();
   await page.getByLabel('New project name').fill(projectName);
   await page.getByRole('button', { name: 'Create project' }).click();

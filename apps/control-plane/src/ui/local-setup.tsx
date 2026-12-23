@@ -4,7 +4,23 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { LocalSetupReview } from '../application/local-setup';
 import { Button, ButtonLink } from './button';
-import { CheckIcon, ChevronRightIcon, GitCommitHorizontalIcon } from './icons';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from './dialog';
+import { useClientReady } from './use-client-ready';
+import { ImportProjectDialog } from './import-project-dialog';
+import {
+  CirclePlusIcon,
+  FolderGit2Icon,
+  CheckIcon,
+  ChevronRightIcon,
+  GitCommitHorizontalIcon,
+} from './icons';
 
 async function post<T>(path: string, input: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -21,24 +37,30 @@ async function post<T>(path: string, input: unknown): Promise<T> {
   return body as T;
 }
 
-function ProjectPicker() {
+function ProjectPicker({
+  localPickerAvailable,
+}: {
+  readonly localPickerAvailable: boolean;
+}) {
+  const ready = useClientReady();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [path, setPath] = useState('');
   const [name, setName] = useState('');
-  async function select(create: boolean) {
+  const [createdPath, setCreatedPath] = useState('');
+  async function create() {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      const localPath = create
-        ? (
-            await post<{ localPath: string }>('/api/setup/local-repository', {
-              name,
-            })
-          ).localPath
-        : path.trim();
-      setPath(localPath);
+      // If registration fails, retry it without creating the directory twice.
+      const localPath =
+        createdPath ||
+        (
+          await post<{ localPath: string }>('/api/setup/local-repository', {
+            name,
+          })
+        ).localPath;
+      setCreatedPath(localPath);
       const { project } = await post<{ project: { id: string } }>(
         '/api/projects/import',
         { kind: 'local', localPath },
@@ -48,84 +70,106 @@ function ProjectPicker() {
       setError(
         error instanceof Error
           ? error.message
-          : 'Could not open this repository.',
+          : 'Could not create this project.',
       );
       setBusy(false);
     }
   }
   return (
-    <>
-      <section className="settings-panel">
-        <div className="settings-panel-copy">
-          <h2>Open a repository</h2>
-          <p>
-            Choose the top-level directory of a local Git project. Import saves
-            its location for inspection. No scripts run.
-          </p>
-        </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void select(false);
-          }}
-        >
-          <label>
-            Existing Git directory
-            <input
-              disabled={busy}
-              required
-              value={path}
-              onChange={(event) => setPath(event.target.value)}
-              placeholder="/path/to/project"
-            />
-          </label>
-          <div className="button-row">
-            <Button disabled={busy || !path.trim()} type="submit">
-              Inspect project
-            </Button>
-          </div>
-        </form>
-      </section>
-      <section className="settings-panel">
-        <div className="settings-panel-copy">
-          <h2>Start from scratch</h2>
-          <p>
-            Create a Git repository with a Node.js smoke test in the local
-            workspace. Use lowercase letters, numbers and hyphens.
-          </p>
-        </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void select(true);
-          }}
-        >
-          <label>
-            New project name
-            <input
-              disabled={busy}
-              value={name}
-              required
-              maxLength={64}
-              pattern="[a-z0-9][a-z0-9\-]{0,63}"
-              onChange={(event) => setName(event.target.value)}
-              placeholder="my-project"
-            />
-          </label>
-          <div className="button-row">
-            <Button
-              disabled={busy || !name.trim()}
-              type="submit"
-              variant="secondary"
+    <section className="project-picker">
+      <h1>Add project</h1>
+      <Dialog>
+        <DialogTrigger asChild>
+          <Button
+            className="project-choice"
+            disabled={!ready}
+            aria-label="Start from scratch"
+            aria-describedby="create-hint"
+          >
+            <CirclePlusIcon />
+            <span>
+              <strong>Start from scratch</strong>
+              <span id="create-hint">
+                Create a new project, then describe what you want to build.
+              </span>
+            </span>
+            <ChevronRightIcon />
+          </Button>
+        </DialogTrigger>
+        <DialogContent>
+          <div className="dialog-heading">
+            <div>
+              <DialogTitle>Start from scratch</DialogTitle>
+              <DialogDescription>
+                Create a local Git repository with a Node.js smoke test. You’ll
+                review access before running it.
+              </DialogDescription>
+            </div>
+            <DialogClose
+              aria-label="Close new project dialog"
+              className="dialog-close"
             >
-              Create project
-            </Button>
+              ×
+            </DialogClose>
           </div>
-        </form>
-      </section>
-      {busy ? <p role="status">Opening the repository…</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
-    </>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void create();
+            }}
+          >
+            <label>
+              New project name
+              <input
+                disabled={busy}
+                value={name}
+                required
+                maxLength={64}
+                pattern="[a-z0-9][a-z0-9\-]{0,63}"
+                aria-describedby="name-format"
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setCreatedPath('');
+                  setError('');
+                }}
+                placeholder="my-project"
+              />
+            </label>
+            <span id="name-format" className="settings-preview">
+              Use lowercase letters, numbers and hyphens. Start with a letter or
+              number.
+            </span>
+            {error && <p role="alert">{error}</p>}
+            <Button disabled={busy || !name.trim()} type="submit">
+              {busy ? 'Creating project…' : 'Create project'}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <ImportProjectDialog
+        localPickerAvailable={localPickerAvailable}
+        trigger={
+          <Button
+            className="project-choice"
+            disabled={!ready}
+            aria-label="Import existing project"
+            aria-describedby="import-hint"
+          >
+            <FolderGit2Icon />
+            <span>
+              <strong>Import existing project</strong>
+              <span id="import-hint">
+                Connect a local Git folder or a GitHub repository.
+              </span>
+            </span>
+            <ChevronRightIcon />
+          </Button>
+        }
+      />
+      <ButtonLink variant="quiet" href="/setup?advanced=1">
+        Advanced setup
+      </ButtonLink>
+    </section>
   );
 }
 
@@ -464,7 +508,19 @@ export function LocalSetupApproval({
   );
 }
 
-export function LocalSetup({ projectId }: { readonly projectId: string }) {
+export function LocalSetup({
+  projectId,
+  localPickerAvailable,
+}: {
+  readonly projectId: string;
+  readonly localPickerAvailable: boolean;
+}) {
+  if (!projectId)
+    return <ProjectPicker localPickerAvailable={localPickerAvailable} />;
+  return <ProjectReview projectId={projectId} />;
+}
+
+function ProjectReview({ projectId }: { readonly projectId: string }) {
   const [review, setReview] = useState<LocalSetupReview>();
   const [result, setResult] = useState<SetupResult>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -473,7 +529,6 @@ export function LocalSetup({ projectId }: { readonly projectId: string }) {
   }, [result]);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (!projectId) return;
     let live = true;
     void post<LocalSetupReview>('/api/setup/local-project', {
       action: 'inspect',
@@ -529,11 +584,9 @@ export function LocalSetup({ projectId }: { readonly projectId: string }) {
         <>
           <section className="page-heading">
             <p className="eyebrow">Local setup</p>
-            <h1>{projectId ? 'Review project access' : 'Set up a project'}</h1>
+            <h1>Review project access</h1>
           </section>
-          {!projectId ? (
-            <ProjectPicker />
-          ) : review ? (
+          {review ? (
             <LocalSetupApproval review={review} onConfigured={setResult} />
           ) : error ? (
             <p role="alert">
@@ -548,17 +601,12 @@ export function LocalSetup({ projectId }: { readonly projectId: string }) {
         </>
       )}
       <div className="button-row">
-        {projectId ? (
-          <ButtonLink variant="quiet" href="/setup">
-            Choose another project
-          </ButtonLink>
-        ) : null}
+        <ButtonLink variant="quiet" href="/setup">
+          Choose another project
+        </ButtonLink>
         <ButtonLink
           variant="quiet"
-          href={
-            '/setup?advanced=1' +
-            (projectId ? '&projectId=' + encodeURIComponent(projectId) : '')
-          }
+          href={'/setup?advanced=1&projectId=' + encodeURIComponent(projectId)}
         >
           Advanced setup
         </ButtonLink>
