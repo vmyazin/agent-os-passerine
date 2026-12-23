@@ -47,8 +47,8 @@ export async function alphaBrowser({ root, env, repo }) {
     CRON_SECRET: cron,
   };
   let server, browser, page;
-  async function start() {
-    server = spawn(
+  function launch() {
+    return spawn(
       process.execPath,
       [
         'node_modules/next/dist/bin/next',
@@ -61,22 +61,44 @@ export async function alphaBrowser({ root, env, repo }) {
       {
         cwd: resolve('../../apps/control-plane'),
         stdio: 'inherit',
-        detached: true,
         env: settings,
       },
     );
+  }
+  async function start() {
+    let canRelaunch = Boolean(server);
+    let missing = 0;
+    server = launch();
     await until(async () => {
-      if (server.exitCode !== null) throw new Error('Next exited');
-      return fetch(url + '/api/health').then(
-        (r) => r.ok,
-        () => false,
+      if (server.exitCode !== null || server.signalCode !== null)
+        throw new Error('Next exited');
+      const response = await fetch(url + '/api/health').catch(() => null);
+      if (!response) return false;
+      if (response.ok) return (await response.json()).status === 'ok';
+      await response.body?.cancel();
+      if (response.status !== 404)
+        throw new Error('Health check returned HTTP ' + response.status);
+      // In CI a restarted Next can report ready but serve only 404s.
+      // Replace that process once within the same deadline, before any
+      // browser action or workflow sweep. Never replay a project operation.
+      if (++missing < 3) return false;
+      if (!canRelaunch)
+        throw new Error('Next repeatedly returned 404 for /api/health');
+      console.warn(
+        'Repeated 404s for /api/health after restart. Relaunching Next once.',
       );
+      canRelaunch = false;
+      missing = 0;
+      await stop();
+      server = launch();
+      return false;
     }, 'local server');
   }
   async function stop() {
     if (server && server.exitCode === null && server.signalCode === null) {
       const stopped = new Promise((ok) => server.once('exit', ok));
-      process.kill(-server.pid, 'SIGTERM');
+      // Next forwards SIGTERM and waits for its own worker to finish.
+      server.kill('SIGTERM');
       await stopped;
     }
   }
@@ -561,27 +583,26 @@ export async function alphaBrowser({ root, env, repo }) {
     );
     assert.equal((await current(id)).status, 'manual');
     console.log('Task list alpha accepted', feature.finalSha);
-    await page.goto('/projects/' + tasks);
-    const cfg = await repo.getLatestConfigRevision(tasks);
-    cfg.config.budgets.subscription.tasksPerDay = 7;
-    assert.equal(
-      await page.evaluate(
-        async (yaml) =>
-          (
-            await fetch('/api/setup/apply', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Idempotency-Key': globalThis.crypto.randomUUID(),
-              },
-              body: JSON.stringify({ yaml }),
-            })
-          ).status,
-        JSON.stringify(cfg.config),
-      ),
-      201,
+    await page.goto('/projects/' + tasks + '/settings');
+    await page.getByText('Advanced configuration', { exact: true }).click();
+    await button('Edit configuration').click();
+    const yaml = field('Project configuration YAML');
+    const original = await yaml.inputValue();
+    assert.match(original, /tasksPerDay: 8\b/);
+    await yaml.fill(original.replace('tasksPerDay: 8', 'tasksPerDay: 7'));
+    await button('Preview changes').click();
+    await field('Configuration preview')
+      .getByText(/tasksPerDay/)
+      .waitFor();
+    const applied = page.waitForResponse((r) =>
+      r.url().endsWith('/api/setup/apply'),
     );
-    await page.reload();
+    await button('Apply configuration').click();
+    assert.equal((await applied).status(), 201);
+    await page
+      .getByText(/Configuration saved\. Revision \d+ is active/)
+      .waitFor();
+    await page.goto('/projects/' + tasks);
     await page.getByText('Preview, evidence and scope changes').click();
     await page.getByText('Request a scope change', { exact: true }).click();
     await field('What should change in this alpha?').fill('Change the title');
