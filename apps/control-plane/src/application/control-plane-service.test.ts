@@ -2209,14 +2209,14 @@ goals: { maxSteps: 2, maxRetries: 1, timeoutMs: 1000 }
 runtime: { provider: local }
 `;
 
-  const applied = async () => {
+  const applied = async (head = () => 'b'.repeat(40)) => {
     const repository = new InMemoryDomainRepository();
     const service = new ControlPlaneService(
       repository,
       () => now,
       ids,
       { requestStart: vi.fn(), requestApprovalResume: vi.fn() },
-      { resolve: vi.fn(async () => 'b'.repeat(40)) },
+      { resolve: vi.fn(async () => head()) },
     );
     const config = loadAgentOsConfig(yaml(2, 'stored-secret'));
     await service.applyConfiguration('plan-cfg', {
@@ -2227,6 +2227,43 @@ runtime: { provider: local }
     });
     return service;
   };
+
+  it('requires a new commit preview if the branch moves after review', async () => {
+    let head = 'b'.repeat(40);
+    const service = await applied(() => head);
+    const source = yaml(2, 'stored-secret');
+    const config = loadAgentOsConfig(source);
+    const { projectId } = await service.getConfigurationForConfig(config);
+    head = 'c'.repeat(40);
+    const plan = await service.planConfigurationChange(source, projectId);
+    expect(plan).toMatchObject({
+      changed: true,
+      changeCount: 0,
+      previousSha: 'b'.repeat(40),
+      repositorySha: head,
+    });
+    const input = {
+      canonicalConfig: canonicalConfigJson(config),
+      digest: canonicalConfigHash(config),
+      expectedRevision: plan.fromRevision,
+      expectedDigest: plan.fromDigest,
+      expectedRepositorySha: head,
+    };
+    head = 'd'.repeat(40);
+    await expect(
+      service.applyConfiguration('branch-moved', input),
+    ).rejects.toMatchObject({ code: 'repository_changed' });
+    const reviewed = await service.planConfigurationChange(source, projectId);
+    await expect(
+      service.applyConfiguration('branch-reviewed', {
+        ...input,
+        expectedRepositorySha: reviewed.repositorySha!,
+      }),
+    ).resolves.toMatchObject({
+      revision: 2,
+      provenance: { repositorySha: head },
+    });
+  });
 
   it('reports what would change without applying it', async () => {
     const service = await applied();

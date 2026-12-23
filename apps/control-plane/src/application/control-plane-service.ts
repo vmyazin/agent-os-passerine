@@ -397,7 +397,7 @@ function withoutVariableValues(value: unknown): unknown {
  * config itself is withheld from one.
  */
 function describeConfigValue(path: string, value: unknown): string {
-  if (/^environments\.[^.]+\.variables(\.|$)/.test(path)) return REDACTED_VALUE;
+  if (/^environments\..+\.variables(\.|$)/.test(path)) return REDACTED_VALUE;
   if (value === null) return 'null';
   if (typeof value === 'string') return value.slice(0, 200);
   if (typeof value === 'number' || typeof value === 'boolean')
@@ -1812,7 +1812,17 @@ export class ControlPlaneService {
    * path in an Agent OS config names models, budgets, pipelines, and
    * policies, which are the whole point of reading a plan.
    */
-  async planConfigurationChange(yaml: string): Promise<{
+  async planConfigurationChange(
+    yaml: string,
+    selectedProject?: string | null,
+  ): Promise<{
+    readonly name: string;
+    readonly repository: string;
+    readonly branch: string;
+    readonly fromDigest: string | null;
+    readonly repositorySha: string | null;
+    readonly previousSha: string | null;
+    readonly changeCount: number;
     readonly projectId: string;
     readonly changed: boolean;
     readonly fromRevision: number | null;
@@ -1838,14 +1848,67 @@ export class ControlPlaneService {
     const projectId = await this.projectIdForBindingKey(
       this.bindingKey(config),
     );
+    // Check the operator's selection before inspecting another repository.
+    // Null means the new-project path in Advanced setup.
+    const project = await this.repository.getProject(projectId);
+    if (
+      selectedProject !== undefined &&
+      (selectedProject === null
+        ? !!project
+        : projectId !== selectedProject || !project)
+    )
+      throw new ServiceError(
+        'project_mismatch',
+        selectedProject === null
+          ? 'This repository already belongs to a project. Open its project settings to make changes.'
+          : 'This configuration belongs to a different project. Check the repository or start a new project in Advanced setup.',
+        409,
+      );
+    if (
+      Object.values(config.environments).some((env) =>
+        Object.values(env.variables).includes(REDACTED_VALUE),
+      )
+    )
+      throw new ServiceError(
+        'masked_configuration',
+        'Replace masked environment values with their original values before previewing.',
+        422,
+      );
     const active = await this.repository.getLatestConfigRevision(projectId);
-    if (active === undefined)
-      return { projectId, changed: true, fromRevision: null, changes: [] };
+    let repositorySha: string | null = null;
+    if (this.repositoryHead && selectedProject !== undefined) {
+      try {
+        repositorySha = await this.repositoryHead.resolve(config);
+      } catch {
+        throw new ServiceError(
+          'repository_head_unavailable',
+          'Cannot read this branch. Check the repository and default branch.',
+          503,
+        );
+      }
+    }
+    const target = {
+      projectId,
+      name: project?.name ?? config.project.name,
+      repository:
+        config.project.localPath ??
+        config.project.repository ??
+        config.project.name,
+      branch: config.project.defaultBranch,
+      fromRevision: active?.revision ?? null,
+      fromDigest: active?.configDigest ?? null,
+      repositorySha,
+      previousSha: active?.repositorySha ?? null,
+    };
+    if (!active)
+      return { ...target, changed: true, changes: [], changeCount: 0 };
     const plan = planConfigChange(parseAgentOsConfig(active.config), config);
     return {
-      projectId,
-      changed: plan.changed,
-      fromRevision: active.revision,
+      ...target,
+      changed:
+        plan.changed ||
+        (repositorySha !== null && repositorySha !== active.repositorySha),
+      changeCount: plan.changes.length,
       changes: plan.changes.slice(0, 200).map((change) => ({
         kind: change.kind,
         path: change.path,

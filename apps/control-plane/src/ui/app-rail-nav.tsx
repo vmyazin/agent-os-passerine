@@ -14,7 +14,7 @@ import {
 } from './active-run-count-client';
 import {
   ActivityIcon,
-  FileTextIcon,
+  SettingsIcon,
   FolderGit2Icon,
   InboxIcon,
   LayoutDashboardIcon,
@@ -25,7 +25,7 @@ import { subscribeToProjectCount } from './project-count-signal';
 // operator knows it. The label stays and remains the accessible name; the
 // icon is decorative, as it repeats a word that is already visible.
 const NAV_ITEMS = [
-  { href: '/', label: 'Overview', icon: LayoutDashboardIcon },
+  { href: '/', label: 'Home', icon: LayoutDashboardIcon },
   {
     href: '/projects',
     label: 'Projects',
@@ -34,7 +34,6 @@ const NAV_ITEMS = [
   },
   { href: '/runs', label: 'Runs', icon: ActivityIcon },
   { href: '/inbox', label: 'Inbox', icon: InboxIcon },
-  { href: '/configuration', label: 'Configuration', icon: FileTextIcon },
 ] as const;
 
 function isNavItemActive(pathname: string, href: string): boolean {
@@ -72,62 +71,69 @@ export function AppRailNav({
   useEffect(() => subscribeToActiveRunCount(setLiveActiveRunCount), []);
 
   return (
-    <nav aria-label="Primary navigation">
-      {NAV_ITEMS.map((item) => {
-        const { href, label, icon: NavIcon } = item;
-        const isActive = isNavItemActive(pathname, href);
-        const inboxPresentation =
-          href === '/inbox'
-            ? inboxAttentionPresentation(liveInboxCount)
-            : undefined;
-        const runPresentation =
-          href === '/runs'
-            ? activeRunPresentation(liveActiveRunCount)
-            : undefined;
-        const count =
-          href === '/inbox'
-            ? inboxPresentation?.badgeText
-            : 'countKey' in item && item.countKey === 'projects'
-              ? liveProjectCount > 0
-                ? liveProjectCount
-                : undefined
-              : runPresentation?.badgeText;
+    <>
+      {' '}
+      <nav aria-label="Primary navigation">
+        {NAV_ITEMS.map((item) => {
+          const { href, label, icon: NavIcon } = item;
+          const isActive = isNavItemActive(pathname, href);
+          const inboxPresentation =
+            href === '/inbox'
+              ? inboxAttentionPresentation(liveInboxCount)
+              : undefined;
+          const runPresentation =
+            href === '/runs'
+              ? activeRunPresentation(liveActiveRunCount)
+              : undefined;
+          const count =
+            href === '/inbox'
+              ? inboxPresentation?.badgeText
+              : 'countKey' in item && item.countKey === 'projects'
+                ? liveProjectCount > 0
+                  ? liveProjectCount
+                  : undefined
+                : runPresentation?.badgeText;
 
-        return (
-          <a
-            key={href}
-            aria-current={isActive ? 'page' : undefined}
-            aria-label={
-              inboxPresentation?.ariaLabel ??
-              runPresentation?.ariaLabel ??
-              (count === undefined ? undefined : `${label}, ${count}`)
-            }
-            href={href}
-          >
-            <span className="rail-nav-label">
-              <NavIcon className="rail-nav-icon" />
-              <span className="rail-nav-label-text">{label}</span>
-              <span className="rail-mobile-label">
-                {label === 'Overview'
-                  ? 'Home'
-                  : label === 'Configuration'
-                    ? 'Settings'
-                    : label}
+          return (
+            <a
+              key={href}
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={
+                inboxPresentation?.ariaLabel ??
+                runPresentation?.ariaLabel ??
+                (count === undefined ? undefined : `${label}, ${count}`)
+              }
+              href={href}
+            >
+              <span className="rail-nav-label">
+                <NavIcon className="rail-nav-icon" />
+                <span className="rail-nav-label-text">{label}</span>
+                {runPresentation === undefined ? null : (
+                  <span
+                    aria-hidden="true"
+                    className="status-spinner rail-nav-spinner"
+                  />
+                )}
               </span>
-              {runPresentation === undefined ? null : (
-                <span
-                  aria-hidden="true"
-                  className="status-spinner rail-nav-spinner"
-                />
+              {count === undefined ? null : (
+                <span className="rail-nav-count">{count}</span>
               )}
-            </span>
-            {count === undefined ? null : (
-              <span className="rail-nav-count">{count}</span>
-            )}
-          </a>
-        );
-      })}
-      {children}
-    </nav>
+            </a>
+          );
+        })}
+      </nav>
+      <div className="rail-account">
+        <a
+          aria-label="Settings"
+          className="rail-settings"
+          href="/settings"
+          aria-current={pathname === '/settings' ? 'page' : undefined}
+        >
+          <SettingsIcon size={18} />
+          <span>Settings</span>
+        </a>
+        {children}
+      </div>
+    </>
   );
 }

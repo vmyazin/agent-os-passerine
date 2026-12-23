@@ -1,10 +1,14 @@
 import { z } from 'zod';
+import {
+  previewInputSchema,
+  signPreview,
+} from '../../../../src/http/configuration-preview';
+import { timingSafeEqual } from 'node:crypto';
 
 import {
   canonicalConfigHash,
   canonicalConfigJson,
   loadAgentOsConfig,
-  MAX_AGENT_OS_CONFIG_SOURCE_BYTES,
 } from '@agentos/core';
 
 import { controlPlaneService } from '../../../../src/application/runtime';
@@ -16,33 +20,20 @@ import {
 import { requireApiAuthentication } from '../../../../src/http/authenticated';
 import {
   configurationProjectionSchema,
+  previewTargetSchema,
   idempotencyKey,
 } from '../../../../src/http/contracts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const setupApplySchema = z
-  .object({
-    yaml: z
-      .string()
-      .min(2)
-      .refine(
-        (value) =>
-          new TextEncoder().encode(value).byteLength <=
-          MAX_AGENT_OS_CONFIG_SOURCE_BYTES,
-        'configuration source is too large',
-      ),
-  })
-  .strict();
+const setupApplySchema = previewInputSchema.extend({
+  preview: previewTargetSchema.extend({
+    signature: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
+});
 
-/**
- * Session-authorized YAML apply for the setup wizard. The CLI apply endpoint
- * stays CLI-token-only; this route performs the same parse -> canonicalize ->
- * apply sequence server-side so the operator can paste YAML in the browser.
- * Concurrency expectations come from the currently active revision, so a
- * concurrent CLI apply is detected instead of silently overwritten.
- */
+// The preconditions come from the reviewed revision, never a fresh read at Apply.
 export function POST(request: Request): Promise<Response> {
   return handleApi(
     request,
@@ -54,6 +45,18 @@ export function POST(request: Request): Promise<Response> {
       maxBodyBytes: MAX_CONFIG_APPLY_BODY_BYTES,
     },
     async (body) => {
+      const { preview } = body;
+      if (
+        !timingSafeEqual(
+          Buffer.from(preview.signature, 'hex'),
+          Buffer.from(signPreview(body, preview), 'hex'),
+        )
+      )
+        throw new ServiceError(
+          'invalid_preview',
+          'The configuration or project changed. Preview changes again.',
+          409,
+        );
       let config;
       let canonicalConfig: string;
       let digest: string;
@@ -71,14 +74,23 @@ export function POST(request: Request): Promise<Response> {
         );
       }
       const service = controlPlaneService();
-      const resolved = await service.getConfigurationForConfig(config);
-      return service.applyConfiguration(idempotencyKey(request), {
+      const result = await service.applyConfiguration(idempotencyKey(request), {
         canonicalConfig,
         digest,
-        expectedRevision: resolved.active?.revision ?? null,
-        expectedDigest: resolved.active?.digest ?? null,
-        projectId: resolved.projectId,
+        expectedRevision: preview.fromRevision,
+        expectedDigest: preview.fromDigest,
+        projectId: preview.projectId,
+        ...(preview.repositorySha
+          ? { expectedRepositorySha: preview.repositorySha }
+          : {}),
       });
+      return {
+        projectId: result.projectId,
+        revision: result.revision,
+        digest: result.digest,
+        appliedAt: result.appliedAt,
+        provenance: result.provenance,
+      };
     },
   );
 }

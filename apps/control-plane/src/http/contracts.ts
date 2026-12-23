@@ -173,11 +173,27 @@ export const startProjectRunSchema = z
     { message: 'criteria belong to a goal run', path: ['criteria'] },
   );
 
-export const configurationPlanSchema = z
+export const previewTargetSchema = z
   .object({
     projectId: id,
-    changed: z.boolean(),
     fromRevision: z.number().int().positive().nullable(),
+    fromDigest: digest.nullable(),
+    repositorySha: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .nullable(),
+  })
+  .strict();
+
+export const configurationPlanSchema = previewTargetSchema
+  .extend({
+    name: z.string(),
+    repository: z.string(),
+    branch: z.string(),
+    previousSha: z.string().nullable(),
+    changeCount: z.number().int().nonnegative(),
+    signature: z.string().nullable(),
+    changed: z.boolean(),
     changes: z.array(
       z
         .object({

@@ -1,8 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import type { ProjectListProjection } from '../application/control-plane-service';
+import {
+  ConfigurationEditor,
+  type AppliedConfiguration,
+} from './configuration-editor';
 import { publishProjectCount } from './project-count-signal';
 import { renderSetupConfig } from './setup-template-render';
 import { LocalSetup } from './local-setup';
@@ -37,56 +40,14 @@ interface LocalRepositoryResult {
   readonly headSha: string;
 }
 
-interface AppliedConfiguration {
-  readonly projectId: string;
-  readonly revision: number;
-  readonly provenance: {
-    readonly repositorySha: string;
-    readonly configDigest: string;
-    readonly modelDigest: string;
-    readonly promptDigest: string;
-    readonly environmentDigest: string;
-    readonly policyDigest: string;
-  };
-}
-
 interface RepositoryHead {
   readonly repository: string;
   readonly branch: string;
   readonly repositorySha: string;
 }
 
-interface WizardSnapshot {
-  readonly mode: ProjectMode;
-  readonly yaml: string;
-  readonly localName: string;
-  readonly localRepositoryResult?: LocalRepositoryResult;
-  readonly applied?: AppliedConfiguration;
-  readonly head?: RepositoryHead;
-  readonly title: string;
-  readonly description: string;
-  readonly runId: string;
-}
-
-const NEW_PROJECT_KEY = 'new';
-
-function defaultWizardSnapshot(mode: ProjectMode = 'github'): WizardSnapshot {
-  return {
-    mode,
-    yaml: renderSetupConfig(mode, { name: 'my-project' }),
-    localName: '',
-    title: '',
-    description: '',
-    runId: '',
-  };
-}
-
 function templateForMode(mode: ProjectMode): string {
   return renderSetupConfig(mode, { name: 'my-project' });
-}
-
-function modeFromYaml(yaml: string): ProjectMode {
-  return /^[^\S\n]*localPath:/m.test(yaml) ? 'local' : 'github';
 }
 
 async function readError(response: Response): Promise<string> {
@@ -126,7 +87,7 @@ export function SetupWizard({
   readonly localPickerAvailable?: boolean;
 }) {
   return advanced ? (
-    <AdvancedSetup projectId={projectId} />
+    <AdvancedSetup />
   ) : (
     <LocalSetup
       projectId={projectId}
@@ -135,16 +96,10 @@ export function SetupWizard({
   );
 }
 
-function AdvancedSetup({ projectId }: { readonly projectId: string }) {
+function AdvancedSetup() {
   const [readiness, setReadiness] = useState<Readiness | undefined>();
   const [readinessError, setReadinessError] = useState('');
-  const [projects, setProjects] = useState<readonly ProjectListProjection[]>(
-    [],
-  );
-  const [activeProjectKey, setActiveProjectKey] = useState(NEW_PROJECT_KEY);
-  const wizardByKey = useRef<Record<string, WizardSnapshot>>({
-    [NEW_PROJECT_KEY]: defaultWizardSnapshot(),
-  });
+  const [editorBusy, setEditorBusy] = useState(false);
   const [mode, setMode] = useState<ProjectMode>('github');
   const [yaml, setYaml] = useState(templateForMode('github'));
   const [localName, setLocalName] = useState('');
@@ -153,8 +108,6 @@ function AdvancedSetup({ projectId }: { readonly projectId: string }) {
   const [localRepositoryResult, setLocalRepositoryResult] = useState<
     LocalRepositoryResult | undefined
   >();
-  const [applying, setApplying] = useState(false);
-  const [applyError, setApplyError] = useState('');
   const [applied, setApplied] = useState<AppliedConfiguration | undefined>();
   const [head, setHead] = useState<RepositoryHead | undefined>();
   const [headError, setHeadError] = useState('');
@@ -164,46 +117,17 @@ function AdvancedSetup({ projectId }: { readonly projectId: string }) {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState('');
   const [runId, setRunId] = useState('');
-  const snapshotWizard = (): WizardSnapshot => ({
-    mode,
-    yaml,
-    localName,
-    ...(localRepositoryResult === undefined ? {} : { localRepositoryResult }),
-    ...(applied === undefined ? {} : { applied }),
-    ...(head === undefined ? {} : { head }),
-    title,
-    description,
-    runId,
-  });
-
-  const restoreWizard = (saved: WizardSnapshot) => {
-    setMode(saved.mode);
-    setYaml(saved.yaml);
-    setLocalName(saved.localName);
-    setLocalRepositoryResult(saved.localRepositoryResult);
-    setApplied(saved.applied);
-    setHead(saved.head);
-    setTitle(saved.title);
-    setDescription(saved.description);
-    setRunId(saved.runId);
-    setApplyError('');
-    setHeadError('');
-    setStartError('');
-    setLocalRepositoryError('');
-  };
-
   const loadProjects = async () => {
     try {
       const response = await fetch('/api/projects');
       if (!response.ok) return;
-      const loaded =
-        (await response.json()) as readonly ProjectListProjection[];
-      setProjects(loaded);
+      const loaded = (await response.json()) as readonly unknown[];
+
       // Applying a configuration can create a project; tell the rail so its
-      // badge stops disagreeing with the switcher right next to it.
+      // badge stops disagreeing with the new project count.
       publishProjectCount(loaded.length);
     } catch {
-      // Project listing is decoration for the switcher; never block setup.
+      // The project badge is informational, never block setup.
     }
   };
 
@@ -220,83 +144,10 @@ function AdvancedSetup({ projectId }: { readonly projectId: string }) {
     }
   };
 
-  const loadExistingProject = async (
-    projectId: string,
-  ): Promise<WizardSnapshot> => {
-    const response = await fetch(
-      `/api/configuration?projectId=${encodeURIComponent(projectId)}`,
-    );
-    if (!response.ok) throw new Error(await readError(response));
-    const body = (await response.json()) as {
-      active: null | {
-        canonicalConfig?: string;
-        revision: number;
-        provenance: AppliedConfiguration['provenance'];
-      };
-      projectId?: string;
-    };
-    if (body.active === null) {
-      const empty = defaultWizardSnapshot('github');
-      restoreWizard(empty);
-      return empty;
-    }
-    // The configuration endpoint returns provenance but not the canonical
-    // YAML, so the editor cannot be repopulated from an existing project.
-    // Provenance is the part the remaining steps actually need -- it is what
-    // pins a run to an applied revision -- so keep it and leave the editor on
-    // whatever is loaded. Treating a missing config as "no project" reset the
-    // wizard instead, which made the switcher look like it did nothing.
-    const loaded: WizardSnapshot = {
-      mode:
-        body.active.canonicalConfig === undefined
-          ? mode
-          : modeFromYaml(body.active.canonicalConfig),
-      yaml: body.active.canonicalConfig ?? yaml,
-      localName: '',
-      applied: {
-        projectId: body.projectId ?? projectId,
-        revision: body.active.revision,
-        provenance: body.active.provenance,
-      },
-      title: '',
-      description: '',
-      runId: '',
-    };
-    restoreWizard(loaded);
-    return loaded;
-  };
-
-  const selectProject = async (key: string) => {
-    if (key === activeProjectKey) return;
-    wizardByKey.current[activeProjectKey] = snapshotWizard();
-    setActiveProjectKey(key);
-    const saved = wizardByKey.current[key];
-    if (saved !== undefined) {
-      restoreWizard(saved);
-      return;
-    }
-    if (key === NEW_PROJECT_KEY) {
-      restoreWizard(defaultWizardSnapshot(mode));
-      return;
-    }
-    try {
-      wizardByKey.current[key] = await loadExistingProject(key);
-    } catch (error) {
-      restoreWizard(defaultWizardSnapshot(mode));
-      setApplyError(
-        error instanceof Error ? error.message : 'project load failed',
-      );
-    }
-  };
-
   useEffect(() => {
     void loadReadiness();
     void loadProjects();
   }, []);
-
-  useEffect(() => {
-    if (projectId) void selectProject(projectId);
-  }, [projectId]);
 
   const selectMode = (nextMode: ProjectMode) => {
     if (nextMode === mode) return;
@@ -387,47 +238,6 @@ function AdvancedSetup({ projectId }: { readonly projectId: string }) {
     setDescription(project.description);
   };
 
-  const apply = async () => {
-    if (applying) return;
-    setApplying(true);
-    setApplyError('');
-    try {
-      const response = await fetch('/api/setup/apply', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': crypto.randomUUID(),
-        },
-        body: JSON.stringify({ yaml }),
-      });
-      if (!response.ok) throw new Error(await readError(response));
-      const result = (await response.json()) as AppliedConfiguration;
-      setApplied(result);
-      setHead(undefined);
-      setRunId('');
-      setActiveProjectKey(result.projectId);
-      wizardByKey.current[result.projectId] = {
-        mode,
-        yaml,
-        localName,
-        ...(localRepositoryResult === undefined
-          ? {}
-          : { localRepositoryResult }),
-        applied: result,
-        title,
-        description,
-        runId: '',
-      };
-      await loadProjects();
-    } catch (error) {
-      setApplyError(
-        error instanceof Error ? error.message : 'configuration apply failed',
-      );
-    } finally {
-      setApplying(false);
-    }
-  };
-
   const fetchHead = async () => {
     if (fetchingHead) return;
     setFetchingHead(true);
@@ -491,7 +301,7 @@ function AdvancedSetup({ projectId }: { readonly projectId: string }) {
     mode === 'local' && readiness !== undefined && !readiness.readyForLocal;
 
   return (
-    <div className="page-stack">
+    <div className="page-stack advanced-setup">
       <section className="page-heading" aria-labelledby="setup-title">
         <p className="eyebrow">Advanced setup</p>
         <h1 id="setup-title">Project configuration</h1>
@@ -580,156 +390,143 @@ function AdvancedSetup({ projectId }: { readonly projectId: string }) {
           title="Apply configuration"
           done={applied !== undefined}
         />
-        <nav aria-label="Project switcher" className="project-switcher">
-          <Button
-            aria-pressed={activeProjectKey === NEW_PROJECT_KEY}
-            variant={
-              activeProjectKey === NEW_PROJECT_KEY ? 'primary' : 'secondary'
-            }
-            onClick={() => void selectProject(NEW_PROJECT_KEY)}
-          >
-            New project
-          </Button>
-          {projects.map((project) => (
-            <Button
-              aria-pressed={activeProjectKey === project.id}
-              variant={
-                activeProjectKey === project.id ? 'primary' : 'secondary'
-              }
-              key={project.id}
-              onClick={() => void selectProject(project.id)}
-            >
-              {project.name}
-            </Button>
-          ))}
-        </nav>
-        <div className="button-row" role="group" aria-label="Project type">
-          <Button
-            aria-pressed={mode === 'github'}
-            variant={mode === 'github' ? 'primary' : 'secondary'}
-            onClick={() => selectMode('github')}
-          >
-            GitHub project
-          </Button>
-          <Button
-            aria-pressed={mode === 'local'}
-            variant={mode === 'local' ? 'primary' : 'secondary'}
-            onClick={() => selectMode('local')}
-          >
-            Local experiment
-          </Button>
-        </div>
-        {mode === 'local' ? (
-          <p>
-            <small>
-              Local repository, cloud execution: agent sessions run in the
-              Managed Agents sandbox and artifacts are stored in R2.
-            </small>
-          </p>
-        ) : null}
         <p>
-          Edit the template: set the project name,{' '}
-          {mode === 'local'
-            ? 'the local repository path'
-            : 'the repository URL'}
-          , and the default branch. The agents, environments, prompts, and
-          policies below are a working baseline.
+          For an existing repository, open <a href="/projects">Projects</a> and
+          choose Project settings.
         </p>
-        {mode === 'local' ? (
-          <div>
-            <label>
-              Local repository name
-              <input
-                onChange={(event) => setLocalName(event.target.value)}
-                pattern="[a-z0-9][a-z0-9-]{0,63}"
-                type="text"
-                value={localName}
-              />
-            </label>
-            <p>
-              <small>Lowercase letters, digits, and hyphens.</small>
-            </p>
-            <div className="button-row">
+        {!applied && (
+          <>
+            <div className="button-row" role="group" aria-label="Project type">
               <Button
-                variant="secondary"
-                disabled={
-                  creatingLocalRepository ||
-                  localName.trim() === '' ||
-                  localNotReady
-                }
-                onClick={() => void createLocalRepository()}
+                disabled={editorBusy || creatingLocalRepository}
+                aria-pressed={mode === 'github'}
+                variant={mode === 'github' ? 'primary' : 'secondary'}
+                onClick={() => selectMode('github')}
               >
-                {creatingLocalRepository
-                  ? 'Creating…'
-                  : 'Create local repository'}
+                GitHub project
               </Button>
-              {TEST_PROJECTS.map((project) => (
-                <Button
-                  variant="secondary"
-                  disabled={creatingLocalRepository || localNotReady}
-                  key={project.key}
-                  onClick={() => void fillTestProject(project)}
-                >
-                  {creatingLocalRepository
-                    ? 'Creating…'
-                    : `Fill: ${project.label}`}
-                </Button>
-              ))}
+              <Button
+                disabled={editorBusy || creatingLocalRepository}
+                aria-pressed={mode === 'local'}
+                variant={mode === 'local' ? 'primary' : 'secondary'}
+                onClick={() => selectMode('local')}
+              >
+                Local experiment
+              </Button>
             </div>
             <p>
-              <small>
-                Each Fill button creates the next numbered repository for that
-                project type (todo-app-01, dashboard-01, snake-01, …) and
-                pre-fills the configuration and a small dependency-free first
-                feature; you still apply, resolve the head, and start the run.
-                Later runs grow the same project one feature at a time.
-              </small>
+              Edit the template: set the project name,{' '}
+              {mode === 'local'
+                ? 'the local repository path'
+                : 'the repository URL'}
+              , and the default branch. The agents, environments, prompts, and
+              policies below are a working baseline.
             </p>
-            {localNotReady ? (
-              <p>
-                <small>
-                  Set AGENTOS_LOCAL_WORKSPACES_ROOT to enable local experiments.
-                </small>
-              </p>
+            {mode === 'local' ? (
+              <div>
+                <label>
+                  Local repository name
+                  <input
+                    onChange={(event) => setLocalName(event.target.value)}
+                    pattern="[a-z0-9][a-z0-9-]{0,63}"
+                    type="text"
+                    value={localName}
+                  />
+                </label>
+                <p>
+                  <small>Lowercase letters, digits, and hyphens.</small>
+                </p>
+                <div className="button-row">
+                  <Button
+                    variant="secondary"
+                    disabled={
+                      editorBusy ||
+                      creatingLocalRepository ||
+                      localName.trim() === '' ||
+                      localNotReady
+                    }
+                    onClick={() => void createLocalRepository()}
+                  >
+                    {creatingLocalRepository
+                      ? 'Creating…'
+                      : 'Create local repository'}
+                  </Button>
+                  {TEST_PROJECTS.map((project) => (
+                    <Button
+                      variant="secondary"
+                      disabled={
+                        editorBusy || creatingLocalRepository || localNotReady
+                      }
+                      key={project.key}
+                      onClick={() => void fillTestProject(project)}
+                    >
+                      {creatingLocalRepository
+                        ? 'Creating…'
+                        : `Fill: ${project.label}`}
+                    </Button>
+                  ))}
+                </div>
+                <p>
+                  <small>
+                    Each Fill button creates the next numbered repository for
+                    that project type (todo-app-01, dashboard-01, snake-01, …)
+                    and pre-fills the configuration and a small dependency-free
+                    first feature; you still apply, resolve the head, and start
+                    the run. Later runs grow the same project one feature at a
+                    time.
+                  </small>
+                </p>
+                {localNotReady ? (
+                  <p>
+                    <small>
+                      Set AGENTOS_LOCAL_WORKSPACES_ROOT to enable local
+                      experiments.
+                    </small>
+                  </p>
+                ) : null}
+                {localRepositoryError !== '' ? (
+                  <p role="alert">{localRepositoryError}</p>
+                ) : null}
+                {localRepositoryResult !== undefined ? (
+                  <p>
+                    Created <code>{localRepositoryResult.localPath}</code> at{' '}
+                    <code>{localRepositoryResult.headSha.slice(0, 12)}…</code>
+                  </p>
+                ) : null}
+              </div>
             ) : null}
-            {localRepositoryError !== '' ? (
-              <p role="alert">{localRepositoryError}</p>
-            ) : null}
-            {localRepositoryResult !== undefined ? (
-              <p>
-                Created <code>{localRepositoryResult.localPath}</code> at{' '}
-                <code>{localRepositoryResult.headSha.slice(0, 12)}…</code>
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        <textarea
-          aria-label="Project configuration YAML"
-          className="code-field"
-          onChange={(event) => setYaml(event.target.value)}
-          rows={24}
-          spellCheck={false}
-          value={yaml}
-        />
-        <div className="button-row">
-          <Button
-            disabled={applying || !modeReady}
-            onClick={() => void apply()}
-          >
-            {applying ? 'Applying…' : 'Apply configuration'}
-          </Button>
-        </div>
-        {readiness !== undefined && !modeReady ? (
-          <p>Complete step 1 before applying.</p>
-        ) : null}
-        {applyError !== '' ? <p role="alert">{applyError}</p> : null}
-        {applied !== undefined ? (
+            <ConfigurationEditor
+              key={mode}
+              yaml={yaml}
+              projectId={null}
+              onChange={setYaml}
+              onBusyChange={setEditorBusy}
+              disabled={!modeReady || creatingLocalRepository}
+              onApplied={(result) => {
+                setApplied(result);
+                setHead(undefined);
+                setRunId('');
+                setYaml('');
+                void loadProjects();
+              }}
+            />
+            {readiness && !modeReady && <p>Complete step 1 before applying.</p>}
+          </>
+        )}
+        {applied && (
           <p>
-            Applied revision {applied.revision} for{' '}
-            <code>{applied.projectId}</code>. Config digest{' '}
-            <code>{applied.provenance.configDigest.slice(0, 12)}…</code>.
+            Saved revision {applied.revision}.{' '}
+            <a
+              href={
+                '/projects/' +
+                encodeURIComponent(applied.projectId) +
+                '/settings'
+              }
+            >
+              Project settings
+            </a>
           </p>
-        ) : null}
+        )}
       </section>
 
       <section aria-labelledby="setup-step-3">

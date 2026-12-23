@@ -1,194 +1,284 @@
-// src/ui/configuration-editor.tsx
 'use client';
 
 import { useState } from 'react';
+import type { z } from 'zod';
+import type {
+  configurationPlanSchema,
+  configurationProjectionSchema,
+} from '../http/contracts';
+import { useClientReady } from './use-client-ready';
 import { Button } from './button';
 
-interface PlanChange {
-  readonly kind: 'added' | 'removed' | 'changed';
-  readonly path: string;
-  readonly before?: string;
-  readonly after?: string;
-}
+type Preview = z.infer<typeof configurationPlanSchema>;
+export type AppliedConfiguration = z.infer<
+  typeof configurationProjectionSchema
+>;
 
-interface Plan {
-  readonly changed: boolean;
-  readonly fromRevision: number | null;
-  readonly changes: readonly PlanChange[];
-}
-
-/**
- * Editing configuration in the browser, with the diff the CLI's `config plan`
- * prints.
- *
- * The editor starts empty and stays that way: the stored configuration is
- * never echoed back to a session, because `environments[].variables` is a
- * free-form map that may hold credentials. What can be shown safely is the
- * difference between what is about to be sent and what is applied -- which
- * is the part an operator actually needs before pressing apply.
- */
-export function ConfigurationEditor({
-  projectId,
-}: {
-  readonly projectId?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [yaml, setYaml] = useState('');
-  const [plan, setPlan] = useState<Plan | undefined>(undefined);
-  const [message, setMessage] = useState('');
-  const [pending, setPending] = useState(false);
-
-  const failure = async (response: Response) => {
-    const body = (await response.json().catch(() => ({}))) as {
-      error?: { message?: string };
-    };
-    return typeof body.error?.message === 'string'
-      ? body.error.message
-      : 'The request was refused.';
-  };
-
-  const runPlan = async () => {
-    if (pending || yaml.trim() === '') return;
-    setPending(true);
-    setMessage('');
-    setPlan(undefined);
-    try {
-      const response = await fetch('/api/configuration/plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ yaml }),
-      });
-      if (response.ok) setPlan((await response.json()) as Plan);
-      else setMessage(await failure(response));
-    } finally {
-      setPending(false);
-    }
-  };
-
-  const apply = async () => {
-    if (pending || yaml.trim() === '') return;
-    setPending(true);
-    setMessage('Applying…');
-    try {
-      const response = await fetch('/api/setup/apply', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': crypto.randomUUID(),
-        },
-        body: JSON.stringify({ yaml }),
-      });
-      if (response.ok) {
-        location.reload();
-        return;
-      }
-      setMessage(await failure(response));
-    } finally {
-      setPending(false);
-    }
-  };
-
-  if (!open)
-    return (
-      <Button variant="secondary" onClick={() => setOpen(true)}>
-        Change configuration
-      </Button>
+async function submit<T>(path: string, body: object) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': crypto.randomUUID(),
+    },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok && result.error?.code === 'configuration_stale')
+    throw new Error(
+      'A newer revision was saved. Preview your changes again before applying.',
     );
+  if (!response.ok)
+    throw new Error(result.error?.message ?? 'The request was refused.');
+  return result as T;
+}
 
+function displayValue(path: string, value: string | undefined) {
+  if (value === undefined) return '—';
+  if (
+    /^budgets\.(daily|workflow)Microdollars$/.test(path) &&
+    /^\d+$/.test(value)
+  )
+    return '$' + Number(value) / 1_000_000;
+  return value;
+}
+
+function ChangePreview({ plan }: { plan: Preview }) {
   return (
-    <div className="configuration-editor">
-      <p className="start-run-hint">
-        Paste the configuration you want applied. The editor does not start from
-        the stored copy: it is withheld from the browser because environment
-        variables may carry credentials. Plan first to see exactly what would
-        change.
+    <section
+      className="configuration-plan"
+      aria-label="Configuration preview"
+      aria-live="polite"
+    >
+      <h3>
+        {plan.fromRevision === null ? 'First revision' : 'Review changes'} ·{' '}
+        {plan.name}
+      </h3>
+      <p>
+        <code>{plan.repository}</code> · {plan.branch}
       </p>
-      <label>
-        Configuration YAML
-        <textarea
-          className="code-field"
-          onChange={(event) => {
-            setYaml(event.target.value);
-            // A plan describes the text it was run against; keeping a stale
-            // one on screen while the text moves under it is how an operator
-            // applies something they did not read.
-            setPlan(undefined);
-          }}
-          rows={16}
-          spellCheck={false}
-          value={yaml}
-        />
-      </label>
-      {plan === undefined ? null : (
-        <div className="configuration-plan">
-          {plan.fromRevision === null ? (
-            <p>
-              This binding has no applied revision yet, so applying creates the
-              project and its first revision.
-            </p>
-          ) : plan.changed ? (
-            <>
-              <p>
-                {plan.changes.length === 1
-                  ? '1 change'
-                  : `${String(plan.changes.length)} changes`}{' '}
-                against revision {plan.fromRevision}:
-              </p>
-              <ul>
-                {plan.changes.map((change) => (
-                  <li key={`${change.kind}:${change.path}`}>
-                    <code>{change.path}</code>{' '}
-                    <span className={`plan-kind plan-kind-${change.kind}`}>
-                      {change.kind}
-                    </span>
-                    {change.before === undefined && change.after === undefined
-                      ? null
-                      : ` · ${change.before ?? '—'} → ${change.after ?? '—'}`}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p>
-              Identical to revision {plan.fromRevision}. Applying would change
-              nothing.
-            </p>
-          )}
-        </div>
+      {plan.fromRevision !== null && (
+        <p>Current revision {plan.fromRevision}</p>
       )}
-      <div className="button-row">
-        <Button
-          variant="secondary"
-          disabled={pending || yaml.trim() === ''}
-          onClick={() => void runPlan()}
-        >
-          {pending ? 'Working…' : 'Plan'}
-        </Button>
-        <Button
-          disabled={pending || yaml.trim() === ''}
-          onClick={() => void apply()}
-        >
-          Apply
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={pending}
-          onClick={() => {
-            setOpen(false);
-            setPlan(undefined);
-            setMessage('');
-          }}
-        >
-          Cancel
-        </Button>
-      </div>
-      <p aria-live="polite">{message}</p>
-      {projectId === undefined ? null : (
-        <p className="start-run-hint">
-          Applying a configuration whose binding matches this project appends a
-          revision to it; a different binding creates a separate project.
+      {plan.repositorySha && plan.previousSha !== plan.repositorySha && (
+        <p>
+          Commit · {plan.previousSha && <>{plan.previousSha.slice(0, 12)} → </>}
+          <code>{plan.repositorySha.slice(0, 12)}</code>
         </p>
       )}
+      {!plan.changed ? (
+        <p>No changes to apply.</p>
+      ) : plan.fromRevision === null ? (
+        <p>
+          Applying saves the first configuration for this repository. Starting a
+          run is a separate step.
+        </p>
+      ) : (
+        <>
+          {plan.changeCount > 0 && (
+            <p>
+              {plan.changeCount === plan.changes.length
+                ? plan.changeCount
+                : `Showing ${plan.changes.length} of ${plan.changeCount}`}{' '}
+              {plan.changeCount === 1 ? 'change' : 'changes'}
+            </p>
+          )}
+          {plan.changes.length > 0 && (
+            <ul>
+              {plan.changes.map((change) => (
+                <li key={change.path}>
+                  <code>{change.path}</code> <strong>{change.kind}</strong>{' '}
+                  {displayValue(change.path, change.before)} →{' '}
+                  {displayValue(change.path, change.after)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export function ConfigurationEditor({
+  projectId,
+  yaml,
+  onChange,
+  onApplied,
+  onCancel,
+  onBusyChange,
+  disabled = false,
+}: {
+  projectId: string | null;
+  yaml: string;
+  onChange: (yaml: string) => void;
+  onApplied: (result: AppliedConfiguration) => void;
+  onCancel?: () => void;
+  onBusyChange?: (busy: boolean) => void;
+  disabled?: boolean;
+}) {
+  const clientReady = useClientReady();
+  const [preview, setPreview] = useState<{
+    plan: Preview;
+    yaml: string;
+    projectId: string | null;
+  }>();
+  const [pending, setPending] = useState<'preview' | 'apply'>();
+  const [message, setMessage] = useState('');
+  const plan =
+    preview?.yaml === yaml && preview.projectId === projectId
+      ? preview.plan
+      : undefined;
+  async function review() {
+    if (pending || !yaml.trim()) return;
+    onBusyChange?.(true);
+    setPending('preview');
+    setMessage('');
+    setPreview(undefined);
+    try {
+      const plan = await submit<Preview>('/api/configuration/plan', {
+        yaml,
+        projectId,
+      });
+      setPreview({ plan, yaml, projectId });
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not preview the configuration.',
+      );
+    } finally {
+      setPending(undefined);
+      onBusyChange?.(false);
+    }
+  }
+  async function apply() {
+    if (pending || disabled || !plan?.signature) return;
+    onBusyChange?.(true);
+    setPending('apply');
+    setMessage('');
+    const { fromRevision, fromDigest, repositorySha, signature } = plan;
+    try {
+      const result = await submit<AppliedConfiguration>('/api/setup/apply', {
+        yaml,
+        projectId,
+        preview: {
+          projectId: plan.projectId,
+          fromRevision,
+          fromDigest,
+          repositorySha,
+          signature,
+        },
+      });
+      setPreview(undefined);
+      onApplied(result);
+    } catch (error) {
+      setPreview(undefined);
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not apply changes. Preview again.',
+      );
+    } finally {
+      setPending(undefined);
+      onBusyChange?.(false);
+    }
+  }
+  return (
+    <div className="configuration-editor">
+      <label>
+        Project configuration YAML
+        <textarea
+          className="code-field"
+          rows={13}
+          spellCheck={false}
+          disabled={!clientReady || !!pending}
+          placeholder="Paste the complete configuration for this repository"
+          value={yaml}
+          onChange={(event) => {
+            setPreview(undefined);
+            setMessage('');
+            onChange(event.target.value);
+          }}
+        />
+      </label>
+      {plan && <ChangePreview plan={plan} />}
+      {message && <p role="alert">{message}</p>}
+      <div className="editor-actions">
+        <Button
+          variant={plan?.changed ? 'secondary' : 'primary'}
+          disabled={!clientReady || !!pending || !yaml.trim()}
+          onClick={() => void review()}
+        >
+          {pending === 'preview' ? 'Checking…' : 'Preview changes'}
+        </Button>
+        <Button
+          variant={plan?.changed ? 'primary' : 'secondary'}
+          disabled={disabled || !!pending || !plan?.signature}
+          onClick={() => void apply()}
+        >
+          {pending === 'apply' ? 'Applying…' : 'Apply configuration'}
+        </Button>
+        {onCancel && (
+          <Button
+            variant="quiet"
+            disabled={!clientReady || !!pending}
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ProjectConfigurationEditor({
+  projectId,
+  initialYaml,
+  initiallyOpen = false,
+}: {
+  projectId: string;
+  initialYaml: string;
+  initiallyOpen?: boolean;
+}) {
+  const clientReady = useClientReady();
+  const [open, setOpen] = useState(initiallyOpen);
+  const [yaml, setYaml] = useState(initialYaml);
+  if (!open)
+    return (
+      <Button
+        variant="secondary"
+        disabled={!clientReady}
+        onClick={() => setOpen(true)}
+      >
+        Edit configuration
+      </Button>
+    );
+  return (
+    <div className="editor-stack">
+      <p>
+        {initialYaml
+          ? 'Preview your changes before saving a new revision.'
+          : 'Paste the original YAML with all environment values. Masked values cannot be applied.'}{' '}
+        <a href="/setup?advanced=1">Set up a different repository</a>
+      </p>
+      <ConfigurationEditor
+        projectId={projectId}
+        yaml={yaml}
+        onChange={setYaml}
+        onCancel={() => {
+          setYaml(initialYaml);
+          setOpen(false);
+        }}
+        onApplied={() =>
+          location.replace(
+            '/projects/' +
+              encodeURIComponent(projectId) +
+              '/settings?updated=1',
+          )
+        }
+      />
     </div>
   );
 }

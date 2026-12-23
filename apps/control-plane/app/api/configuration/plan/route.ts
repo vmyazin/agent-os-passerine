@@ -1,10 +1,14 @@
 // app/api/configuration/plan/route.ts
-import { z } from 'zod';
-
-import { MAX_AGENT_OS_CONFIG_SOURCE_BYTES } from '@agentos/core';
+import {
+  previewInputSchema,
+  signPreview,
+} from '../../../../src/http/configuration-preview';
 
 import { controlPlaneService } from '../../../../src/application/runtime';
-import { handleApi } from '../../../../src/http/api';
+import {
+  handleApi,
+  MAX_CONFIG_APPLY_BODY_BYTES,
+} from '../../../../src/http/api';
 import { requireApiAuthentication } from '../../../../src/http/authenticated';
 import { configurationPlanSchema } from '../../../../src/http/contracts';
 
@@ -19,19 +23,19 @@ export function POST(request: Request): Promise<Response> {
     request,
     {
       authorize: () => requireApiAuthentication(request),
-      body: z
-        .object({
-          yaml: z
-            .string()
-            .min(1)
-            .max(
-              MAX_AGENT_OS_CONFIG_SOURCE_BYTES,
-              'configuration source is too large',
-            ),
-        })
-        .strict(),
+      body: previewInputSchema,
+      maxBodyBytes: MAX_CONFIG_APPLY_BODY_BYTES,
       output: configurationPlanSchema,
     },
-    async (body) => controlPlaneService().planConfigurationChange(body.yaml),
+    async (body) => {
+      const plan = await controlPlaneService().planConfigurationChange(
+        body.yaml,
+        body.projectId,
+      );
+      return {
+        ...plan,
+        signature: plan.changed ? signPreview(body, plan) : null,
+      };
+    },
   );
 }

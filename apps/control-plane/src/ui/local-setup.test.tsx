@@ -72,7 +72,8 @@ describe('local setup entry points', () => {
     expect(html).toContain('Sign in');
     expect(html).toContain('not run');
     expect(html).toContain('AGENTS.md');
-    expect(html).toContain('href="/configuration"');
+    expect(html).toContain('href="/settings#run-model-settings"');
+    expect(html).toContain('href="/settings#connections"');
     expect(html).toMatch(
       /<button[^>]*disabled[^>]*>Run baseline and configure/,
     );

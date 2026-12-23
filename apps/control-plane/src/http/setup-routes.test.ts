@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as getReadiness } from '../../app/api/setup/readiness/route';
 import { authConfigFromEnv, issueSession, SESSION_COOKIE } from '../auth/auth';
 import { POST as setupLocalProject } from '../../app/api/setup/local-project/route';
+import { configurationPlanSchema } from './contracts';
+import { POST as previewConfiguration } from '../../app/api/configuration/plan/route';
 import { POST as setupApply } from '../../app/api/setup/apply/route';
 import { GET as getRepositoryHead } from '../../app/api/setup/repository-head/route';
 import {
@@ -264,7 +266,41 @@ describe('setup API routes', () => {
     ).toBe(422);
   });
 
-  it('applies YAML through the session-facing route', async () => {
+  function preview(yaml: string, projectId: string | null = null) {
+    return previewConfiguration(
+      request('/api/configuration/plan', {
+        method: 'POST',
+        body: JSON.stringify({ yaml, projectId }),
+      }),
+    );
+  }
+  async function reviewed(yaml: string, projectId: string | null = null) {
+    const response = await preview(yaml, projectId);
+    expect(response.status).toBe(200);
+    const plan = configurationPlanSchema.parse(await response.json());
+    expect(plan.signature).toBeTruthy();
+    return {
+      yaml,
+      projectId,
+      preview: {
+        projectId: plan.projectId,
+        fromDigest: plan.fromDigest,
+        fromRevision: plan.fromRevision,
+        repositorySha: plan.repositorySha,
+        signature: plan.signature,
+      },
+    };
+  }
+  function apply(body: object, key: string) {
+    return setupApply(
+      request('/api/setup/apply', {
+        method: 'POST',
+        headers: { 'idempotency-key': key },
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+  it('requires an authenticated preview bound to this exact project and YAML', async () => {
     const unauthorized = await setupApply(
       new Request('https://control.example/api/setup/apply', {
         method: 'POST',
@@ -273,47 +309,82 @@ describe('setup API routes', () => {
       }),
     );
     expect(unauthorized.status).toBe(401);
-
-    const applied = await setupApply(
-      request('/api/setup/apply', {
-        method: 'POST',
-        headers: { 'idempotency-key': 'wizard-apply' },
-        body: JSON.stringify({ yaml: VALID_YAML }),
-      }),
-    );
-    expect(applied.status).toBe(201);
-    const projection = (await applied.json()) as {
-      projectId: string;
-      revision: number;
-    };
-    expect(projection.revision).toBe(1);
-    expect(projection.projectId).toMatch(/^project_/);
-
-    // A second apply of the same YAML carries the active revision as its
-    // concurrency expectation and stays on revision 1 (idempotent content).
-    const repeat = await setupApply(
-      request('/api/setup/apply', {
-        method: 'POST',
-        headers: { 'idempotency-key': 'wizard-apply-2' },
-        body: JSON.stringify({ yaml: VALID_YAML }),
-      }),
-    );
-    expect([200, 201]).toContain(repeat.status);
+    expect(
+      (await apply({ yaml: VALID_YAML, projectId: null }, 'unreviewed')).status,
+    ).toBe(422);
+    const body = await reviewed(VALID_YAML);
+    expect(
+      (await apply({ ...body, yaml: VALID_YAML + ' ' }, 'edited-text')).status,
+    ).toBe(409);
+    expect(
+      (await apply({ ...body, projectId: 'another' }, 'edited-id')).status,
+    ).toBe(409);
+    const response = await apply(body, 'wizard-apply');
+    expect(response.status).toBe(201);
+    const result = await response.json();
+    expect(result).toMatchObject({
+      revision: 1,
+      projectId: body.preview.projectId,
+    });
+    expect(result).not.toHaveProperty('canonicalConfig');
+    expect((await apply(body, 'wizard-apply')).status).toBe(201);
+    expect((await preview(VALID_YAML)).status).toBe(409);
+    const unchanged = await preview(VALID_YAML, body.preview.projectId);
+    expect(await unchanged.json()).toMatchObject({
+      changed: false,
+      signature: null,
+      fromRevision: 1,
+      name: 'Wizard Test',
+    });
+    expect(
+      (
+        await preview(
+          VALID_YAML.replace('Wizard Test', 'Other project'),
+          body.preview.projectId,
+        )
+      ).status,
+    ).toBe(409);
   });
-
-  it('rejects invalid YAML with a bounded validation error', async () => {
-    const response = await setupApply(
-      request('/api/setup/apply', {
-        method: 'POST',
-        headers: { 'idempotency-key': 'wizard-bad' },
-        body: JSON.stringify({ yaml: 'version: 99\n' }),
-      }),
+  it('refuses an older preview after another tab saves a revision', async () => {
+    const first = await reviewed(VALID_YAML);
+    expect((await apply(first, 'initial')).status).toBe(201);
+    const project = first.preview.projectId;
+    const left = await reviewed(
+      VALID_YAML.replace('dailyMicrodollars: 2', 'dailyMicrodollars: 3'),
+      project,
     );
+    const right = await reviewed(
+      VALID_YAML.replace('dailyMicrodollars: 2', 'dailyMicrodollars: 4'),
+      project,
+    );
+    expect((await apply(left, 'left-tab')).status).toBe(201);
+    expect((await apply(right, 'right-tab')).status).toBe(409);
+  });
+  it('refuses masked placeholders and never echoes secret values', async () => {
+    const yaml = VALID_YAML.replace('default:', 'us.west:').replace(
+      'runtime: process',
+      'runtime: process, variables: {TOKEN: "private-value"}',
+    );
+    expect(
+      (await preview(yaml.replace('private-value', '[REDACTED]'))).status,
+    ).toBe(422);
+    const first = await reviewed(yaml);
+    const result = await apply(first, 'secret-test');
+    expect(result.status).toBe(201);
+    expect(await result.text()).not.toContain('private-value');
+    const change = await preview(
+      yaml.replace('private-value', 'new-value'),
+      first.preview.projectId,
+    );
+    expect(change.status).toBe(200);
+    expect(await change.text()).not.toMatch(/private-value|new-value/);
+  });
+  it('rejects invalid YAML with a bounded validation error', async () => {
+    const response = await preview('version: 99\n');
     expect(response.status).toBe(422);
-    const body = (await response.json()) as {
-      error: { code: string };
-    };
-    expect(body.error.code).toBe('invalid_configuration');
+    expect(await response.json()).toMatchObject({
+      error: { code: 'invalid_configuration' },
+    });
   });
 
   it('returns 404 for an unknown project on repository-head', async () => {

@@ -8,7 +8,7 @@ After installing the workspace dependencies and Playwright Chromium, run `npm ru
 2. In **Ready to test**, open the focus-session delivery. Compare the earlier and later revisions on desktop and mobile. The later sample adds a progress indicator.
 3. Select **Test this flow** and click **Add a session** inside the preview. The count changes from two to three. Resetting the test discards its input.
 4. Choose **Request a change**, describe the outcome and follow the link to the paused task. The task retains the original run and commit. On a configured durable project, resume to start a supervised run. A newer configuration or an unavailable base blocks the follow-up. A completed follow-up can be compared with its parent on Home.
-5. Save constraints in **Project memory**. New feature runs receive a snapshot of those decisions. Change the agent under **Configuration** and revisit the project. Existing runs keep the original choice. Memory is shared with the selected worker. Keep credentials out of it.
+5. Save constraints in **Project memory**. New feature runs receive a snapshot of those decisions. Change the agent under **Settings** and revisit the project. Existing runs keep the original choice. Memory is shared with the selected worker. Keep credentials out of it.
 
 ## Assign real work
 

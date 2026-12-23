@@ -4,16 +4,20 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { formatDisplayDateTime } from './format-timestamp';
+import { useClientReady } from './use-client-ready';
 import { Button } from './button';
 
 export function TimeZoneSelector({
   currentTimeZone,
+  previewTime,
   timeZones,
 }: {
   readonly currentTimeZone: string;
+  readonly previewTime: string;
   readonly timeZones: readonly string[];
 }) {
   const router = useRouter();
+  const clientReady = useClientReady();
   const [timeZone, setTimeZone] = useState(currentTimeZone);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
@@ -45,19 +49,13 @@ export function TimeZoneSelector({
 
   return (
     <section aria-labelledby="operator-time-title" className="settings-panel">
-      <div className="settings-panel-copy">
-        <p className="eyebrow">Operator preference</p>
-        <h2 id="operator-time-title">Operator time</h2>
-        <p>
-          Dates, run activity, Inbox messages, and greetings use this timezone
-          everywhere in Agent OS.
-        </p>
-      </div>
-      <div className="time-zone-control">
+      <h2 id="operator-time-title">Personal preferences</h2>
+      <div className="settings-control">
         <label htmlFor="operator-time-zone">Timezone</label>
         <input
           aria-describedby="time-zone-preview time-zone-message"
           autoComplete="off"
+          disabled={!clientReady || pending}
           id="operator-time-zone"
           list="operator-time-zones"
           onChange={(event) => {
@@ -75,7 +73,7 @@ export function TimeZoneSelector({
         <p className="settings-preview" id="time-zone-preview">
           Preview ·{' '}
           {valid
-            ? formatDisplayDateTime(new Date().toISOString(), timeZone)
+            ? formatDisplayDateTime(previewTime, timeZone)
             : 'Choose a timezone from the list.'}
         </p>
         <div className="button-row">
