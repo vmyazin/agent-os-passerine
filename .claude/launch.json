@@ -2,6 +2,15 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "project-memory",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3418 exec npm run dev:demo"
+      ],
+      "port": 3418
+    },
+    {
       "name": "import-brief",
       "runtimeExecutable": "sh",
       "runtimeArgs": [

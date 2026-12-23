@@ -9,6 +9,7 @@ import {
   normalizePublicationPolicySnapshot,
   parseAgentOsConfig,
   persistenceId,
+  runInsightsSchema,
 } from '@agentos/core';
 import { z } from 'zod';
 
@@ -20,6 +21,7 @@ const runInputSchema = z
     backlogTaskId: z.string().optional(),
     delegation: delegationRef.optional(),
     projectMemory: z.string().max(4000).optional(),
+    projectInsights: runInsightsSchema.optional(),
     modelOverride: z.string().max(255).nullable().optional(),
     idempotencyKey: z.string().min(1).max(256),
     title: z.string().min(1).max(200),

@@ -1,4 +1,4 @@
-import { MAX_CANONICAL_CONFIG_BYTES } from '@agentos/core';
+import { INSIGHT_LIMITS, MAX_CANONICAL_CONFIG_BYTES } from '@agentos/core';
 import { z } from 'zod';
 
 const utf8 = new TextEncoder();
@@ -269,6 +269,7 @@ export const budgetOverrideSchema = z
 export const runProjectionSchema = z
   .object({
     alphaTask: z.boolean().optional(),
+    insights: z.array(z.string()).max(INSIGHT_LIMITS.active).optional(),
     id: id,
     projectId: id,
     pipeline: z.string(),

@@ -66,7 +66,7 @@ Open [local sign-in](http://127.0.0.1:3010/auth/local?returnTo=/projects). Selec
 ## Supervise work
 
 - By default two projects can work concurrently, one task per project. An approval wait frees a slot. Open questions and approvals remain visible as other projects progress.
-- **Project memory** goes to workers on new feature runs. Keep secrets out of it. In-flight runs retain their original inputs. A scoped milestone grant pins its own model.
+- **Project memory** goes to workers on new feature runs. Keep secrets out of it. Turn on [insights](docs/architecture/project-memory.md) to have an agent suggest short notes from approved plans and completed runs. Only the ones you accept are used. In-flight runs retain their original inputs. A scoped milestone grant pins its own model.
 - Home reviews self-contained root `index.html` deliveries up to 512 KiB in a local development session. Framework apps need the separate developer preview, which can run repository scripts on the host. Inspect verification evidence before accepting a delivery.
 - A feedback task starts paused and points to the reviewed commit. At the default depth of three unmerged deliveries, merge the latest local delivery while preserving its commits and branch, then resume. See the [supervision guide](docs/architecture/supervision.md) for limitations.
 

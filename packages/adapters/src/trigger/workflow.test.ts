@@ -193,6 +193,7 @@ async function fixture(
   // and createdAt is immutable once written -- WorkflowRunUpdate cannot set it.
   createdAt = now,
   requestOnly = false,
+  memory: Record<string, string | { id: string; text: string }[]> = {},
 ) {
   const repository = new InMemoryDomainRepository();
   await repository.createProject({
@@ -207,7 +208,7 @@ async function fixture(
       projectId: persistenceId('project', 'project-1'),
       pipeline: 'feature',
       status: 'pending',
-      input: { title: 'Add a status endpoint' },
+      input: { title: 'Add a status endpoint', ...memory },
       createdAt,
       updatedAt: createdAt,
     },
@@ -471,7 +472,10 @@ describe('durable feature workflow', () => {
   });
 
   it('runs separate least-privilege role sessions through trusted draft publication', async () => {
-    const f = await fixture();
+    const f = await fixture('approve', now, false, {
+      projectMemory: 'Use spaces.',
+      projectInsights: [{ id: crypto.randomUUID(), text: 'Use tabs.' }],
+    });
     const published: unknown[] = [];
     const accessRequests: Array<{
       logicalStepId: string;
@@ -550,6 +554,27 @@ describe('durable feature workflow', () => {
     expect(JSON.stringify(f.runtime.starts)).not.toMatch(
       /github|private.?key|installation.?token/i,
     );
+    // Each authoring role can tell owner decisions from model-derived notes.
+    for (const agentId of [
+      'spec-agent',
+      'plan-agent',
+      'implement-agent',
+      'review-agent',
+    ])
+      expect(f.runtime.starts.map(({ request }) => request)).toContainEqual(
+        expect.objectContaining({
+          agentId,
+          input: expect.objectContaining({
+            projectMemory: 'Use spaces.',
+            projectInsights: {
+              precedence: expect.stringContaining(
+                'projectMemory take precedence',
+              ),
+              notes: ['Use tabs.'],
+            },
+          }),
+        }),
+      );
     expect(published).toHaveLength(1);
     expect(f.waitpointCreates).toEqual([
       expect.objectContaining({ timeout: '86400s' }),

@@ -226,8 +226,11 @@ test('local setup requires explicit consent, then an operator can grant and with
     .click();
   await page.getByLabel('Allowed file').fill('index.html');
   await page.getByLabel('Required text').fill('<h1>');
+  // Project memory has its own agent choice, so scope this to the grant.
   await page
-    .locator('.owner-panel select')
+    .locator('.owner-panel')
+    .filter({ hasText: 'Delegate this milestone' })
+    .locator('select')
     .first()
     .selectOption('kimi/kimi-k2.7-code');
   await page.getByLabel('I authorize these tasks').check();

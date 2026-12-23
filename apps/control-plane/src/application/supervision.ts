@@ -5,6 +5,7 @@ import {
   asObject,
   delegationKey,
   delegationSchema,
+  containsSecret,
   AgentOsConfigSchema,
   persistenceId,
   type DomainRepository,
@@ -74,6 +75,12 @@ export async function saveMemory(
   const id = persistenceId('project', projectId);
   if (!(await repo.getProject(id)))
     throw new ServiceError('not_found', 'Project not found.', 404);
+  if (containsSecret(text))
+    throw new ServiceError(
+      'secret_in_memory',
+      'This looks like it contains a credential. Remove it before saving. Project memory is shared with agents.',
+      400,
+    );
   if (!(await repo.saveProjectDocument(id, 'memory', revision, { text })))
     throw new ServiceError(
       'stale_memory',

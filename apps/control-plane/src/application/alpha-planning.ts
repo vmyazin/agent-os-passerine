@@ -16,6 +16,7 @@ import {
   type AlphaDraft,
 } from './alpha-plans';
 import type { alphaContext } from './alpha-source';
+import { acceptedInsights } from './insight-sources';
 
 type Request = { revision: number; key: string };
 export type PlanningTurn = {
@@ -116,6 +117,9 @@ export async function generateAlpha(
   const name =
     findSelectableModel(modelId)?.label.split(' · ')[0] ?? 'The agent';
   const available = source?.available ?? 3;
+  // Kept apart from source.memory, which approval compares byte for byte.
+  // Accepting an insight must not invalidate a proposal under review.
+  const insights = await acceptedInsights(repo, id);
   let update: Partial<AlphaRecord>;
   try {
     const { result, usage } = await planner(
@@ -135,6 +139,7 @@ export async function generateAlpha(
               command: loaded.source.command,
             }
           : { memory: loaded.memory }),
+        ...(insights.length ? { insights } : {}),
         available,
         prior,
         reason: record.reason,

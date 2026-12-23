@@ -75,11 +75,13 @@ import {
   alphaRecordSchema,
   reserveSubscriptionTasks,
   delegatedTask,
+  runInsightsSchema,
   asObject,
   isValidTimeZone,
   planConfigChange,
 } from '@agentos/core';
 import { REDACTED_VALUE } from '../ui/redact-configuration';
+import { acceptedInsights } from './insight-sources';
 
 export type IdGenerator = <Kind extends PersistenceIdKind>(
   kind: Kind,
@@ -299,7 +301,7 @@ const VALUE_SECRET_PATTERNS: readonly [RegExp, string][] = [
   ],
 ];
 
-function redactText(value: string): string {
+export function redactText(value: string): string {
   let redacted = value.replace(/:\/\/[^\s/:@]+:[^\s/@]+@/g, '://[REDACTED]@');
   for (const [pattern, replacement] of VALUE_SECRET_PATTERNS) {
     redacted = redacted.replace(pattern, replacement);
@@ -804,6 +806,8 @@ export interface RunProjection extends PersistenceDigests {
     readonly title?: string;
     readonly description?: string;
   };
+  /** Accepted insights this run started with, as they read at that time. */
+  readonly insights?: readonly string[];
   readonly error?: {
     readonly code?: string;
     readonly message?: string;
@@ -3289,9 +3293,18 @@ export class ControlPlaneService {
     const notes = original
       ? record(original.input)?.projectMemory
       : asObject(memory?.data)?.text;
+    // A grant covers the exact inputs its owner reviewed. Insights accepted
+    // later must not reach that task or force the owner to approve it again.
+    const insights = original
+      ? runInsightsSchema.safeParse(record(original.input)?.projectInsights)
+          .data
+      : pipeline === 'feature' && !grant
+        ? await acceptedInsights(this.repository, projectRecord.id)
+        : undefined;
     const runInput = {
       ...(backlogTaskId ? { backlogTaskId } : {}),
       ...(typeof notes === 'string' && notes ? { projectMemory: notes } : {}),
+      ...(insights?.length ? { projectInsights: insights } : {}),
       ...(grant
         ? {
             delegation: {
@@ -3992,7 +4005,7 @@ export class ControlPlaneService {
    * degrades to the bare approval, never to an inbox error.
    */
   private async approvalSummary(
-    approval: ApprovalProjection,
+    approval: Pick<ApprovalProjection, 'runId' | 'scopePreview'>,
   ): Promise<{ summary?: ApprovalSummary }> {
     if (
       this.artifacts === undefined ||
@@ -4085,6 +4098,15 @@ export class ControlPlaneService {
     } catch {
       return {};
     }
+  }
+
+  /** The specification an operator approved, for a run that then succeeded. */
+  async approvedRequirements(runId: string): Promise<readonly string[]> {
+    const { summary } = await this.approvalSummary({
+      runId,
+      scopePreview: 'feature-spec-and-dod',
+    });
+    return summary?.requirements ?? [];
   }
 
   async replyInbox(
@@ -4248,6 +4270,9 @@ export class ControlPlaneService {
     const safeError = projectRunError(run.error);
     const outcome = projectRunOutcome(run.output);
     const chain = projectRunChain(run.input);
+    const insights = runInsightsSchema.safeParse(
+      record(run.input)?.projectInsights,
+    ).data;
     return {
       id: run.id,
       projectId: run.projectId,
@@ -4257,6 +4282,9 @@ export class ControlPlaneService {
         ? { alphaTask: true }
         : {}),
       ...(safeInput === undefined ? {} : { input: safeInput }),
+      ...(insights?.length
+        ? { insights: insights.map(({ text }) => redactText(text)) }
+        : {}),
       ...(safeError === undefined ? {} : { error: safeError }),
       ...(goal === undefined ? {} : { goal }),
       ...(outcome === undefined ? {} : { outcome }),

@@ -13,6 +13,7 @@ import {
   isRuntimeEventType,
   isoTimestamp,
   persistenceId,
+  runInsightsSchema,
   sealChangeSet,
   USAGE_PRICING_VERSION,
   type ArtifactMetadata,
@@ -2424,8 +2425,23 @@ export function createDurableFeatureWorkflow(
           dependencies.clock(),
         );
         const memory = asObject(run.input)?.projectMemory;
-        const context =
-          typeof memory === 'string' ? { projectMemory: memory } : {};
+        const insights = runInsightsSchema.safeParse(
+          asObject(run.input)?.projectInsights,
+        ).data;
+        // Workers see which notes the owner wrote and which a model derived.
+        // Without a stated order, two notes that disagree look equally valid.
+        const context = {
+          ...(typeof memory === 'string' ? { projectMemory: memory } : {}),
+          ...(insights?.length
+            ? {
+                projectInsights: {
+                  precedence:
+                    'Background derived from earlier work by a model and accepted by the owner. The request, approved specification and projectMemory take precedence over these notes.',
+                  notes: insights.map(({ text }) => text),
+                },
+              }
+            : {}),
+        };
         // A finite grant supplies the exact owner-authored outcome and
         // a fixed assertion. Never auto-approve agent-generated test code.
         const prescribed = authority

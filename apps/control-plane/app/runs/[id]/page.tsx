@@ -220,6 +220,22 @@ export default async function RunPage({
           />
         )}
       </section>
+      {run.insights === undefined ? null : (
+        <details className="owner-panel">
+          <summary>Project insights used · {run.insights.length}</summary>
+          <ul>
+            {run.insights.map((insight) => (
+              <li key={insight}>{insight}</li>
+            ))}
+          </ul>
+          <p>
+            Copied when this run started. Later edits don’t change it.{' '}
+            <a href={`/projects/${encodeURIComponent(run.projectId)}`}>
+              Manage in Project memory
+            </a>
+          </p>
+        </details>
+      )}
       {run.error === undefined ? null : (
         <section
           aria-labelledby="failure-title"
