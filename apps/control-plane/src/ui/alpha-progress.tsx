@@ -115,6 +115,12 @@ export function AlphaProgress({
             {active && <span className="status-spinner" aria-hidden="true" />}
             {title}
           </strong>
+          {progress.milestone && (
+            <p>
+              Milestone · {progress.milestone} · 0 of {progress.journeys}{' '}
+              journeys verified until final checks
+            </p>
+          )}
           <p>{detail}</p>
         </div>
         {active && <Elapsed since={since} />}

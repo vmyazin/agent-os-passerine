@@ -88,16 +88,25 @@ function proposal(request) {
       ];
   const title = tasks ? 'Filter the existing list' : 'Record invoices';
   const revised = !!request.prior;
-  if (revised) assert.match(request.html, /alpha-paid/);
+  const discovery = request.brief.includes('discovery case');
+  if (revised) {
+    assert.match(request.html, discovery ? /alpha-invoice/ : /alpha-paid/);
+    if (discovery) {
+      assert.match(request.reason, /Record a payment locally/);
+      journeys[1].steps.push(see('Client name', 'Sample Studio'));
+    }
+  }
   const work = tasks
     ? ['filter']
     : revised
-      ? ['revision']
+      ? [discovery ? 'paid' : 'revision']
       : [
           'invoice',
-          request.brief.includes('regression case')
-            ? 'paid-regression'
-            : 'paid',
+          discovery
+            ? 'discovery'
+            : request.brief.includes('regression case')
+              ? 'paid-regression'
+              : 'paid',
         ];
   const plan = {
     version: 'alpha-v1',
@@ -150,6 +159,13 @@ export function alphaFixture(task) {
   assert.equal(task.requiredTestCommand, 'node --test');
   const path = 'repo/index.html';
   const change = task.requiredText;
+  if (change === 'alpha-discovery')
+    return {
+      discovery: {
+        reason: 'A payment gateway requires credentials outside the scope.',
+        suggestion: 'Record a payment locally and recheck the client name.',
+      },
+    };
   let html;
   if (change === 'alpha-invoice') html = invoice();
   else {

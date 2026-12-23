@@ -194,6 +194,12 @@ export const alphaSourceSchema = z.strictObject({
 });
 export type AlphaSource = z.infer<typeof alphaSourceSchema>;
 
+export const alphaDiscoveryKey = (runId: string) => 'alpha:discovery:' + runId;
+export const alphaDiscoverySchema = z.strictObject({
+  reason: text,
+  suggestion: text,
+});
+export type AlphaDiscovery = z.infer<typeof alphaDiscoverySchema>;
 export const alphaRecordSchema = z.strictObject({
   projectId: z.string(),
   revision: z.number().int().positive(),
@@ -216,6 +222,7 @@ export const alphaRecordSchema = z.strictObject({
     'accepted',
     'discarded',
   ]),
+  discovery: alphaDiscoverySchema.nullable().default(null),
   brief: z.string().min(1).max(4000),
   answers: z.array(z.strictObject({ question: text, answer: text })),
   question: savedQuestionSchema.nullable(),

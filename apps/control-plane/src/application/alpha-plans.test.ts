@@ -539,3 +539,21 @@ it('leaves every attempt untouched when another run wins capacity at dispatch', 
     expect(item.attempts ?? []).toEqual([]);
   }
 });
+
+import { alphaProgress } from '../ui/alpha-progress-model';
+it('names the affected milestone without counting an interim task as a verified journey', () => {
+  const state = alphaProgress(
+    {
+      status: 'running',
+      brief: 'Test',
+      message: null,
+      updatedAt: new Date().toISOString(),
+      plan: demoPlan,
+    },
+    {
+      status: 'active',
+      items: [{ ordinal: 1, title: 'Add', status: 'running', runId: 'one' }],
+    },
+  );
+  expect(state).toMatchObject({ milestone: 'Tasks', journeys: 1 });
+});

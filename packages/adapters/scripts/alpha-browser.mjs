@@ -387,6 +387,11 @@ export async function alphaBrowser({ root, env, repo }) {
         .getAttribute('href'),
       '/runs/' + firstRun,
     );
+    await overview.getByText(/Milestone · Record invoices/).waitFor();
+    await page
+      .locator('#alpha')
+      .getByText(/Milestone · Record invoices/)
+      .waitFor();
     await overview.close();
     await page
       .getByText('Waiting for the next task', { exact: true })
@@ -527,7 +532,7 @@ export async function alphaBrowser({ root, env, repo }) {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                'Idempotency-Key': crypto.randomUUID(),
+                'Idempotency-Key': globalThis.crypto.randomUUID(),
               },
               body: JSON.stringify({ yaml }),
             })
@@ -623,6 +628,73 @@ export async function alphaBrowser({ root, env, repo }) {
     console.log(
       'Rejected hidden total and earlier journey regression',
       broken.finalSha,
+    );
+    await page.goto('/setup');
+    await button('Start from scratch').click();
+    await field('New project name').fill('discovery');
+    await button('Create project').click();
+    const interrupted = await configure();
+    await draft('Invoice tracker discovery case');
+    await choices
+      .getByRole('radio', { name: /Exclude tax, recommended/i })
+      .click();
+    await action('Save answer');
+    await generate();
+    await action('Approve and start');
+    const started = await current(interrupted);
+    const first = (await repo.listBacklogItems(started.backlogId))[0];
+    const published = await until(async () => {
+      const run = await repo.getRun(first.runId);
+      return run.status === 'succeeded' && run.output.publishedCommitSha;
+    }, 'first discovery task');
+    await sweep();
+    const second = (await repo.listBacklogItems(started.backlogId))[1];
+    await until(
+      async () => (await repo.getRun(second.runId)).status === 'failed',
+      'discovery pause',
+    );
+    await sweep();
+    const stopped = await current(interrupted);
+    assert.equal(stopped.status, 'paused');
+    assert.match(stopped.message, /payment gateway/);
+    assert.equal(
+      (await repo.getRun(second.runId)).output?.publishedCommitSha,
+      undefined,
+    );
+    await sweep();
+    assert.equal((await current(interrupted)).revision, stopped.revision);
+    await page.goto('/');
+    await page
+      .getByText(/Worker discovery/)
+      .first()
+      .waitFor();
+    await page.goto('/projects/' + interrupted);
+    await page.getByText('Request a scope change', { exact: true }).click();
+    assert.match(
+      await field('What should change in this alpha?').inputValue(),
+      /Record a payment locally/,
+    );
+    await action('Draft scope change');
+    await generate();
+    const change = await current(interrupted);
+    assert.equal(change.source.sha, published);
+    assert.equal(change.source.parentRunId, first.runId);
+    const diff = page.getByRole('region', { name: 'Scope changes' });
+    for (const fragment of [
+      '1 task preserved',
+      '1 remaining task',
+      'Changed check',
+      'index.html',
+      '12 min',
+      'node --test',
+      published.slice(0, 10),
+    ])
+      await diff.getByText(fragment, { exact: false }).first().waitFor();
+    await action('Approve change and start');
+    const fixed = await advance(interrupted, 'manual');
+    assert.notEqual(fixed.finalSha, published);
+    console.log(
+      'Worker discovery paused safely, preserved the prefix and verified the approved replacement',
     );
   } catch (error) {
     if (page)

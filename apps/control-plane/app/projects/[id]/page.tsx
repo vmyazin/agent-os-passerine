@@ -115,6 +115,12 @@ export default async function ProjectDetailPage({
         titleId="project-detail-title"
       />
       <AlphaPanel
+        preserved={
+          backlogs
+            .find((b) => b.id === prior?.backlogId)
+            ?.items.filter((t) => t.status === 'succeeded')
+            .map((t) => t.title) ?? []
+        }
         remaining={
           alpha?.status === 'proposal' && alpha.source
             ? await remainingSubscriptionTasks(

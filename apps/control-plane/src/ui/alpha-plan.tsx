@@ -6,6 +6,7 @@ import {
   useProgressRefresh,
 } from './alpha-progress';
 import type { AlphaProgressState } from './alpha-progress-model';
+import { AlphaComparison } from './alpha-comparison';
 import { AlphaReview } from './alpha-review';
 import type { AlphaEvidence, AlphaRecord, AlphaPlan } from '@agentos/core';
 import { Button } from './button';
@@ -115,6 +116,7 @@ const pendingActions = {
   decline: ['Restoring the previous plan', 'Declining the proposed change.', 1],
 } as const;
 export function AlphaPanel({
+  preserved,
   remaining,
   progress,
   projectId,
@@ -125,6 +127,7 @@ export function AlphaPanel({
   available,
   timeZone,
 }: {
+  preserved: string[];
   remaining: number | null;
   projectId: string;
   progress: AlphaProgressState | null;
@@ -268,6 +271,13 @@ export function AlphaPanel({
       )}
       {current?.replaces && prior?.plan && editable && (
         <>
+          {!changed && current.status === 'proposal' && (
+            <AlphaComparison
+              prior={prior}
+              current={current}
+              preserved={preserved}
+            />
+          )}
           <details>
             <summary>Compare previous scope and checks</summary>
             <PlanDetails plan={prior.plan} />

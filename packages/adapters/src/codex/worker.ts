@@ -2,6 +2,8 @@ import { lstat, mkdir, readdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   type PublicationPolicySnapshot,
+  alphaDiscoverySchema,
+  type AlphaDiscovery,
   evaluatePublicationPolicy,
   normalizeRepositoryPath,
   PUBLICATION_MAX_FILES,
@@ -155,6 +157,7 @@ async function claudeInputs(cwd: string, source: z.infer<typeof sourceSchema>) {
 }
 
 export interface SubscriptionWorkerConfig {
+  readonly reportDiscovery?: (discovery: AlphaDiscovery) => Promise<void>;
   readonly bin: string;
   readonly policy: PublicationPolicySnapshot;
   readonly testCommands: ReadonlySet<string>;
@@ -199,6 +202,9 @@ export async function runSubscriptionWorker(
       result: z.union([
         claude && writable ? implementation : roles[version],
         z.object({ blocked: z.string() }).strict(),
+        ...(!claude && writable && options.reportDiscovery
+          ? [z.strictObject({ discovery: alphaDiscoverySchema })]
+          : []),
       ]),
     })
     .strict();
@@ -241,6 +247,11 @@ export async function runSubscriptionWorker(
           writable
             ? 'Implement inside repo/ only. Run the requested tests from repo/. List exactly the changed repository-relative paths in files, without repo/ prefixes. Never edit sealed acceptance tests. Return tests only if the command passed.'
             : 'This role is read-only. Use the required output schema.',
+          ...(writable && options.reportDiscovery
+            ? [
+                'If a material discovery requires changing the agreed scope, permissions or required checks, stop. Return only result.discovery with a reason and a proposed change in suggestion, without secrets or file contents. Ordinary implementation failures use blocked.',
+              ]
+            : []),
           'If unable to finish, return result with a blocked reason instead of claiming success.',
           role,
           'Use the preloaded repo/ and inputs/ only. For any allowedPath in the request edit that single file, preserve other behavior, and use the supplied requiredTestCommand. The result format is defined by the JSON schema.',
@@ -260,6 +271,12 @@ export async function runSubscriptionWorker(
   if (!parsed.success)
     throw new Error(name + ' returned an invalid role result');
   const body = parsed.data.result;
+  if ('discovery' in body) {
+    if (!options.reportDiscovery || !writable || claude)
+      throw new Error('Unexpected scope change');
+    await options.reportDiscovery(body.discovery);
+    throw new Error('Worker discovery requires owner review.');
+  }
   if ('blocked' in body)
     throw new Error(
       name +

@@ -154,6 +154,7 @@ export async function alphaChange<T extends Change>(
 export function emptyAlpha(brief: string): AlphaDraft {
   return {
     status: 'draft',
+    discovery: null,
     brief,
     answers: [],
     question: null,

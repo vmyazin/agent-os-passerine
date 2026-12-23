@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 
 import {
   MODEL_PROVIDERS,
+  alphaDiscoveryKey,
+  isAlphaBacklog,
+  type AlphaDiscovery,
   SUBSCRIPTION_MODELS,
   defaultSubscriptionLimits,
   isSubscriptionModel,
@@ -742,6 +745,10 @@ export async function createProductionFeatureWorkflowFromEnv(
     workflowForSnapshot: async (storedSnapshot: ConfigSnapshot, execution) => {
       const run = await repository.getRun(storedSnapshot.runId);
       if (run === undefined) throw new Error('workflow run is unavailable');
+      const delegation = z
+        .object({ delegation: z.object({ backlogId: z.string() }) })
+        .safeParse(run.input).data?.delegation;
+      const alpha = delegation && isAlphaBacklog(delegation.backlogId);
       const { modelOverride } = z
         .object({ modelOverride: z.string().nullable().optional() })
         .parse(run.input);
@@ -797,6 +804,22 @@ export async function createProductionFeatureWorkflowFromEnv(
                 ? {
                     codex: {
                       bin: environment.AGENTOS_CODEX_BIN.trim(),
+                      ...(alpha
+                        ? {
+                            reportDiscovery: async (
+                              discovery: AlphaDiscovery,
+                            ) => {
+                              // The run, project and destination come from the trusted snapshot.
+                              // The worker can supply plain text only, never a new grant.
+                              await repository.saveProjectDocument(
+                                run.projectId,
+                                alphaDiscoveryKey(run.id),
+                                0,
+                                discovery,
+                              );
+                            },
+                          }
+                        : {}),
                       policy: policy(config),
                       testCommands: allowedCommands,
                     },

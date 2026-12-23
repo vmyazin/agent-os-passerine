@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import {
   alphaCheckSchema,
+  alphaDiscoverySchema,
+  alphaDiscoveryKey,
   alphaEvidenceSchema,
   alphaOutcome,
   evidenceKey,
@@ -210,6 +212,21 @@ export async function verifyAlpha(
   );
   if (!queue || queue.projectId !== id) return;
   if (queue.status === 'paused') {
+    const failed = (await repo.listBacklogItems(queue.id, { limit: 100 })).find(
+      (item) => item.status === 'failed',
+    );
+    const report = failed?.runId
+      ? await repo.getProjectDocument(id, alphaDiscoveryKey(failed.runId))
+      : null;
+    const discovery =
+      report?.revision === 1
+        ? alphaDiscoverySchema.safeParse(report.data).data
+        : undefined;
+    const milestone = current.plan.milestones.find(
+      (m) =>
+        m.id === current.plan?.tasks[(failed?.ordinal ?? 0) - 1]?.milestoneId,
+    );
+
     await alphaChange(
       repo,
       id,
@@ -218,8 +235,10 @@ export async function verifyAlpha(
       () => ({
         ...current,
         status: 'paused',
-        message:
-          queue.pausedReason === 'subscription_capacity'
+        ...(discovery ? { discovery } : {}),
+        message: discovery
+          ? `Worker discovery · ${milestone?.title ?? failed?.title}. ${discovery.reason}`
+          : queue.pausedReason === 'subscription_capacity'
             ? 'Daily capacity changed. No new attempt started. Request a smaller scope or replan after midnight UTC.'
             : queue.pausedReason === 'chain_too_deep'
               ? 'Merge the last delivery locally before requesting a new plan.'
