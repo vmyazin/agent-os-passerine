@@ -71,6 +71,8 @@ jobs:
           PROFILE
           fi
           echo '{"html":"<button>Test</button>","actions":[],"viewport":"desktop"}' | node scripts/capture-preview.mjs > /dev/null
+      # Stop Next and PostgreSQL together to catch key or data loss across launches.
+      - run: pnpm test:dev-restart
       - run: pnpm test:e2e
       - run: node scripts/phase-one-trial.mjs --fixture
       - run: pnpm test:supervision

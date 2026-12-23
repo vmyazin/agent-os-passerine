@@ -37,6 +37,8 @@ discards the edit; fix the code or the doc it was generated from and regenerate.
 
 ## Auto-load routing
 
+- Development storage or restart tests → read `docs/architecture/local-setup.md` first because `npm run dev` resumes persistent work and `npm run dev:demo` isolates samples in memory.
+
 - Briefs, alpha approvals or final journey checks → read `docs/architecture/brief-to-alpha.md` first because planning consent, execution and acceptance are separate decisions.
 
 - Local project onboarding or baseline checks → read `docs/architecture/local-setup.md` first because import and execution have separate permissions.
@@ -84,6 +86,7 @@ from inside the new worktree:
 ```sh
 CI=true pnpm install --frozen-lockfile   # see below; CI=true skips the no-TTY purge prompt
 pnpm turbo run build --filter=@agentos/core --filter=@agentos/adapters  # app imports dist/, not src/
+# Only for an intentional Neon session. Omit these two lines for private local PostgreSQL.
 cp ../../.env.local .env.local           # gitignored dev keys
 ln -s ../../.env.local apps/control-plane/.env.local  # Next only reads env from the app dir
 cp ../../apps/control-plane/next-env.d.ts apps/control-plane/  # gitignored; tsc needs it
@@ -100,11 +103,7 @@ the main checkout is using.
 Turbo's build cache is shared across worktrees, so the package build above is normally
 a cache hit.
 
-**Dev server:** run `next` directly (`cd apps/control-plane && ./node_modules/.bin/next
-dev --port <port>`), not `pnpm --filter ... dev`, which re-runs a dependency check on
-every start. Note that `AGENTOS_PUBLIC_URL` still points at the main checkout's port, so
-`/auth/local` redirects there; session cookies ignore the port, so signing in on either
-port authenticates both.
+**Dev server:** run `PASSERINE_DEV_PORT=<port> npm run dev` from the worktree root so the database check runs and local sign-in stays on this port. With no database configuration, set a dedicated `PASSERINE_DEV_DIR` per concurrent server because PostgreSQL owns the cluster until shutdown. Use `npm run dev:demo` for sample data. Both commands launch Next directly after building the adapters.
 
 ## Local development must be full-fidelity and credential-free
 

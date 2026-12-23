@@ -2,7 +2,7 @@
 
 ## Try the dashboard
 
-After installing the workspace dependencies and Playwright Chromium, run `npm run dev`. Open [Home](http://localhost:3271/auth/local?returnTo=/), then choose **Load sample project** in the empty memory preview. The browser uses a development-only session. The sample comes from the local seed route and creates no worker requests. Refreshing keeps records until the server restarts. Repositories you deliberately create in `.turbo/preview-workspaces` are on disk.
+After installing the workspace dependencies and Playwright Chromium, run `npm run dev:demo`. Open [Home](http://localhost:3271/auth/local?returnTo=/), then choose **Load sample project** in the empty memory preview. The browser uses a development-only session. The sample comes from the local seed route and creates no worker requests. Refreshing keeps records until the server restarts. Repositories you deliberately create in `.turbo/preview-workspaces` are on disk.
 
 1. Find the failed export under **Needs attention** and open an approval in the inbox.
 2. In **Ready to test**, open the focus-session delivery. Compare the earlier and later revisions on desktop and mobile. The later sample adds a progress indicator.

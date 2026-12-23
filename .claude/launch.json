@@ -2,11 +2,26 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "durable-development",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3383 exec npm run dev"
+      ],
+      "port": 3383
+    },
+    {
+      "name": "durable-restart-trial",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["test:dev-restart"],
+      "port": 3382
+    },
+    {
       "name": "planning-conversation",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3396 exec npm run dev"
+        "PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3396 exec npm run dev:demo"
       ],
       "port": 3396
     },
@@ -21,7 +36,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3392 exec npm run dev"
+        "PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3392 exec npm run dev:demo"
       ],
       "port": 3392
     },
@@ -45,7 +60,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3394 exec npm run dev"
+        "PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3394 exec npm run dev:demo"
       ],
       "port": 3394
     },
@@ -58,19 +73,19 @@
     {
       "name": "settings-split",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3399 exec npm run dev"],
+      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3399 exec npm run dev:demo"],
       "port": 3399
     },
     {
       "name": "ink-blue",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3386 exec npm run dev"],
+      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3386 exec npm run dev:demo"],
       "port": 3386
     },
     {
       "name": "feature-workflow-ui",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3396 exec npm run dev"],
+      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3396 exec npm run dev:demo"],
       "port": 3396
     },
     {
@@ -82,7 +97,7 @@
     {
       "name": "project-question-options",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3377 exec npm run dev"],
+      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3377 exec npm run dev:demo"],
       "port": 3377
     },
     {
@@ -102,7 +117,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "AGENTOS_CODEX_BIN=\"$(command -v codex || true)\" exec npm run dev"
+        "AGENTOS_CODEX_BIN=\"$(command -v codex || true)\" exec npm run dev:demo"
       ],
       "port": 3271
     },

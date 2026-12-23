@@ -1,7 +1,9 @@
 #!/bin/sh
 set -eu
+echo "Passerine demo uses memory. Restarting clears the sample and settings."
 # Keep the preview independent of ignored credentials from another checkout.
 mkdir -p .turbo/preview-workspaces
+export AGENTOS_LOCAL_STATE_DIR=''
 export AGENTOS_LOCAL_WORKSPACES_ROOT="$(cd .turbo/preview-workspaces && pwd -P)"
 export AGENTOS_TRUSTED_TEST_COMMANDS_JSON='{"node --test":{"executable":"node","arguments":["--test"]}}'
 port="${PASSERINE_DEV_PORT:-3271}"

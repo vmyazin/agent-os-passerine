@@ -1,5 +1,17 @@
 # Local project setup
 
+## Development storage
+
+Run `npm run dev` for persistent data or `npm run dev:demo` for the disposable sample. The two stores are separate. Preview records do not transfer. The launcher uses loopback, sets the public URL to its actual port, and disables test seeding for persistent data.
+
+For [Neon](../../README.md#use-neon), keep the same encryption and signing keys, local state directory and Git repositories across restarts. Back up those files separately because a database snapshot includes artifact metadata only. A failed database check stops startup. Review the target and back it up before applying the named migrations.
+
+With no database configuration, PostgreSQL 16 runs under your account over a private Unix socket. The launcher uses the same query transport as the local browser trials. It stores the cluster in `postgres/`, repositories in `workspaces/`, artifacts in `state/` and local secrets in `keys.json` under `~/.passerine/dev` or `PASSERINE_DEV_DIR`. Use an owner-only directory outside version control. Keep the same PostgreSQL major version and restore the complete directory if keys are lost. Stop the server before copying. After an abrupt exit, check `pg_ctl -D ~/.passerine/dev/postgres status` and stop an orphaned instance with `pg_ctl -D ~/.passerine/dev/postgres -m fast -w stop` before restarting. Substitute your custom directory if set.
+
+The private cluster starts with an empty project list. The starter allows `node --test`. Real planning and execution still require a connected provider. External repositories need an authorized workspace root for execution. Use a separate state directory per concurrent development instance.
+
+## Add a project
+
 Select **+ Add project** in Projects or on the homepage when there are no projects. The chooser also opens at `/setup`.
 
 - **Start from scratch** creates a local Git repository with a Node.js smoke test and opens the access review. Choose **Plan from a brief** to skip execution setup. To build, review the permissions and run the baseline.
@@ -41,5 +53,5 @@ A passing baseline saves the project's first configuration. Start work separatel
 
 - The guided path supports small text-only repositories with a local branch and a Git directory. It excludes symlinks, submodules, binary files, linked worktrees and unsupported source sizes. Working-tree edits never enter the pinned snapshot.
 - Projects with dependencies, development dependencies or optional dependencies must commit `pnpm-lock.yaml` because verification uses a frozen pnpm install with lifecycle scripts disabled. A package-lock.json file alone cannot satisfy that requirement. The baseline still needs to run without installed dependencies.
-- A memory preview can inspect, run a baseline and save settings temporarily. It cannot dispatch durable work. Set `AGENTOS_REPOSITORY=neon`, configure the database and local executor variables listed in Setup, migrate the intended PostgreSQL database and restart before configuring a durable project. Preview records do not transfer.
+- A memory preview can inspect, run a baseline and save settings temporarily. It cannot dispatch durable work. Use `npm run dev` and configure a durable project there.
 - Automated tests use temporary Git repositories and synthetic provider availability. A real run requires the selected provider's credentials or a supported signed-in client.
