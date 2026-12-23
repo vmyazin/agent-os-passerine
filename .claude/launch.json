@@ -2,6 +2,21 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "project-build",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "PASSERINE_DEV_DIR=$PWD/.turbo/project-build PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3406 AGENTOS_LOCAL_SUBSCRIPTIONS=1 exec npm run dev"
+      ],
+      "port": 3406
+    },
+    {
+      "name": "project-build-trial",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "PASSERINE_ALPHA_PORT=3407 exec pnpm test:alpha"],
+      "port": 3407
+    },
+    {
       "name": "durable-development",
       "runtimeExecutable": "sh",
       "runtimeArgs": [

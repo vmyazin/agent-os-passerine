@@ -87,6 +87,15 @@ export function AlphaReview({
     'failed',
     'accepted',
   ].includes(status);
+  const screenshots = evidence && finalRunId && finalSha && (
+    <div className="alpha-details review-preview">
+      <p>Use the screenshots for a quick review or replay a short test here.</p>
+      <ReviewImages
+        current={{ runId: finalRunId, sha: finalSha }}
+        previous={previous}
+      />
+    </div>
+  );
   return (
     <section
       className="alpha-details alpha-review"
@@ -141,6 +150,7 @@ export function AlphaReview({
             </div>
             {canRunApp && (
               <AlphaAppControl
+                inline={!home}
                 key={finalRunId + finalSha}
                 projectId={projectId}
                 runId={finalRunId}
@@ -261,17 +271,14 @@ export function AlphaReview({
         )}
         {error && <p role="alert">{error}</p>}
       </div>
-      {evidence && finalRunId && finalSha && (
-        <div className="alpha-details review-preview">
-          <p>
-            Use the screenshots for a quick review or replay a short test here.
-          </p>
-          <ReviewImages
-            current={{ runId: finalRunId, sha: finalSha }}
-            previous={previous}
-          />
-        </div>
-      )}
+      {home || !canRunApp
+        ? screenshots
+        : screenshots && (
+            <details>
+              <summary>Screenshots and guided tests</summary>
+              {screenshots}
+            </details>
+          )}
     </section>
   );
 }

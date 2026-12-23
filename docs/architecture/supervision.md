@@ -20,13 +20,21 @@ For a narrowly defined change, create a paused backlog. Under **Delegate this mi
 
 The default limit is three outstanding deliveries. When the next task pauses for depth, review and merge the latest delivery into the configured local default branch. Keep the published branch and use a fast-forward or a merge that preserves the commit IDs. Resume the paused milestone. Passerine checks Git ancestry and keeps the reviewed commit as the parent for comparison. Changes made separately on the default branch are outside that review. A squash, rebase, changed configuration or missing base may require applying the new head in Setup and starting a fresh backlog. Existing acceptance tests remain in the delivered project.
 
+## Preview and extend a completed feature
+
+Use **Preview on project page** from a successful local run, or select a **Completed feature** on the project and choose **Preview feature**. The picker includes older published revisions beyond Recent runs. Its URL records the selected run. Changing the preview leaves the follow-up base unchanged.
+
+The local browser session can preview a pinned root `index.html` with JavaScript modules, CSS, fonts and images. Regular browser assets come from the root or the listed asset directories in `feature-preview.ts`. Only the name and version of the root package manifest are exposed. The server reads at most 256 files totaling 8 MiB from Git, ignores symlinks and uses a separate random URL for each revision. The iframe retains an opaque origin. If the revision has no root page or exceeds those limits, the project shows up to 100 changed paths. Open **Developer server** to explicitly run a trusted project with a server script. **Remove checkout** cleans up a scratch checkout without a server.
+
+**Add a feature** and **Start a follow-up** show the starting commit. A verified or accepted alpha and its newest successful continuation take priority over a newer independent experiment. Otherwise the latest successful ordinary local feature under the current configuration is used. The selector also permits an explicit different revision or the configured base. The server checks provenance, concurrent work and remaining chain depth again at submission. A full chain needs a merge before another continuation.
+
 ## Run a delivered app in its own tab
 
-Choose **Run app** beside a local alpha revision on Home or the project. The app runs directly in a new browser tab. If the browser blocks the tab, choose **Open app**. Resize the window, use the keyboard and try sample data. Record your observation back in Passerine. Running the app never changes verification or acceptance.
+Choose **Run app** beside a local alpha revision on Home or the project. The project page embeds the app in a sandbox and offers **Open app** for a separate tab. Home opens a new tab directly. Only the configured local control plane origin may frame the app. Resize the window, use the keyboard and try sample data. Record your observation back in Passerine. Running the app never changes verification or acceptance.
 
 Each revision gets a separate loopback port and an unguessable link. Keep that link private. **Open app** reuses the server. **Stop app** closes the port. Close any open tabs to end the already loaded page. The server also stops after 30 minutes or when Passerine exits. At most six revisions can run at once.
 
-Only the recorded self-contained `index.html` is served, even when the working folder is on another branch. Its JavaScript runs in a sandboxed browser document. It has no shared storage or permission to load external resources. The server runs no project scripts. Reloading starts the app over. Use the separate developer preview for framework projects.
+For the alpha review, only the recorded self-contained `index.html` is served, even when the working folder is on another branch. Its JavaScript runs in a sandboxed browser document. It has no shared storage or permission to load external resources. The server runs no project scripts. Reloading starts the app over. Use the separate developer preview for framework projects.
 
 ## Review boundaries
 

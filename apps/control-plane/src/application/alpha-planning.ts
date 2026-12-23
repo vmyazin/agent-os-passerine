@@ -21,6 +21,7 @@ type Request = { revision: number; key: string };
 export type PlanningTurn = {
   kind: 'brief' | 'answer' | 'revision';
   text: string;
+  decision?: number | undefined;
 };
 
 // Save the new turn in the same optimistic write that reserves the call.
@@ -36,15 +37,24 @@ function nextDraft(
   if (turn?.kind === 'revision') {
     if (current.status !== 'proposal' || !current.plan)
       alphaConflict('Review the latest proposal before revising.');
+    const answers = [...current.answers];
+    if (turn.decision === undefined)
+      answers.push({
+        question: 'What should change in the proposal?',
+        answer: turn.text,
+      });
+    else {
+      const prior = answers[turn.decision];
+      if (!prior)
+        alphaConflict('That decision changed. Review the latest proposal.');
+      answers[turn.decision] = { ...prior, answer: turn.text };
+    }
     return {
       ...current,
       proposalId: null,
       expiresAt: null,
       totalMicrodollars: null,
-      answers: [
-        ...current.answers,
-        { question: 'What should change in the proposal?', answer: turn.text },
-      ],
+      answers,
     };
   }
   if (current.status === 'draft')
@@ -179,4 +189,46 @@ export async function answerAlpha(
       answered(current, input.answer),
     )
   ).record;
+}
+
+// Preparing a brief never calls the planner, changes the plan or grants work.
+// Only the server's checked-out source can become the basis for approval.
+export async function prepareAlpha(
+  repo: DomainRepository,
+  id: ProjectId,
+  input: Request & { proposalId: string; modelId: string },
+  context: (current: AlphaRecord) => ReturnType<typeof alphaContext>,
+) {
+  return alphaChange(repo, id, 'prepare', input, async (current, nextId) => {
+    if (
+      current?.status !== 'proposal' ||
+      !current.plan ||
+      current.id !== input.proposalId ||
+      current.proposalId !== current.id ||
+      current.approvedId ||
+      current.backlogId
+    )
+      alphaConflict('Review the latest proposal before preparing it.');
+    const { source } = await context(current);
+    if (
+      !source ||
+      source.modelId !== input.modelId ||
+      !isSubscriptionModel(source.modelId)
+    )
+      alphaConflict(
+        'Select a connected subscription and check the local project again.',
+      );
+    if (current.plan.tasks.length > source.available)
+      alphaConflict(
+        'This plan needs more tasks than this branch allows. Revise the plan or merge the previous delivery first.',
+      );
+    return {
+      ...current,
+      plan: parseAlphaPlan(current.plan, source.available),
+      source,
+      proposalId: nextId,
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+      totalMicrodollars: 0,
+    };
+  });
 }

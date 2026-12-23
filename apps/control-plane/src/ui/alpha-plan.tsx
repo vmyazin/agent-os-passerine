@@ -2,11 +2,13 @@
 import { StartRunForm } from './start-run-form';
 import {
   type ComponentProps,
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import {
+  AlphaStages,
   AlphaProgress,
   notifyAlphaChange,
   useProgressRefresh,
@@ -22,6 +24,7 @@ import {
   ConversationHistory,
   PlanningConversation,
 } from './planning-conversation';
+import { ProjectBuild, RestorePlan, type BuildOptions } from './project-build';
 import { ProposalScope } from './proposal-document';
 import type { PlanningTurn } from '../application/alpha-planning';
 
@@ -40,50 +43,52 @@ export function PlanDetails({
       {!summaryShown && <h3>{plan.summary}</h3>}
       <ProposalScope plan={plan} />
       {plan.milestones.map((m, i) => (
-        <div key={m.id} className="alpha-mile">
-          {plan.milestones.length > 1 && (
-            <p className="eyebrow">Milestone {i + 1}</p>
-          )}
-          {(!summaryShown ||
-            plan.milestones.length > 1 ||
-            m.title.length > 90) &&
-            m.title !== plan.summary && <h3>{m.title}</h3>}
-          {plan.journeys
-            .filter((j) => m.journeyIds.includes(j.id))
-            .map((j) => (
-              <div key={j.id}>
-                <strong>{j.outcome}</strong>
-                <p>Try it with {j.sample}</p>
-                {j.manual ? (
-                  <details>
-                    <summary>Manual check</summary>
-                    <p>
-                      {j.manual.procedure} → {j.manual.expected}
-                    </p>
-                  </details>
-                ) : (
-                  <details>
-                    <summary>Test steps</summary>
-                    <ol>
-                      {j.steps.map((s, n) => (
-                        <li key={n}>
-                          {s.action === 'click'
-                            ? 'Click ' + s.label
-                            : s.action === 'expect'
-                              ? 'Expect ' +
-                                s.label +
-                                ' to show “' +
-                                s.value +
-                                '”'
-                              : 'Enter “' + s.value + '” in ' + s.label}
-                        </li>
-                      ))}
-                    </ol>
-                  </details>
-                )}
-              </div>
-            ))}
-        </div>
+        <details key={m.id} className="plan-milestone" open={!summaryShown}>
+          <summary>
+            Milestone {i + 1} · {m.title}{' '}
+            <small>
+              ({m.journeyIds.length}{' '}
+              {m.journeyIds.length === 1 ? 'check' : 'checks'})
+            </small>
+          </summary>
+          <div className="alpha-mile">
+            {plan.journeys
+              .filter((j) => m.journeyIds.includes(j.id))
+              .map((j) => (
+                <div key={j.id}>
+                  <strong>{j.outcome}</strong>
+                  <p>Try it with {j.sample}</p>
+                  {j.manual ? (
+                    <details>
+                      <summary>Manual check</summary>
+                      <p>
+                        {j.manual.procedure} → {j.manual.expected}
+                      </p>
+                    </details>
+                  ) : (
+                    <details>
+                      <summary>Test steps</summary>
+                      <ol>
+                        {j.steps.map((s, n) => (
+                          <li key={n}>
+                            {s.action === 'click'
+                              ? 'Click ' + s.label
+                              : s.action === 'expect'
+                                ? 'Expect ' +
+                                  s.label +
+                                  ' to show “' +
+                                  s.value +
+                                  '”'
+                                : 'Enter “' + s.value + '” in ' + s.label}
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
+                  )}
+                </div>
+              ))}
+          </div>
+        </details>
       ))}
       <div className="plan-permissions">
         <p>
@@ -118,6 +123,21 @@ export function PlanDetails({
   );
 }
 const pendingActions = {
+  reopen: [
+    'Reopening the plan',
+    'Keeping your decisions and previous attempt in history.',
+    1,
+  ],
+  prepare: [
+    'Verifying the plan',
+    'Checking the local branch, test command and build limits.',
+    1,
+  ],
+  restore: [
+    'Restoring your plan',
+    'Loading the brief, decisions and tasks.',
+    0,
+  ],
   save: [
     'Saving your brief',
     'Your draft will be available on the homepage.',
@@ -148,6 +168,7 @@ const pendingActions = {
   decline: ['Restoring the previous plan', 'Declining the proposed change.', 1],
 } as const;
 export function AlphaPanel({
+  build,
   openBrief,
   canRunApp,
   feature,
@@ -163,9 +184,10 @@ export function AlphaPanel({
   plannerLabel,
   timeZone,
 }: {
+  build: BuildOptions;
   feature: Omit<
     ComponentProps<typeof StartRunForm>,
-    'projectId' | 'label' | 'alternative' | 'baseRunId'
+    'projectId' | 'label' | 'alternative'
   >;
   openBrief: boolean;
   canRunApp: boolean;
@@ -200,6 +222,20 @@ export function AlphaPanel({
     agent.request.mode === 'project' &&
     agent.request.modelId === current?.source?.modelId;
 
+  const [openedBuild, setBuilding] = useState<boolean>();
+  const building = openedBuild ?? (ready && location.hash === '#build');
+  const buildRef = useRef<HTMLElement>(null);
+  function focusBuild() {
+    buildRef.current?.focus({ preventScroll: true });
+    buildRef.current?.scrollIntoView({ block: 'start' });
+  }
+  useEffect(() => {
+    if (building) focusBuild();
+  }, [building]);
+  function continueBuild() {
+    if (building) focusBuild();
+    else setBuilding(true);
+  }
   const router = useRouter();
   const sending = useRef(false);
   const [revising, setRevising] = useState(false);
@@ -264,11 +300,28 @@ export function AlphaPanel({
       });
       if (!response.ok) {
         setError(
-          (await response.json()).error?.message ?? 'The action was refused.',
+          action === 'restore' && response.status !== 409
+            ? 'This plan file is invalid. Choose a JSON plan saved from Export.'
+            : ((await response.json()).error?.message ??
+                'The action was refused.'),
         );
       } else {
         notifyAlphaChange();
-        if (['generate', 'save', 'answer'].includes(action)) router.refresh();
+        if (action === 'prepare' || action === 'reopen')
+          history.replaceState(history.state, '', '#build');
+        else if (location.hash === '#build')
+          history.replaceState(history.state, '', '#alpha');
+        if (
+          [
+            'generate',
+            'save',
+            'answer',
+            'prepare',
+            'restore',
+            'reopen',
+          ].includes(action)
+        )
+          router.refresh();
         else location.reload();
         return;
       }
@@ -277,6 +330,7 @@ export function AlphaPanel({
         'Connection lost. Refresh to check whether your message was saved before trying again.',
       );
     }
+    if (action === 'prepare') router.refresh();
     sending.current = false;
     setBusy(null);
     setLatest(undefined);
@@ -339,7 +393,11 @@ export function AlphaPanel({
           brief={brief}
           setBrief={setBrief}
           revising={revising}
-          setRevising={setRevising}
+          setRevising={(value) => {
+            setRevising(value);
+            setBuilding(false);
+          }}
+          onContinue={building ? undefined : continueBuild}
           save={() => void send('save', { brief })}
           saveAnswer={(answer) => void send('answer', { answer })}
           generate={(turn) =>
@@ -365,17 +423,15 @@ export function AlphaPanel({
               summaryShown={status === 'proposal'}
               reviewOnly={!current.source}
             />
-            {current.source ? (
+            {current.source && status !== 'proposal' ? (
               <div className="approval-terms">
                 <p>
-                  {plannerLabel} · quota unknown · passed{' '}
-                  <code>{current.source.command}</code> ·{' '}
-                  {current.source.parentBranch ?? current.source.branch} ·{' '}
-                  <code>
-                    {status === 'proposal'
-                      ? current.source.sha.slice(0, 10)
-                      : current.source.sha}
-                  </code>
+                  {build.subscriptions.find(
+                    (m) => m.id === current.source?.modelId,
+                  )?.label ?? current.source.modelId}{' '}
+                  · quota unknown · passed <code>{current.source.command}</code>{' '}
+                  · {current.source.parentBranch ?? current.source.branch} ·{' '}
+                  <code>{current.source.sha}</code>
                 </p>
                 <p>
                   Limit of one attempt per task ·{' '}
@@ -420,6 +476,7 @@ export function AlphaPanel({
     />
   );
   if (!open) return start;
+  const previewAbove = !!feature.revisions?.length;
 
   const accepted = current?.status === 'accepted';
   const compact =
@@ -446,22 +503,66 @@ export function AlphaPanel({
               <small>{status ?? 'New brief'}</small>
             )}
           </div>
-          {display && !(compact && display.stage === 0) && (
+          {planningStage && !waiting && (
+            <AlphaStages
+              step={
+                status === 'proposal'
+                  ? 2
+                  : status === 'question' || current?.answers.length
+                    ? 1
+                    : 0
+              }
+            />
+          )}
+          {display && !(compact && planningStage) && (
             <AlphaProgress progress={display} stagesOnly={!!compact} />
           )}
         </>
       )}
       {waiting && <ConversationHistory record={current} latest={latest} />}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <div className="project-actions">
+          <p role="alert">{error}</p>
+          {building && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                router.refresh();
+                setError('');
+              }}
+            >
+              Refresh project
+            </Button>
+          )}
+        </div>
+      )}
       <div
         className="alpha-details"
         hidden={waiting}
         inert={!ready || !!busy || waiting}
         aria-busy={!!busy}
       >
-        {current?.message && current.message !== display?.detail && (
-          <p role="status">{current.message}</p>
+        {progress?.retryRunId && (
+          <div className="project-build">
+            <h3>Try the same plan again</h3>
+            <p>
+              No tasks finished. Keep the plan and decisions, check local access
+              again and review a new approval. Reopening uses no agent requests.
+            </p>
+            <div>
+              <Button
+                onClick={() => send('reopen', { runId: progress.retryRunId })}
+              >
+                Review plan for retry
+              </Button>
+            </div>
+          </div>
         )}
+        {!progress?.retryRunId &&
+          current?.message &&
+          current.message !== display?.detail && (
+            <p role="status">{current.message}</p>
+          )}
         {current?.backlogId ? (
           <details>
             <summary>Approved plan and requirements</summary>
@@ -473,79 +574,123 @@ export function AlphaPanel({
         ) : (
           planDocument
         )}
-        {current?.status === 'proposal' &&
-          !changed &&
-          !revising &&
-          current.source && (
-            <>
-              <p>
-                Approval starts these tasks in order. A failed attempt or
-                changed permissions stops work. You decide when to merge.
-              </p>
-              <p>
-                <strong>
-                  {required} tasks planned · {remaining} remaining today
-                </strong>{' '}
-                · Resets at midnight UTC
-              </p>
-              {!canApprove ? (
-                <p role="alert">
-                  The planning agent is no longer selected or available. Check
-                  Settings or generate a new proposal.
+        {!current && !brief && (
+          <RestorePlan
+            restore={(proposal) => void send('restore', { proposal })}
+          />
+        )}
+        {current?.status === 'proposal' && !changed && !revising && (
+          <section
+            className="project-build"
+            id="build"
+            tabIndex={-1}
+            ref={buildRef}
+            aria-label="Build permissions"
+          >
+            {building && current.source && canApprove && !expired ? (
+              <>
+                <h3>Ready to build with {agent.name}</h3>
+                <p>
+                  Share the committed project, plan and decisions with{' '}
+                  {agent.label}. The agent can edit <code>index.html</code> on a
+                  separate local branch. You decide when to merge.
                 </p>
-              ) : expired ? (
-                <p role="alert">
-                  Approval expired. Return to draft and generate a new proposal.
-                </p>
-              ) : insufficient ? (
-                <p role="alert">
-                  Return to draft to narrow the scope.
-                  {required <= (current.source?.subscription.tasksPerDay ?? 0)
-                    ? ' You can also refresh after midnight UTC if the proposal is still valid.'
-                    : ''}
-                </p>
-              ) : null}
-              <div className="project-actions">
-                <Button
-                  disabled={!canApprove || insufficient || expired}
-                  onClick={() =>
-                    send('approve', { proposalId: current.proposalId })
+                <div className="approval-terms">
+                  <p>
+                    Baseline passed · <code>{current.source.command}</code> ·{' '}
+                    {current.source.parentBranch ?? current.source.branch} ·{' '}
+                    <code>{current.source.sha.slice(0, 10)}</code>
+                  </p>
+                  <p>
+                    <strong>
+                      {required} {required === 1 ? 'task' : 'tasks'} planned ·{' '}
+                      {remaining} remaining today
+                    </strong>{' '}
+                    · {current.source.subscription.tasksPerDay} per UTC day ·{' '}
+                    {current.source.subscription.minutesPerAttempt} min each
+                  </p>
+                  <p>
+                    Limit of one attempt per task · Approval expires{' '}
+                    {current.expiresAt &&
+                      new Intl.DateTimeFormat('en', {
+                        timeZone,
+                        dateStyle: 'medium',
+                        timeStyle: 'long',
+                      }).format(new Date(current.expiresAt))}
+                  </p>
+                  <p>
+                    Work stops on failure or changed permissions. Subscription
+                    quota unknown. No paid fallback.
+                  </p>
+                </div>
+                {insufficient && (
+                  <p role="alert">
+                    Revise the plan to use fewer tasks.
+                    {required <= current.source.subscription.tasksPerDay
+                      ? ' You can also refresh after midnight UTC.'
+                      : ''}
+                  </p>
+                )}
+                <div className="project-actions">
+                  <Button
+                    disabled={insufficient}
+                    onClick={() =>
+                      send('approve', { proposalId: current.proposalId })
+                    }
+                  >
+                    {current.replaces
+                      ? 'Approve change and start'
+                      : 'Approve and start'}
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    onClick={() => send('save', { brief })}
+                  >
+                    Return to draft
+                  </Button>
+                </div>
+              </>
+            ) : building ? (
+              <>
+                {expired && (
+                  <p role="status">
+                    Approval expired. Check the project again to renew it.
+                  </p>
+                )}
+                <ProjectBuild
+                  build={build}
+                  record={current}
+                  planning={planning}
+                  prepare={(modelId) =>
+                    void send('prepare', {
+                      modelId,
+                      billing: 'subscription',
+                      mode: 'project',
+                      memoryRevision: build.memoryRevision,
+                      proposalId: current.proposalId,
+                    })
                   }
-                >
-                  {current.replaces
-                    ? 'Approve change and start'
-                    : 'Approve and start'}
-                </Button>
-                <Button
-                  variant="secondary"
-                  onClick={() => send('save', { brief })}
-                >
-                  Return to draft
+                />
+                <div>
+                  <Button variant="quiet" onClick={() => setBuilding(false)}>
+                    Back to proposal
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div className="proposal-tools">
+                <p>
+                  {canApprove && !expired
+                    ? 'Local checks passed. Review permissions before starting.'
+                    : 'Next, review local access and build permissions. No work starts until you approve.'}
+                </p>
+                <Button variant="secondary" onClick={continueBuild}>
+                  Review build access
                 </Button>
               </div>
-            </>
-          )}
-        {status === 'proposal' &&
-          !current?.source &&
-          !revising &&
-          !planning.preview && (
-            <details>
-              <summary>How can I build this?</summary>
-              <p>
-                Choose a connected subscription and{' '}
-                <a href={'/setup?projectId=' + encodeURIComponent(projectId)}>
-                  verify the local project
-                </a>
-                . Generate a new proposal to review before starting work.
-              </p>
-              <Button
-                variant="secondary"
-                onClick={() => send('save', { brief })}
-              >
-                Return to draft
-              </Button>
-            </details>
-          )}
+            )}
+          </section>
+        )}
         {current?.backlogId && status !== 'ready' && !accepted && (
           <a href={'#' + current.backlogId}>View backlog</a>
         )}
@@ -614,6 +759,7 @@ export function AlphaPanel({
   );
   return (
     <>
+      {previewAbove && !planningStage && start}
       <section
         className="owner-panel alpha-plan"
         data-revision={record?.revision ?? 0}
@@ -654,7 +800,7 @@ export function AlphaPanel({
           panel
         )}
       </section>
-      {!planningStage && start}
+      {!previewAbove && !planningStage && start}
     </>
   );
 }

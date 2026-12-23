@@ -94,3 +94,28 @@ describe('local reconciliation loop', () => {
     await Promise.resolve();
   });
 });
+
+it('advances a private database quickly and leaves remote development at one minute', () => {
+  for (const [socket, expected] of [
+    ['/tmp/private-db', 10000],
+    ['', 60000],
+  ] as const) {
+    vi.stubEnv('PASSERINE_DEV_SOCKET', socket);
+    try {
+      const { loopOptions, firstSweep } = harness();
+      const setTimer = vi.fn(() => ({ unref: () => {} }));
+      const loop = startLocalReconciliationLoop({
+        run: async () => {},
+        setDelay: loopOptions.setDelay,
+        clearDelay: loopOptions.clearDelay,
+        clearTimer: loopOptions.clearTimer,
+        setTimer: setTimer as never,
+      });
+      firstSweep();
+      expect(setTimer).toHaveBeenCalledWith(expect.any(Function), expected);
+      loop.stop();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+});

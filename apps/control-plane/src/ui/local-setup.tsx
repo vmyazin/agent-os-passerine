@@ -22,7 +22,7 @@ import {
   GitCommitHorizontalIcon,
 } from './icons';
 
-async function post<T>(path: string, input: unknown): Promise<T> {
+export async function postSetup<T>(path: string, input: unknown): Promise<T> {
   const response = await fetch(path, {
     method: 'POST',
     headers: {
@@ -56,12 +56,15 @@ function ProjectPicker({
       const localPath =
         createdPath ||
         (
-          await post<{ localPath: string }>('/api/setup/local-repository', {
-            name,
-          })
+          await postSetup<{ localPath: string }>(
+            '/api/setup/local-repository',
+            {
+              name,
+            },
+          )
         ).localPath;
       setCreatedPath(localPath);
-      const { project } = await post<{ project: { id: string } }>(
+      const { project } = await postSetup<{ project: { id: string } }>(
         '/api/projects/import',
         { kind: 'local', localPath },
       );
@@ -256,7 +259,7 @@ export function LocalSetupApproval({
     setPending(true);
     setError('');
     try {
-      const result = await post<Readiness>('/api/setup/local-project', {
+      const result = await postSetup<Readiness>('/api/setup/local-project', {
         action: 'configure',
         projectId,
         localPath,
@@ -532,7 +535,7 @@ function ProjectReview({ projectId }: { readonly projectId: string }) {
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    void post<LocalSetupReview>('/api/setup/local-project', {
+    void postSetup<LocalSetupReview>('/api/setup/local-project', {
       action: 'inspect',
       projectId,
     }).then(

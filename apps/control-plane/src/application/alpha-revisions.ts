@@ -100,3 +100,58 @@ export function freshAlpha(
     return emptyAlpha(input.brief.trim());
   });
 }
+
+// A failed first task has no delivery to carry forward. Preserve its history
+// and spent attempt, but never reuse the old approval or execution source.
+export function reopenAlpha(
+  repo: DomainRepository,
+  id: ProjectId,
+  input: { key: string; revision: number; runId: string },
+) {
+  return alphaChange(repo, id, 'reopen', input, async (current, nextId) => {
+    if (
+      current?.status !== 'paused' ||
+      current.discovery ||
+      !current.plan ||
+      !current.approvedId ||
+      !current.backlogId ||
+      !current.source
+    )
+      alphaConflict('Review the stopped delivery before trying again.');
+    const key = persistenceId('backlog', current.backlogId);
+    const [queue, items, run] = await Promise.all([
+      repo.getBacklog(key),
+      repo.listBacklogItems(key, { limit: 100 }),
+      repo.getRun(persistenceId('run', input.runId)),
+    ]);
+    if (
+      queue?.projectId !== id ||
+      queue.status !== 'paused' ||
+      queue.pausedReason !== 'item_run_failed' ||
+      run?.projectId !== id ||
+      run.status !== 'failed' ||
+      items.length !== current.plan.tasks.length ||
+      !items.every((item) =>
+        item.ordinal === 1
+          ? item.status === 'failed' && item.runId === input.runId
+          : item.status === 'pending' && !item.runId,
+      ) ||
+      !items.some((item) => item.ordinal === 1)
+    )
+      alphaConflict(
+        'Only a failed first task can reopen the entire plan. Request a scope change for remaining work.',
+      );
+    return {
+      ...emptyAlpha(current.brief),
+      answers: current.answers,
+      plan: current.plan,
+      plannerModelId: current.plannerModelId,
+      calls: current.calls,
+      usage: current.usage,
+      replaces: current.replaces,
+      reason: current.reason,
+      status: 'proposal',
+      proposalId: nextId,
+    };
+  });
+}

@@ -34,14 +34,15 @@ describe('PreviewRunAction', () => {
     expect(markup).not.toContain('Start preview');
   });
 
-  it('shows what to do by hand when the branch has no server, and still offers Stop', () => {
+  it('shows what to do by hand when the branch has no server, and offers checkout cleanup', () => {
     const markup = render({
       status: 'no_server',
       hint: 'This project declares no dev or start script. Run its tests with: cd /tmp/agentos-preview-a && pnpm test',
     });
 
     expect(markup).toContain('declares no dev or start script');
-    expect(markup).toContain('Stop');
+    expect(markup).toContain('Remove checkout');
+    expect(markup).not.toContain('Stop');
     expect(markup).not.toContain('<a ');
   });
 

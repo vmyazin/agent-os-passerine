@@ -63,3 +63,68 @@ it('retires a listener after thirty minutes and issues a new address on restart'
     vi.useRealTimers();
   }
 });
+
+it('only permits the exact local control plane to embed an opaque app', async () => {
+  for (const [key, parent, expected] of [
+    [first, 'http://127.0.0.1:3406', 'http://127.0.0.1:3406'],
+    [second, 'https://localhost.example.org', "'none'"],
+  ] as const) {
+    const { url } = await startAlphaApp(key, html, parent);
+    const csp = (await fetch(url)).headers.get('content-security-policy');
+    expect(csp).toContain('frame-ancestors ' + expected);
+    expect(csp).toContain('sandbox allow-scripts;');
+    expect(csp).not.toContain('allow-same-origin');
+  }
+});
+
+it('loads a feature module and its manifest only under the opaque preview URL', async () => {
+  const { url } = await startAlphaApp(
+    first,
+    new Map([
+      [
+        'index.html',
+        {
+          type: 'text/html',
+          content: Buffer.from(
+            '<script type="module" src="src/heading.mjs"></script>',
+          ),
+        },
+      ],
+      [
+        'src/heading.mjs',
+        { type: 'text/javascript', content: Buffer.from('export default 2;') },
+      ],
+      [
+        'package.json',
+        {
+          type: 'application/json',
+          content: Buffer.from('{"name":"counter-demo"}'),
+        },
+      ],
+    ]),
+    'http://127.0.0.1:3406',
+  );
+  const page = await fetch(url);
+  expect(page.headers.get('content-security-policy')).toContain(
+    'connect-src ' + url,
+  );
+  expect(page.headers.get('content-security-policy')).not.toContain(
+    'allow-same-origin',
+  );
+  const moduleResponse = await fetch(url + 'src/heading.mjs?v=1');
+  expect(moduleResponse.headers.get('content-type')).toContain(
+    'text/javascript',
+  );
+  expect(moduleResponse.headers.get('access-control-allow-origin')).toBe('*');
+  expect(await (await fetch(url + 'package.json')).json()).toEqual({
+    name: 'counter-demo',
+  });
+  for (const path of [
+    '../package.json',
+    '%2e%2e/src/heading.mjs',
+    'src/unknown.mjs',
+    '.env',
+    'test/heading.mjs',
+  ])
+    expect((await fetch(url + path)).status).toBe(404);
+});

@@ -143,6 +143,12 @@ export function execute(
             'Claude Code CLI failed. Check the installed version and sign-in.',
           ),
         );
+      if (/failed to load AGENTS\.md instructions/i.test(output))
+        return reject(
+          new Error(
+            'Codex could not read workspace instructions. Check the worker’s project root before retrying.',
+          ),
+        );
       if (/sandbox-exec|sandbox helper|operation not permitted/i.test(output))
         return reject(
           new Error(
@@ -212,7 +218,14 @@ export async function invokeCodex(bin: string, request: CodexInvocation) {
     // its filesystem helper. Allow the resolved CLI and Node binaries
     // without granting read access to their parent directories.
     const executable = await realpath(bin);
-    const permissions = `permissions={passerine={filesystem={${JSON.stringify(executable)}="read",${JSON.stringify(process.execPath)}="read",":minimal"="read",":workspace_roots"={"."="read","repo"="${request.writable ? 'write' : 'read'}"}},network={enabled=false}}}`;
+    const runtimeFiles = new Set([executable, process.execPath]);
+    // On macOS Node opens this system file before it can run node --test.
+    if (process.platform === 'darwin')
+      runtimeFiles.add('/System/Library/OpenSSL/openssl.cnf');
+    const reads = [...runtimeFiles].map(
+      (path) => JSON.stringify(path) + '="read"',
+    );
+    const permissions = `permissions={passerine={filesystem={${reads.join(',')},":minimal"="read",":workspace_roots"={"."="read","repo"="${request.writable ? 'write' : 'read'}"}},network={enabled=false}}}`;
     const output = await execute(
       executable,
       [
@@ -234,6 +247,11 @@ export async function invokeCodex(bin: string, request: CodexInvocation) {
         'shell_snapshot',
         '-c',
         'allow_login_shell=false',
+        // The disposable session may sit inside the host Git checkout. Limit
+        // discovery to this directory so Codex never needs the host's AGENTS.md
+        // or skills. The pinned project is unpacked separately under repo/.
+        '-c',
+        'project_root_markers=[]',
         '-c',
         'forced_login_method="chatgpt"',
         '-c',

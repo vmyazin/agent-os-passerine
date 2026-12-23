@@ -253,6 +253,8 @@ export async function delegatedTask(
     // Carry the reviewed examples into the immutable feature spec. A short
     // task description alone can lose exact labels or product exclusions.
     requirements.push(
+      'Approved plan: ' + plan.summary,
+      'Implement this task only. Use the decisions below as context, with later answers taking precedence. Each example starts fresh. Match click by exact button name and fill by exact accessible label. For expect, provide a unique visible output with aria-label equal to the specified label and exact visible text equal to the expected value. Keep the label outside the value.',
       'The offline preview blocks form submission, storage and network access. Use type="button" with direct click handlers. Do not rely on submit events.',
       ...plan.exclusions.map((x) => 'Out of scope: ' + x),
       ...plan.assumptions.map((x) => 'Assumption: ' + x),
@@ -280,6 +282,13 @@ export async function delegatedTask(
             .join(' → '),
         );
       }
+    }
+    // The feature spec allows 100 entries including the task description.
+    // Preserve all linked checks before adding the newest complete decisions.
+    const pairs = Math.floor((99 - requirements.length) / 2);
+    if (pairs > 0) {
+      for (const { question, answer } of approved.answers.slice(-pairs))
+        requirements.push('Question: ' + question, 'Decision: ' + answer);
     }
   }
   const chain = asObject(input.chain);

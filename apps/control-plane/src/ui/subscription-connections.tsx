@@ -8,6 +8,7 @@ import { CopyLogButton } from './copy-log-button';
 import { CheckIcon, RotateCcwIcon } from './icons';
 
 interface Props {
+  readonly projectChoice?: boolean;
   readonly subscriptions: readonly RunModelOption[];
   readonly current: string;
   readonly localSetup: boolean;
@@ -66,6 +67,7 @@ export function SubscriptionConnections(props: Props) {
         {props.subscriptions.map((option) => (
           <SubscriptionRow
             key={option.id + option.subscriptionStatus}
+            projectChoice={!!props.projectChoice}
             option={option}
             active={option.id === props.current}
             open={guide === option}
@@ -83,6 +85,7 @@ export function SubscriptionConnections(props: Props) {
 }
 
 function SubscriptionRow({
+  projectChoice,
   option,
   active,
   open,
@@ -199,10 +202,14 @@ function SubscriptionRow({
               size="sm"
               variant="secondary"
               disabled={disabled}
-              aria-label={'Set ' + name + ' as default'}
+              aria-label={
+                projectChoice
+                  ? 'Use ' + name + ' for this project'
+                  : 'Set ' + name + ' as default'
+              }
               onClick={() => onSetDefault(option.id)}
             >
-              Set as default
+              {projectChoice ? 'Use for this project' : 'Set as default'}
             </Button>
           )
         ) : (

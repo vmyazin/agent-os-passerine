@@ -795,6 +795,7 @@ export interface BacklogProjection {
 }
 
 export interface RunProjection extends PersistenceDigests {
+  readonly alphaTask?: boolean;
   readonly id: string;
   readonly projectId: string;
   readonly pipeline: string;
@@ -877,6 +878,26 @@ export interface RunProjection extends PersistenceDigests {
     };
     occurredAt: IsoTimestamp;
   }[];
+}
+
+// The project picker only needs publication metadata. Avoid fetching every
+// run's event stream, usage and step records to construct the history.
+export function publishedFeature(run: WorkflowRun) {
+  if (run.status !== 'succeeded' || run.pipeline !== 'feature') return;
+  const outcome = projectRunOutcome(run.output);
+  const sha = outcome?.publishedCommitSha;
+  if (!sha || !outcome.publishedBranch || !outcome.localRepositoryUrl) return;
+  const queue = safeString(record(record(run.input)?.delegation), 'backlogId');
+  const chain = projectRunChain(run.input);
+  return {
+    id: String(run.id),
+    sha,
+    title: projectRunInput(run.input)?.title || 'Feature',
+    alpha: !!queue && isAlphaBacklog(queue),
+    parentId: chain?.baseRunId,
+    parentSha: chain?.baseCommitSha,
+    updatedAt: run.updatedAt,
+  };
 }
 
 function projectRunInput(value: JsonValue | undefined): RunProjection['input'] {
@@ -2421,13 +2442,37 @@ export class ControlPlaneService {
     return this.createRun('goal', idempotencyKey, input);
   }
 
+  // Keep the exact default visible when the stack is full. Never fall
+  // back to the configured branch to bypass a merge or an active run.
+  async followUpBlocker(
+    projectId: string,
+    baseRunId: string,
+    config: ConfigRevision | undefined,
+  ) {
+    try {
+      await this.resolveChain({ projectId, baseRunId }, config);
+      return undefined;
+    } catch (error) {
+      if (error instanceof ServiceError) {
+        if (error.code === 'chain_too_deep')
+          return (
+            'This revision has reached the limit of ' +
+            chainDepthLimit(config) +
+            ' unmerged runs. Merge the latest delivery into the default branch, then refresh to continue from it.'
+          );
+        return 'Cannot continue from this revision. ' + error.message + '.';
+      }
+      return 'Could not check this revision. Refresh the project to try again.';
+    }
+  }
+
   /**
    * Resolves a chained run's base into the branch and commit it will build
    * on. Everything here reads the base run's own records: the caller names
    * a run, and the SHA comes from what this system published for it.
    */
   private async resolveChain(
-    input: CreateRunInput,
+    input: Pick<CreateRunInput, 'projectId' | 'baseRunId'>,
     configRevision: ConfigRevision | undefined,
   ): Promise<RunChain | undefined> {
     const baseRunId = input.baseRunId;
@@ -4195,6 +4240,10 @@ export class ControlPlaneService {
       entries.push(progress);
       progressByStep.set(progress.stepRunId, entries);
     }
+    const delegatedQueue = safeString(
+      record(record(run.input)?.delegation),
+      'backlogId',
+    );
     const safeInput = projectRunInput(run.input);
     const safeError = projectRunError(run.error);
     const outcome = projectRunOutcome(run.output);
@@ -4204,6 +4253,9 @@ export class ControlPlaneService {
       projectId: run.projectId,
       pipeline: run.pipeline,
       status: run.status,
+      ...(delegatedQueue && isAlphaBacklog(delegatedQueue)
+        ? { alphaTask: true }
+        : {}),
       ...(safeInput === undefined ? {} : { input: safeInput }),
       ...(safeError === undefined ? {} : { error: safeError }),
       ...(goal === undefined ? {} : { goal }),

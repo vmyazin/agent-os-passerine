@@ -148,6 +148,7 @@ async function proposal(
   plan = demoPlan,
   dailyMicrodollars = 10,
   tasksPerDay = 10,
+  answers: { question: string; answer: string }[] = [],
 ) {
   const subscription = { ...source.subscription, tasksPerDay };
   const { repo, id } = await fixture();
@@ -164,6 +165,7 @@ async function proposal(
     { revision: 1, key: 'propose' },
     (draft, nextId) => ({
       ...draft!,
+      answers,
       status: 'proposal',
       proposalId: nextId,
       plan,
@@ -298,7 +300,13 @@ import {
 import { buildLocalSetupConfig } from './local-setup-config';
 
 it('rechecks the alpha grant at use time and passes only linked examples to the worker', async () => {
-  const { repo, id, approve, record } = await proposal();
+  const { repo, id, approve, record } = await proposal(demoPlan, 10, 10, [
+    ...Array.from({ length: 55 }, (_, i) => ({
+      question: 'Earlier question ' + i,
+      answer: 'Earlier answer ' + i,
+    })),
+    { question: 'How should counting work?', answer: 'Count by two.' },
+  ]);
   await approve();
   const backlogId = persistenceId('backlog', alphaBacklogId(record.id));
   const queue = (await repo.getBacklog(backlogId))!;
@@ -364,6 +372,17 @@ it('rechecks the alpha grant at use time and passes only linked examples to the 
   expect(
     fixedSpecification(first!.task).specification.requirements.join(' '),
   ).toContain('blocks form submission');
+  const requirements = fixedSpecification(first!.task).specification
+    .requirements;
+  expect(requirements).toContain('Approved plan: Task list');
+  expect(requirements.length).toBeLessThanOrEqual(100);
+  expect(requirements).not.toContain('Decision: Earlier answer 0');
+  expect(requirements.slice(-2)).toEqual([
+    'Question: How should counting work?',
+    'Decision: Count by two.',
+  ]);
+  expect(requirements.join(' ')).toContain('aria-label');
+  expect(requirements.join(' ')).toContain('exact visible text');
   await expect(delegatedTask(repo, run, record.expiresAt!)).rejects.toThrow(
     /expired/,
   );
@@ -857,5 +876,191 @@ it('continues one conversation through a failure, replay, retry and revision wit
     expect.any(AbortSignal),
   );
   expect(revision.proposalId).not.toEqual(proposal.proposalId);
+  const edited = await generateAlpha(
+    repo,
+    id,
+    {
+      key: 'edit',
+      revision: revision.revision,
+      turn: { kind: 'revision', decision: 0, text: 'Use date.' },
+    },
+    context,
+    success,
+  );
+  expect(edited.answers).toEqual([
+    { question: 'Sort by?', answer: 'Use date.' },
+    revision.answers[1],
+  ]);
+  expect(edited.approvedId).toBeNull();
   expect(await repo.listBacklogs(id)).toEqual([]);
+});
+
+import { prepareAlpha } from './alpha-planning';
+
+it('binds a brief to a checked subscription without a second request or a build grant', async () => {
+  const { repo, id } = await fixture();
+  const modelId = 'claude-code/subscription';
+  const planner = vi.fn(async () => ({
+    result: { kind: 'proposal' as const, plan: demoPlan },
+    usage: { inputTokens: 5, outputTokens: 4 },
+  }));
+  const proposal = await generateAlpha(
+    repo,
+    id,
+    { revision: 0, key: 'brief', turn: { kind: 'brief', text: 'Local app' } },
+    async () => ({ source: null, modelId, memory: '', prior: null }),
+    planner,
+  );
+  const input = {
+    revision: proposal.revision,
+    proposalId: proposal.id,
+    key: 'prepare',
+    modelId: source.modelId,
+  };
+  const context = vi.fn(async () => ({ source, html: '', prior: null }));
+  await expect(
+    prepareAlpha(
+      repo,
+      id,
+      { ...input, key: 'wrong', proposalId: 'invalid' },
+      context,
+    ),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(context).not.toHaveBeenCalled();
+  await expect(
+    prepareAlpha(repo, id, { ...input, key: 'stale', modelId }, context),
+  ).rejects.toMatchObject({ status: 409 });
+  await expect(
+    prepareAlpha(repo, id, { ...input, key: 'empty' }, async () => ({
+      source: null,
+      modelId,
+      memory: '',
+      prior: null,
+    })),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(await readAlpha(repo, id)).toEqual(proposal);
+  const { record } = await prepareAlpha(repo, id, input, context);
+  expect(record).toMatchObject({
+    status: 'proposal',
+    plan: proposal.plan,
+    brief: proposal.brief,
+    answers: proposal.answers,
+    calls: 1,
+    plannerModelId: modelId,
+    approvedId: null,
+    source,
+    proposalId: record.id,
+  });
+  expect(record.id).not.toBe(proposal.id);
+  expect((await prepareAlpha(repo, id, input, context)).changed).toBe(false);
+  expect(planner).toHaveBeenCalledTimes(1);
+  expect(await repo.listBacklogs(id)).toHaveLength(0);
+});
+
+import { reopenAlpha } from './alpha-revisions';
+
+it('reopens only a stopped first task and requires fresh preparation and approval', async () => {
+  const { repo, id, approve, record, service } = await proposal();
+  await approve();
+  const running = (await readAlpha(repo, id))!;
+  const key = persistenceId('backlog', running.backlogId!);
+  const queue = (await repo.getBacklog(key))!;
+  const [first, second] = await repo.listBacklogItems(key);
+  const runId = persistenceId('run', 'failed-first');
+  const now = isoTimestamp(new Date().toISOString());
+  const retry = { revision: running.revision, key: 'retry', runId };
+  await expect(reopenAlpha(repo, id, retry)).rejects.toMatchObject({
+    status: 409,
+  });
+  vi.spyOn(repo, 'getRun').mockResolvedValue({
+    id: runId,
+    projectId: id,
+    status: 'failed',
+    pipeline: 'feature',
+    configRevisionId: persistenceId('configRevision', source.configId),
+    createdAt: now,
+    updatedAt: now,
+  });
+  const failed = {
+    ...first!,
+    status: 'failed' as const,
+    runId,
+    attempts: [runId],
+  };
+  await repo.commitBacklog({
+    id: key,
+    revision: queue.revision!,
+    updatedAt: now,
+    status: 'paused',
+    pausedReason: 'item_run_failed',
+    changes: [failed],
+  });
+  const { record: paused } = await alphaChange(
+    repo,
+    id,
+    'held',
+    { revision: running.revision, key: 'held' },
+    () => ({ ...running, status: 'paused' }),
+  );
+  const request = { ...retry, key: 'new-review', revision: paused.revision };
+  await expect(
+    reopenAlpha(repo, id, { ...request, key: 'wrong', runId: 'another' }),
+  ).rejects.toMatchObject({ status: 409 });
+  vi.spyOn(repo, 'listBacklogItems').mockResolvedValueOnce([
+    failed,
+    { ...second!, status: 'succeeded' },
+  ]);
+  await expect(
+    reopenAlpha(repo, id, { ...request, key: 'partial' }),
+  ).rejects.toMatchObject({ status: 409 });
+  const { record: next } = await reopenAlpha(repo, id, request);
+  expect(next).toMatchObject({
+    status: 'proposal',
+    previousId: paused.id,
+    proposalId: next.id,
+    approvedId: null,
+    source: null,
+    backlogId: null,
+    expiresAt: null,
+    plan: record.plan,
+    answers: record.answers,
+    calls: record.calls,
+  });
+  expect((await reopenAlpha(repo, id, request)).changed).toBe(false);
+  await expect(
+    approveAlpha(repo, service, id, {
+      revision: next.revision,
+      key: 'skip',
+      proposalId: next.id,
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  expect((await repo.getBacklog(key))?.status).toBe('paused');
+  expect(await repo.listBacklogs(id)).toHaveLength(1);
+  const { record: verified } = await prepareAlpha(
+    repo,
+    id,
+    {
+      revision: next.revision,
+      key: 'verify-again',
+      proposalId: next.id,
+      modelId: source.modelId,
+    },
+    async () => ({ source, html: '', prior: null }),
+  );
+  await approveAlpha(
+    repo,
+    service,
+    id,
+    {
+      revision: verified.revision,
+      key: 'approve-again',
+      proposalId: verified.id,
+    },
+    async () => source,
+  );
+  const restarted = await readAlpha(repo, id);
+  expect(restarted?.status).toBe('running');
+  expect(restarted?.backlogId).not.toBe(running.backlogId);
+  expect((await repo.getBacklog(key))?.status).toBe('paused');
+  expect(await repo.listBacklogs(id)).toHaveLength(2);
 });

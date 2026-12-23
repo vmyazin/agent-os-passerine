@@ -1,3 +1,7 @@
+import { featureHistory } from '../../../src/application/feature-history';
+import { FeaturePreview } from '../../../src/ui/feature-preview';
+import { localSubscriptionsEnabled } from '../../../src/application/local-subscriptions';
+import { localExecutionReadiness } from '../../../src/application/setup-readiness';
 import { readEvidence } from '../../../src/application/alpha-verification';
 import { alphaRevision } from '../../../src/application/alpha-plans';
 import { isAlphaBacklog, remainingSubscriptionTasks } from '@agentos/core';
@@ -42,7 +46,10 @@ export default async function ProjectDetailPage({
   params,
   searchParams,
 }: {
-  readonly searchParams: Promise<{ plan?: string | string[] }>;
+  readonly searchParams: Promise<{
+    plan?: string | string[];
+    feature?: string | string[];
+  }>;
   readonly params: Promise<{ id: string }>;
 }) {
   const session = await requirePageSession();
@@ -65,6 +72,16 @@ export default async function ProjectDetailPage({
     controlPlaneService().waitingRunIds(project.id),
     readAlpha(repositoryFromEnv(), alphaProject(project.id)),
   ]);
+  const requested = (await searchParams).feature;
+  const { revisions, base } = isRunPreviewAvailable()
+    ? await featureHistory(
+        repositoryFromEnv(),
+        project.id,
+        controlPlaneService(),
+      )
+    : { revisions: [], base: undefined };
+  const selected =
+    revisions.find((r) => r.id === requested) ?? base ?? revisions[0];
   const subscription = (
     models.selectedId
       ? models.options.find((m) => m.id === models.selectedId)
@@ -115,6 +132,7 @@ export default async function ProjectDetailPage({
     .filter(Boolean)
     .join(' · ');
   const configured = project.latestRevision !== undefined;
+  const localSetup = localSubscriptionsEnabled(process.env);
   const orderedBacklogs = [...backlogs].sort(
     (a, b) =>
       Number(a.status === 'completed') - Number(b.status === 'completed'),
@@ -137,12 +155,36 @@ export default async function ProjectDetailPage({
         title={project.name}
         titleId="project-detail-title"
       />
+      {selected && (
+        <FeaturePreview
+          key={selected.id}
+          projectId={project.id}
+          revisions={revisions}
+          baseId={base?.id}
+          initialId={selected.id}
+        />
+      )}
       <AlphaPanel
         key={alpha?.id ?? project.id}
+        build={{
+          configured,
+          localSetup,
+          canConfirmCredits:
+            localSetup && !process.env.AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED,
+          selectedId: models.selectedId ?? '',
+          subscriptions: models.options.filter(
+            (option) => option.subscriptionStatus,
+          ),
+          memoryRevision: brief.memoryRevision,
+          missing: localExecutionReadiness(process.env)
+            .missingExecutorRequirements,
+        }}
         openBrief={(await searchParams).plan === '1'}
         canRunApp={isRunPreviewAvailable()}
         feature={{
           configured,
+          revisions: revisions.filter((r) => r.currentConfig),
+          ...(base ? { baseRunId: base.id } : {}),
           ...(project.drifted && project.appliedSha && project.headSha
             ? {
                 drift: {
@@ -428,6 +470,16 @@ export default async function ProjectDetailPage({
                   </span>
                   <RunStatusBadge status={run.status} />
                 </a>
+                {revisions.some((r) => r.id === run.id) && (
+                  <a
+                    className="feature-jump"
+                    href={
+                      '?feature=' + encodeURIComponent(run.id) + '#features'
+                    }
+                  >
+                    Preview feature
+                  </a>
+                )}
               </li>
             ))}
           </ul>

@@ -3486,6 +3486,13 @@ runtime: { provider: local }
       });
     }
 
+    await expect(
+      createService(repository).followUpBlocker(
+        'project-1',
+        'deep-3',
+        undefined,
+      ),
+    ).resolves.toContain('3 unmerged runs');
     // deep-1 -> deep-2 -> deep-3 is already three runs; a fourth exceeds the
     // default bound.
     await expect(

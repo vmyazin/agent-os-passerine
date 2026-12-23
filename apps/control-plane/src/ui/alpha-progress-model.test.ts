@@ -124,3 +124,32 @@ it('confirms the conversation is saved while giving the specific reason planning
     active: false,
   });
 });
+
+it('shows the failed first task on the project and preserves discovery review', () => {
+  const failure = { ...record, status: 'paused' as const };
+  const stopped = {
+    status: 'paused' as const,
+    pausedReason: 'item_run_failed',
+    items: [{ ...item, status: 'failed' as const }],
+  };
+  const run = {
+    status: 'failed' as const,
+    steps: [],
+    error: { message: 'Codex could not read workspace instructions.' },
+  };
+  expect(alphaProgress(failure, stopped, run)).toMatchObject({
+    retryRunId: 'one',
+    detail: run.error.message,
+    active: false,
+  });
+  expect(
+    alphaProgress(
+      {
+        ...failure,
+        discovery: { reason: 'New scope', suggestion: 'Change scope' },
+      },
+      stopped,
+      run,
+    ).retryRunId,
+  ).toBeUndefined();
+});

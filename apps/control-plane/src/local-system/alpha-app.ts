@@ -1,3 +1,4 @@
+import type { PreviewAsset } from './feature-preview';
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { ServiceError } from '../application/control-plane-service';
@@ -27,14 +28,24 @@ const policy = [
   'font-src data:',
   "base-uri 'none'",
   "form-action 'none'",
-  "frame-ancestors 'none'",
 ].join('; ');
 
 export function getAlphaApp(key: string) {
   return listeners.get(key)?.app ?? null;
 }
 
-export function startAlphaApp(key: string, html: string): Promise<App> {
+export function startAlphaApp(
+  key: string,
+  html: string | ReadonlyMap<string, PreviewAsset>,
+  parent?: string,
+): Promise<App> {
+  // Only the configured control plane may embed the app. Host and Origin
+  // headers never participate in the decision. Preserve an opaque origin.
+  const ancestor =
+    parent &&
+    /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/.test(parent)
+      ? parent
+      : "'none'";
   const existing = listeners.get(key);
   if (existing) return existing.ready;
   if (listeners.size >= 6)
@@ -43,9 +54,10 @@ export function startAlphaApp(key: string, html: string): Promise<App> {
       'Stop another app before starting a new one.',
       429,
     );
-  const path = '/' + randomBytes(24).toString('hex');
-  // Only a self-contained Git blob is served. Never pass request paths to
-  // the filesystem, proxy requests or execute the repository on the host.
+  const path = '/' + randomBytes(24).toString('hex') + '/';
+  // A feature can include module imports. Each listener serves only the
+  // immutable files in its own token namespace, even to opaque origins.
+  const files = typeof html === 'string' ? null : html;
   const server = createServer((req, res) => {
     const address = server.address();
     res.setHeader('Cache-Control', 'no-store');
@@ -53,21 +65,49 @@ export function startAlphaApp(key: string, html: string): Promise<App> {
       !address ||
       typeof address === 'string' ||
       req.headers.host !== host + ':' + address.port ||
-      req.url !== path ||
+      !req.url?.startsWith(path) ||
       !['GET', 'HEAD'].includes(req.method ?? '')
     ) {
       res.writeHead(404).end();
       return;
     }
+    const name = req.url.slice(path.length).split('?')[0] || 'index.html';
+    const file = files?.get(name);
+    if (files ? !file : req.url !== path) {
+      res.writeHead(404).end();
+      return;
+    }
+    const prefix = 'http://' + host + ':' + address.port + path;
+    const csp = files
+      ? [
+          'sandbox allow-scripts',
+          "default-src 'none'",
+          "script-src 'unsafe-inline' " + prefix,
+          "style-src 'unsafe-inline' " + prefix,
+          'img-src data: ' + prefix,
+          'font-src data: ' + prefix,
+          'connect-src ' + prefix,
+          "base-uri 'none'",
+          "form-action 'none'",
+        ].join('; ')
+      : policy;
+    if (file && name !== 'index.html')
+      res.setHeader('Access-Control-Allow-Origin', '*');
     res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': policy,
+      'Content-Type': file?.type ?? 'text/html; charset=utf-8',
+      'Content-Security-Policy': csp + '; frame-ancestors ' + ancestor,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     });
-    res.end(req.method === 'HEAD' ? undefined : html);
+    res.end(
+      req.method === 'HEAD'
+        ? undefined
+        : typeof html === 'string'
+          ? html
+          : file?.content,
+    );
   });
   const ready = new Promise<App>((resolve, reject) => {
     server.once('error', reject);

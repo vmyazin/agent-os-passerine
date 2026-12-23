@@ -199,10 +199,28 @@ export function alphaFixture(task) {
         suggestion: 'Record a payment locally and recheck the client name.',
       },
     };
+  writeFileSync(
+    path,
+    renderTrialPage(
+      change,
+      change === 'alpha-invoice' ? '' : readFileSync(path, 'utf8'),
+    ),
+  );
+  return {
+    files: ['index.html'],
+    tests: {
+      version: 'test-evidence-v1',
+      command: 'node --test',
+      passed: true,
+      exitCode: 0,
+    },
+  };
+}
+
+export function renderTrialPage(change, old) {
   let html;
   if (change === 'alpha-invoice') html = invoice();
   else {
-    const old = readFileSync(path, 'utf8');
     if (change.startsWith('alpha-paid')) {
       assert.match(old, /alpha-invoice/);
       html = old.replace(
@@ -241,14 +259,5 @@ export function alphaFixture(task) {
         );
     }
   }
-  writeFileSync(path, html);
-  return {
-    files: ['index.html'],
-    tests: {
-      version: 'test-evidence-v1',
-      command: 'node --test',
-      passed: true,
-      exitCode: 0,
-    },
-  };
+  return html;
 }

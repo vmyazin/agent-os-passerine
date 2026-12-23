@@ -1,3 +1,6 @@
+import { featureHistory } from '../../../src/application/feature-history';
+import { repositoryFromEnv } from '../../../src/persistence/repository-factory';
+import { ButtonLink } from '../../../src/ui/button';
 import {
   loadRunDispatch,
   loadRunPageModel,
@@ -14,7 +17,7 @@ import { isRunPreviewAvailable } from '../../../src/local-system/run-preview';
 import {
   CancelRunAction,
   OverrideRunBudgetAction,
-  PreviewRunAction,
+  DeveloperPreview,
   RestartRunAction,
   ResumeRunAction,
 } from '../../../src/ui/mutation-forms';
@@ -60,6 +63,23 @@ export default async function RunPage({
   const session = await requirePageSession();
   const { id } = await params;
   const run = await loadRunPageModel(id);
+  const history =
+    run.status === 'succeeded' &&
+    run.pipeline === 'feature' &&
+    run.outcome?.localRepositoryUrl &&
+    isRunPreviewAvailable()
+      ? await featureHistory(
+          repositoryFromEnv(),
+          run.projectId,
+          controlPlaneService(),
+        )
+      : undefined;
+  const startBase = history?.base;
+  const canContinue =
+    !history ||
+    history.revisions.some((r) => r.id === run.id && r.currentConfig);
+  const stoppedPlanTask =
+    run.alphaTask && (run.status === 'failed' || run.status === 'cancelled');
   const timeZone = await loadUserTimeZone(session.login);
   const now = new Date().toISOString();
   const awaitingDispatch = isAwaitingDispatch({
@@ -116,7 +136,10 @@ export default async function RunPage({
         <h1 id="run-title">{run.input?.title ?? run.id}</h1>
         <div className="run-status-line">
           <RunStatusBadge status={run.status} />
-          <RunLiveRefresh live={explanation.live} timeZone={timeZone} />
+          <RunLiveRefresh
+            live={explanation.live && !stoppedPlanTask}
+            timeZone={timeZone}
+          />
         </div>
         {run.input?.description === undefined ? null : (
           <details className="run-request">
@@ -129,7 +152,7 @@ export default async function RunPage({
         )}
         <p className="run-status-explanation">
           {explanation.summary}
-          {explanation.next === undefined ? null : (
+          {stoppedPlanTask || explanation.next === undefined ? null : (
             <>
               {' '}
               <span className="run-status-next">{explanation.next}</span>
@@ -151,7 +174,23 @@ export default async function RunPage({
             <OverrideRunBudgetAction runId={run.id} />
           </>
         ) : null}
-        {TERMINAL_STATUSES.has(run.status) ? (
+        {stoppedPlanTask ? (
+          <div className="alpha-details">
+            <p>
+              This attempt ended. Review the plan on the project page before
+              authorizing more work.
+            </p>
+            <div>
+              <ButtonLink
+                href={
+                  '/projects/' + encodeURIComponent(run.projectId) + '#alpha'
+                }
+              >
+                Return to project plan
+              </ButtonLink>
+            </div>
+          </div>
+        ) : TERMINAL_STATUSES.has(run.status) ? (
           run.pipeline === 'feature' || run.pipeline === 'goal' ? (
             <>
               {run.status === 'failed' || run.status === 'cancelled' ? (
@@ -301,15 +340,27 @@ export default async function RunPage({
             </div>
           )}
           {run.status === 'succeeded' &&
-          run.outcome.localBranch !== undefined &&
+          (run.outcome.localBranch !== undefined ||
+            run.outcome.publishedBranch !== undefined) &&
           run.outcome.localRepositoryUrl !== undefined &&
           isRunPreviewAvailable() ? (
             <>
-              <p>
-                Preview checks out this branch in a scratch worktree and runs
-                the delivered code on this machine.
-              </p>
-              <PreviewRunAction
+              {history?.revisions.some((r) => r.id === run.id) && (
+                <div>
+                  <ButtonLink
+                    href={
+                      '/projects/' +
+                      encodeURIComponent(run.projectId) +
+                      '?feature=' +
+                      encodeURIComponent(run.id) +
+                      '#features'
+                    }
+                  >
+                    Preview on project page
+                  </ButtonLink>
+                </div>
+              )}
+              <DeveloperPreview
                 runId={run.id}
                 suggestedPaths={pathsNamedBy(run.input?.description)}
               />
@@ -359,7 +410,7 @@ export default async function RunPage({
       )}
       {run.status !== 'succeeded' || run.pipeline !== 'feature' ? null : (
         <section aria-labelledby="follow-up-title">
-          <h2 id="follow-up-title">Build on this</h2>
+          <h2 id="follow-up-title">Continue building</h2>
           {run.outcome?.publishedBranch === undefined ||
           run.outcome.publishedCommitSha === undefined ? (
             <p>
@@ -367,15 +418,45 @@ export default async function RunPage({
               on top of it. Start the next feature from the project instead, and
               it will build on the default branch.
             </p>
+          ) : !canContinue && !startBase ? (
+            <p>
+              This delivery uses an older configuration.{' '}
+              <a href={'/projects/' + encodeURIComponent(run.projectId)}>
+                Review the current project
+              </a>{' '}
+              before starting a feature.
+            </p>
           ) : (
             <>
               <p>
-                A follow-up starts from{' '}
-                <code>{run.outcome.publishedCommitSha.slice(0, 12)}</code>. You
-                can continue before merging.
+                {startBase && startBase.id !== run.id ? (
+                  <>
+                    The latest working revision is{' '}
+                    <strong>{startBase.title}</strong> ·{' '}
+                    <code>{startBase.sha.slice(0, 10)}</code>.{' '}
+                    {canContinue && (
+                      <>
+                        Choose this run instead in the form to build on{' '}
+                        <code>
+                          {run.outcome.publishedCommitSha.slice(0, 10)}
+                        </code>
+                        .
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    A follow-up starts from{' '}
+                    <code>{run.outcome.publishedCommitSha.slice(0, 12)}</code>.
+                    You can continue before merging.
+                  </>
+                )}
               </p>
               <StartRunForm
-                baseRunId={run.id}
+                baseRunId={startBase?.id ?? run.id}
+                revisions={
+                  history?.revisions.filter((r) => r.currentConfig) ?? []
+                }
                 configured
                 label="Start a follow-up"
                 projectId={run.projectId}

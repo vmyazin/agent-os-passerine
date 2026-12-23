@@ -3392,7 +3392,7 @@ button.dialog-close {
   grid-template-columns: minmax(0, 1fr);
 }
 @container (min-width: 52rem) {
-  .alpha-review:has(.review-preview):not(:has(.compare, .test-tools)) {
+  .alpha-review:has(> .review-preview):not(:has(.compare, .test-tools)) {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     gap: 2rem;
   }
@@ -3547,15 +3547,15 @@ button.dialog-close {
   font-size: 0.83rem;
   font-variant-numeric: tabular-nums;
 }
-.alpha-progress .alpha-stages {
+.alpha-stages {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   list-style: none;
   gap: 5px;
   margin: 0;
   padding: 0;
 }
-.alpha-progress .alpha-stages li {
+.alpha-stages li {
   position: relative;
   padding-top: 9px;
   font-weight: 550;
@@ -3573,7 +3573,7 @@ button.dialog-close {
 .alpha-stages li[data-complete='true']::before {
   background: #4a8760;
 }
-.alpha-progress .alpha-stages li[aria-current] {
+.alpha-stages li[aria-current] {
   color: var(--stage-color);
   font-weight: 750;
 }
@@ -3584,7 +3584,7 @@ button.dialog-close {
   .alpha-progress {
     padding: 12px;
   }
-  .alpha-progress .alpha-stages li {
+  .alpha-stages li {
     font-size: 0.7rem;
     letter-spacing: -0.02em;
   }
@@ -3922,4 +3922,93 @@ form.project-answer {
     width: 100%;
     min-height: 44px;
   }
+}
+
+.project-build {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  background: var(--status-neutral-surface);
+  border-radius: 12px;
+  line-height: 1.5;
+  scroll-margin-top: 145px;
+}
+.project-build:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.project-build h3 {
+  font-size: 1.15rem;
+}
+.project-build .approval-terms {
+  font-size: 0.9rem;
+}
+.proposal-decision > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.proposal-export[open] .project-actions {
+  gap: 4px;
+}
+.plan-milestone .alpha-mile {
+  margin-top: 14px;
+}
+.plan-milestone small {
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+.alpha-plan > .alpha-stages {
+  --stage-color: var(--accent);
+}
+.alpha-app-control iframe {
+  width: 100%;
+  height: clamp(360px, 65vh, 760px);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: white;
+}
+@media (max-width: 480px) {
+  .alpha-stages {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 5px;
+  }
+}
+.alpha-app-control {
+  scroll-margin-top: 120px;
+}
+
+.feature-previews .section-heading h2 {
+  margin: 0;
+}
+.feature-previews {
+  scroll-margin-top: 8rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.feature-previews select,
+.start-run-form select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.feature-previews label,
+.start-run-form label {
+  min-width: 0;
+}
+.feature-previews iframe {
+  display: block;
+  width: 100%;
+  min-height: 24rem;
+  border: 1px solid var(--line-soft);
+}
+.feature-previews details > summary {
+  cursor: pointer;
+}
+.run-list li > a.feature-jump {
+  justify-content: flex-start;
+  padding-top: 0;
+  font-weight: 600;
 }

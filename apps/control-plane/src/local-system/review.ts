@@ -52,16 +52,12 @@ function unavailable(): never {
   );
 }
 
-export async function revisionHtml(
+export async function revisionRepository(
   repo: DomainRepository,
   run: RunProjection,
   sha: string,
   root?: string,
 ) {
-  if (demoEnabled() && run.projectId === 'e2e-project') {
-    const sample = reviewSample(run.id === 'e2e-visual-b');
-    if (sample.id === run.id && sample.sha === sha) return sample.html;
-  }
   if (
     !root ||
     !run.outcome?.localRepositoryUrl ||
@@ -80,7 +76,20 @@ export async function revisionHtml(
     resolve(path) !== resolve(fileURLToPath(run.outcome.localRepositoryUrl))
   )
     return unavailable();
-  const dir = await assertContainedRepository(path, root);
+  return assertContainedRepository(path, root);
+}
+
+export async function revisionHtml(
+  repo: DomainRepository,
+  run: RunProjection,
+  sha: string,
+  root?: string,
+) {
+  if (demoEnabled() && run.projectId === 'e2e-project') {
+    const sample = reviewSample(run.id === 'e2e-visual-b');
+    if (sample.id === run.id && sample.sha === sha) return sample.html;
+  }
+  const dir = await revisionRepository(repo, run, sha, root);
   const tree = await runGit(dir, ['ls-tree', '-l', sha, 'index.html']);
   const match = /^100(?:644|755) blob ([a-f0-9]{40}) +(\d+)\tindex\.html$/.exec(
     tree,

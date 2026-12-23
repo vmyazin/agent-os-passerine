@@ -7,14 +7,16 @@ import { CopyIcon, FileTextIcon } from './icons';
 function planTitle(plan: AlphaPlan) {
   const title =
     plan.milestones.length === 1 ? plan.milestones[0]!.title : plan.summary;
-  return title.length <= 90 ? title : 'Proposed scope';
+  return title.length <= 90 ? title : 'What we’re building';
 }
 
 export function proposalText(record: AlphaRecord, agent: string) {
   const plan = record.plan!;
   return [
     planTitle(plan),
-    'Planned with ' + agent + (record.source ? '' : ' · Review only'),
+    !record.plannerModelId && !record.calls
+      ? 'Restored proposal'
+      : 'Planned with ' + agent,
     '',
     plan.summary,
     '',
@@ -67,15 +69,26 @@ export function proposalText(record: AlphaRecord, agent: string) {
   ].join('\n');
 }
 
-function download(record: AlphaRecord, label: string) {
+export function downloadProposal(record: AlphaRecord, label?: string) {
+  const { brief, answers, plan } = record;
   const url = URL.createObjectURL(
-    new Blob([proposalText(record, label)], {
-      type: 'text/plain;charset=utf-8',
-    }),
+    new Blob(
+      [
+        label
+          ? proposalText(record, label)
+          : JSON.stringify({
+              format: 'passerine-plan-v1',
+              brief,
+              answers,
+              plan,
+            }),
+      ],
+      { type: label ? 'text/plain;charset=utf-8' : 'application/json' },
+    ),
   );
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'proposal-' + record.projectId + '.txt';
+  link.download = 'proposal-' + record.projectId + (label ? '.txt' : '.json');
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -85,16 +98,18 @@ export function ProposalHeader({
   plannerLabel,
   preview,
   onRevise,
+  onContinue,
 }: {
   record: AlphaRecord;
   plannerLabel: string;
   preview: boolean;
-  onRevise: () => void;
+  onRevise: (index?: number) => void;
+  onContinue: (() => void) | undefined;
 }) {
   const plan = record.plan!;
   const [copy, setCopy] = useState('');
   const title = planTitle(plan);
-  const decision = record.answers.at(-1);
+
   async function copyProposal() {
     try {
       await navigator.clipboard.writeText(proposalText(record, plannerLabel));
@@ -106,10 +121,13 @@ export function ProposalHeader({
   return (
     <div className="proposal-header">
       <div className="proposal-meta">
-        <span>Planned with {plannerLabel}</span>
-        {!record.source && <strong>Review only</strong>}
+        <span>
+          {!record.plannerModelId && !record.calls
+            ? 'Restored proposal'
+            : 'Planned with ' + plannerLabel}
+        </span>
         {preview && (
-          <span>Download before restarting. This preview resets.</span>
+          <span>Temporary preview · Save your plan before restarting</span>
         )}
       </div>
       <h3>{title}</h3>
@@ -123,36 +141,59 @@ export function ProposalHeader({
           {plan.journeys.length === 1 ? 'check' : 'checks'}
         </strong>
         <div className="project-actions">
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={FileTextIcon}
-            onClick={() => download(record, plannerLabel)}
-          >
-            Download
+          <details className="proposal-export">
+            <summary>Export</summary>
+            <div className="project-actions">
+              <Button
+                variant="quiet"
+                size="sm"
+                icon={FileTextIcon}
+                onClick={() => downloadProposal(record, plannerLabel)}
+              >
+                Download
+              </Button>
+              <Button
+                variant="quiet"
+                size="sm"
+                icon={CopyIcon}
+                onClick={() => void copyProposal()}
+              >
+                Copy proposal
+              </Button>
+              <Button
+                variant="quiet"
+                size="sm"
+                onClick={() => downloadProposal(record)}
+              >
+                Save plan file
+              </Button>
+            </div>
+          </details>
+          <Button variant="secondary" onClick={() => onRevise()}>
+            Revise plan
           </Button>
-          <Button
-            variant="quiet"
-            size="sm"
-            icon={CopyIcon}
-            onClick={() => void copyProposal()}
-          >
-            Copy proposal
-          </Button>
-          <Button
-            variant={record.source ? 'secondary' : 'primary'}
-            size="sm"
-            onClick={onRevise}
-          >
-            Revise
-          </Button>
+          {onContinue && (
+            <Button onClick={onContinue}>Continue to build</Button>
+          )}
         </div>
       </div>
       {copy && <small role="status">{copy}</small>}
-      {decision && (
+      {!!record.answers.length && (
         <div className="proposal-decision">
-          <strong>Your latest decision</strong>
-          <p>{decision.answer}</p>
+          <strong>Your decisions</strong>
+          {record.answers.map(({ answer }, i) => (
+            <div key={i}>
+              <p>{answer}</p>
+              <Button
+                variant="quiet"
+                size="sm"
+                onClick={() => onRevise(i)}
+                aria-label={'Edit decision ' + (i + 1)}
+              >
+                Edit
+              </Button>
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -162,6 +203,12 @@ export function ProposalHeader({
 export function ProposalScope({ plan }: { plan: AlphaPlan }) {
   const sketch = plan.assumptions.find((a) => /^Layout:\s*\S/i.test(a));
   const assumptions = plan.assumptions.filter((a) => a !== sketch);
+  const groups = (
+    [
+      ['Assumptions', assumptions],
+      ['Out of scope', plan.exclusions],
+    ] as const
+  ).filter(([, items]) => items.length);
   return (
     <>
       {sketch && (
@@ -170,29 +217,22 @@ export function ProposalScope({ plan }: { plan: AlphaPlan }) {
           <pre>{sketch.slice(7).trim()}</pre>
         </div>
       )}
-      <div className="proposal-scope">
-        {(
-          [
-            ['Assumptions', assumptions],
-            ['Out of scope', plan.exclusions],
-          ] as const
-        ).map(([heading, items]) => (
-          <details key={heading}>
-            <summary>
-              {heading} ({items.length})
-            </summary>
-            {items.length ? (
+      {groups.length > 0 && (
+        <div className="proposal-scope">
+          {groups.map(([heading, items]) => (
+            <details key={heading}>
+              <summary>
+                {heading} ({items.length})
+              </summary>
               <ul>
                 {items.map((item, i) => (
                   <li key={i}>{item}</li>
                 ))}
               </ul>
-            ) : (
-              <p>None</p>
-            )}
-          </details>
-        ))}
-      </div>
+            </details>
+          ))}
+        </div>
+      )}
     </>
   );
 }

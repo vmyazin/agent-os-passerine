@@ -64,6 +64,7 @@ export function PlanningConversation({
   setBrief,
   revising,
   setRevising,
+  onContinue,
   save,
   saveAnswer,
   generate,
@@ -79,12 +80,14 @@ export function PlanningConversation({
   setBrief: (text: string) => void;
   revising: boolean;
   setRevising: (show: boolean) => void;
+  onContinue: (() => void) | undefined;
   save: () => void;
   saveAnswer: (answer: string) => void;
   generate: (turn?: PlanningTurn) => void;
   discard: ReactNode;
 }) {
   const [feedback, setFeedback] = useState('');
+  const [decision, setDecision] = useState<number>();
   const [editing, setEditing] = useState(false);
   const question = record?.status === 'question' ? record.question : null;
   const proposal = record?.status === 'proposal';
@@ -194,12 +197,21 @@ export function PlanningConversation({
           record={record}
           plannerLabel={plannerLabel}
           preview={planning.preview}
-          onRevise={() => setRevising(true)}
+          onContinue={revising ? undefined : onContinue}
+          onRevise={(index) => {
+            setDecision(index);
+            setFeedback(
+              index === undefined ? '' : record.answers[index]!.answer,
+            );
+            setRevising(true);
+          }}
         />
         {revising && (
           <div className="planning-composer">
             <label>
-              What should change?
+              {decision === undefined
+                ? 'What should change?'
+                : record.answers[decision]!.question}
               <textarea
                 autoFocus
                 value={feedback}
@@ -212,7 +224,13 @@ export function PlanningConversation({
             <div className="project-actions">
               <Button
                 disabled={!feedback.trim() || !agent?.available}
-                onClick={() => generate({ kind: 'revision', text: feedback })}
+                onClick={() =>
+                  generate({
+                    kind: 'revision',
+                    text: feedback,
+                    ...(decision === undefined ? {} : { decision }),
+                  })
+                }
               >
                 Revise{suffix}
               </Button>

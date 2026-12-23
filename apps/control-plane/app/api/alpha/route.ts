@@ -1,5 +1,6 @@
 import {
   freshAlpha,
+  reopenAlpha,
   reviseAlpha,
   declineAlpha,
 } from '../../../src/application/alpha-revisions';
@@ -9,7 +10,11 @@ import {
   pauseAlpha,
 } from '../../../src/application/alpha-activation';
 import { z } from 'zod';
-import { persistenceId } from '@agentos/core';
+import {
+  alphaRecordSchema,
+  parseAlphaPlan,
+  persistenceId,
+} from '@agentos/core';
 import { handleApi } from '../../../src/http/api';
 import { requireSessionAuthentication } from '../../../src/http/authenticated';
 import { repositoryFromEnv } from '../../../src/persistence/repository-factory';
@@ -17,11 +22,13 @@ import { controlPlaneService } from '../../../src/application/runtime';
 import {
   alphaChange,
   alphaConflict,
+  emptyAlpha,
   saveBrief,
 } from '../../../src/application/alpha-plans';
 import {
   answerAlpha,
   generateAlpha,
+  prepareAlpha,
 } from '../../../src/application/alpha-planning';
 import { alphaContext } from '../../../src/application/alpha-source';
 
@@ -35,6 +42,11 @@ const body = z.discriminatedUnion('action', [
     ...base,
     action: z.literal('revise'),
     reason: z.string().trim().min(1).max(1000),
+  }),
+  z.strictObject({
+    ...base,
+    action: z.literal('reopen'),
+    runId: z.string().min(1).max(200),
   }),
   z.strictObject({ ...base, action: z.literal('decline') }),
   z.strictObject({
@@ -76,6 +88,7 @@ const body = z.discriminatedUnion('action', [
         }),
         z.strictObject({
           kind: z.literal('revision'),
+          decision: z.number().int().nonnegative().optional(),
           text: z.string().trim().min(1).max(1000),
         }),
       ])
@@ -93,6 +106,32 @@ const body = z.discriminatedUnion('action', [
   }),
   z.strictObject({
     ...base,
+    action: z.literal('prepare'),
+    proposalId: z.uuid(),
+    modelId: z.string().min(1).max(255),
+    billing: z.literal('subscription'),
+    mode: z.literal('project'),
+    memoryRevision: z.number().int().nonnegative(),
+  }),
+  z.strictObject({
+    ...base,
+    action: z.literal('restore'),
+    proposal: z.strictObject({
+      format: z.literal('passerine-plan-v1'),
+      brief: alphaRecordSchema.shape.brief,
+      answers: alphaRecordSchema.shape.answers,
+      plan: alphaRecordSchema.shape.plan.unwrap().refine((plan) => {
+        try {
+          parseAlphaPlan(plan, 3);
+          return true;
+        } catch {
+          return false;
+        }
+      }),
+    }),
+  }),
+  z.strictObject({
+    ...base,
     action: z.literal('approve'),
     proposalId: z.uuid(),
   }),
@@ -103,12 +142,20 @@ const body = z.discriminatedUnion('action', [
 export function POST(request: Request) {
   return handleApi(
     request,
-    { authorize: () => requireSessionAuthentication(request), body },
+    {
+      authorize: () => requireSessionAuthentication(request),
+      body,
+      // A complete exported plan can exceed the usual 64 KiB request limit.
+      maxBodyBytes: 1024 * 1024 + 2048,
+    },
     async (input) => {
       const repo = repositoryFromEnv(),
         id = persistenceId('project', input.projectId);
       const service = controlPlaneService();
       switch (input.action) {
+        case 'reopen':
+          await reopenAlpha(repo, id, input);
+          break;
         case 'revise':
           await reviseAlpha(repo, id, input);
           break;
@@ -123,6 +170,28 @@ export function POST(request: Request) {
             id,
             input,
             requireSessionAuthentication(request).login,
+          );
+          break;
+        case 'restore':
+          await alphaChange(repo, id, 'restore', input, (current, nextId) => {
+            if (current && current.status !== 'discarded')
+              alphaConflict(
+                'Restore into an empty project to keep your current work.',
+              );
+            const { brief, answers, plan } = input.proposal;
+            // An imported plan has no trusted provenance, access or execution state.
+            return {
+              ...emptyAlpha(brief),
+              answers,
+              plan,
+              status: 'proposal',
+              proposalId: nextId,
+            };
+          });
+          break;
+        case 'prepare':
+          await prepareAlpha(repo, id, input, (current) =>
+            alphaContext(repo, service, id, current, input),
           );
           break;
         case 'approve': {

@@ -268,6 +268,7 @@ export const budgetOverrideSchema = z
 
 export const runProjectionSchema = z
   .object({
+    alphaTask: z.boolean().optional(),
     id: id,
     projectId: id,
     pipeline: z.string(),

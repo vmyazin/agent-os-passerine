@@ -1,6 +1,7 @@
 // src/ui/start-run-form.tsx
 'use client';
 
+import type { FeatureRevision } from '../application/feature-history';
 import { type ReactNode, useState } from 'react';
 
 import { Button, ButtonLink } from './button';
@@ -20,6 +21,7 @@ export function StartRunForm({
   dailyBudgetMicrodollars,
   drift,
   baseRunId,
+  revisions,
   label = 'Add a feature',
   alternative,
 }: {
@@ -29,9 +31,13 @@ export function StartRunForm({
   readonly dailyBudgetMicrodollars?: number;
   readonly drift?: { readonly appliedSha: string; readonly headSha: string };
   readonly baseRunId?: string;
+  readonly revisions?: readonly FeatureRevision[];
   readonly label?: string;
   readonly alternative?: ReactNode;
 }) {
+  const [selected, setSelected] = useState<string>();
+  const base = selected ?? baseRunId;
+  const revision = revisions?.find((r) => r.id === base);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -63,7 +69,7 @@ export function StartRunForm({
           title: title.trim(),
           description: description.trim(),
           pipeline: 'feature',
-          ...(baseRunId === undefined ? {} : { baseRunId }),
+          ...(base ? { baseRunId: base } : {}),
         }),
       });
       if (response.ok) {
@@ -93,7 +99,8 @@ export function StartRunForm({
     value === undefined ? undefined : `$${(value / 1_000_000).toFixed(2)}`;
   const workflowCap = money(workflowBudgetMicrodollars);
   const dailyCap = money(dailyBudgetMicrodollars);
-  const ready = title.trim() !== '' && description.trim() !== '';
+  const ready =
+    !revision?.blocker && title.trim() !== '' && description.trim() !== '';
 
   if (!open)
     return (
@@ -105,7 +112,43 @@ export function StartRunForm({
 
   return (
     <div className="start-run-form">
-      {drift === undefined ? null : (
+      {!!revisions?.length && (
+        <label>
+          Start from
+          <select
+            value={base ?? ''}
+            disabled={pending}
+            onChange={(event) => setSelected(event.target.value)}
+          >
+            {revisions.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.title} · {r.sha.slice(0, 10)}
+                {r.id === baseRunId ? ' · Latest working revision' : ''}
+              </option>
+            ))}
+            <option value="">
+              Configured branch · excludes unmerged changes
+            </option>
+          </select>
+          {revision && (
+            <small>
+              {base === baseRunId
+                ? 'Latest working revision'
+                : 'Selected revision'}{' '}
+              · {revision.sha.slice(0, 10)}
+            </small>
+          )}
+        </label>
+      )}
+      {revision?.blocker && (
+        <p className="start-run-drift" role="status">
+          {revision.blocker}{' '}
+          <a href={'/runs/' + encodeURIComponent(revision.id)}>
+            View delivery branch
+          </a>
+        </p>
+      )}
+      {base || drift === undefined ? null : (
         <p className="start-run-drift">
           This run will build on <code>{drift.appliedSha.slice(0, 12)}</code>,
           the commit your configuration was applied against. The branch is now

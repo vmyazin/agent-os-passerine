@@ -26,7 +26,27 @@ const task = JSON.parse(lines.at(-2));
 const files = request;
 const html = JSON.parse(files['source-bundle.json']).files.find(
   (file) => file.path === 'index.html',
-).content;
+)?.content;
+if (task.requiredText?.startsWith('alpha-')) {
+  const { renderTrialPage } = await import('./trial-alpha-fixture.mjs');
+  assert.equal(task.allowedPath, 'index.html');
+  assert.equal(task.requiredTestCommand, 'node --test');
+  respond({
+    command: task.requiredTestCommand,
+    proposal: {
+      version: 'change-set-v1',
+      changes: [
+        {
+          operation: html === undefined ? 'add' : 'modify',
+          path: 'index.html',
+          mode: '100644',
+          content: renderTrialPage(task.requiredText, html),
+        },
+      ],
+    },
+  });
+  process.exit(0);
+}
 assert.ok(html.includes('Cedar counter') && html.includes('background:coral'));
 const padding = /Button padding must be (\d+)px\./.exec(
   task.projectMemory,

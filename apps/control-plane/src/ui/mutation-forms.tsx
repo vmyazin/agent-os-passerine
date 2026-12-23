@@ -262,6 +262,27 @@ async function previewFailure(
     : `${prefix}.`;
 }
 
+export function DeveloperPreview(
+  props: Parameters<typeof PreviewRunAction>[0],
+) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details
+      onToggle={(event) => {
+        if (event.currentTarget.open) setOpened(true);
+      }}
+    >
+      <summary>Developer server</summary>
+      <p>
+        For apps that require a server, this checks out the revision and runs
+        project scripts on your computer. Only start a server for code you
+        trust.
+      </p>
+      {opened && <PreviewRunAction {...props} />}
+    </details>
+  );
+}
+
 /**
  * Running the code a finished run delivered, on this machine, from the page
  * that describes it. A diff says whether the change reads correctly; only a
@@ -275,6 +296,7 @@ export function PreviewRunAction({
   runId,
   initialPreview,
   suggestedPaths = [],
+  inline = false,
 }: {
   readonly runId: string;
   /** Seeds the rendered state; when absent the preview is fetched on mount. */
@@ -284,6 +306,7 @@ export function PreviewRunAction({
    * common case, and the request is the one place that says where to look.
    */
   readonly suggestedPaths?: readonly string[];
+  readonly inline?: boolean;
 }) {
   // undefined: not yet known. null: no preview is running.
   const [preview, setPreview] = useState<RunPreviewView | null | undefined>(
@@ -400,12 +423,23 @@ export function PreviewRunAction({
                 </>
               ) : null}
             </p>
-          ) : (
+          ) : preview.status === 'no_server' ? (
             <p>
               {preview.hint ??
                 'The branch is checked out, but it declares nothing to serve.'}
             </p>
-          )}
+          ) : null}
+          {inline &&
+            preview.status === 'running' &&
+            preview.url &&
+            preview.rootStatus !== 404 && (
+              <iframe
+                title="Developer preview"
+                sandbox="allow-scripts"
+                referrerPolicy="no-referrer"
+                src={preview.url}
+              />
+            )}
           <div className="button-row">
             <Button
               variant="secondary"
@@ -413,7 +447,11 @@ export function PreviewRunAction({
               onClick={() => void stop()}
             >
               <SquareIcon className="button-icon" />
-              {pending ? 'Stopping…' : 'Stop'}
+              {pending
+                ? 'Stopping…'
+                : preview.status === 'no_server'
+                  ? 'Remove checkout'
+                  : 'Stop'}
             </Button>
           </div>
         </>

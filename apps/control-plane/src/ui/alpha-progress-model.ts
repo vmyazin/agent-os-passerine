@@ -7,6 +7,7 @@ import type {
 
 type Queue = {
   status: BacklogProjection['status'];
+  pausedReason?: string;
   items: readonly Pick<
     BacklogProjection['items'][number],
     'status' | 'runId' | 'title' | 'ordinal'
@@ -14,6 +15,7 @@ type Queue = {
 };
 type Run = {
   status: RunProjection['status'];
+  error?: RunProjection['error'];
   steps: readonly {
     status: string;
     stepKey: string;
@@ -21,6 +23,7 @@ type Run = {
   }[];
 };
 export type AlphaProgressState = {
+  retryRunId?: string;
   milestone?: string;
   journeys?: number;
   stage: number;
@@ -37,7 +40,12 @@ export function alphaProgress(
     Partial<
       Pick<
         AlphaRecord,
-        'plan' | 'source' | 'plannerModelId' | 'answers' | 'replaces'
+        | 'plan'
+        | 'source'
+        | 'plannerModelId'
+        | 'answers'
+        | 'replaces'
+        | 'discovery'
       >
     >,
   queue?: Queue,
@@ -46,7 +54,7 @@ export function alphaProgress(
 ): AlphaProgressState {
   const agent =
     findSelectableModel(
-      record.plannerModelId ?? record.source?.modelId ?? '',
+      record.source?.modelId ?? record.plannerModelId ?? '',
     )?.label.split(' · ')[0] ?? 'Your agent';
   const item = queue?.items.find((t) => t.status !== 'succeeded');
   const runId = item?.runId ?? queue?.items.at(-1)?.runId;
@@ -129,6 +137,28 @@ export function alphaProgress(
     case 'authorized':
       return state(1, 'Plan approved', 'Preparing the task queue.');
     case 'paused':
+      if (
+        queue?.status === 'paused' &&
+        queue.pausedReason === 'item_run_failed' &&
+        item?.ordinal === 1 &&
+        item.status === 'failed' &&
+        item.runId &&
+        run?.status === 'failed' &&
+        !record.discovery &&
+        queue.items.every(
+          (t) => t.ordinal === 1 || (t.status === 'pending' && !t.runId),
+        )
+      )
+        return {
+          ...state(
+            2,
+            'Build stopped on the first task',
+            run.error?.message ??
+              'The first task failed before anything was delivered.',
+            'attention',
+          ),
+          retryRunId: item.runId,
+        };
       return state(
         2,
         'Delivery paused',
@@ -229,7 +259,7 @@ export async function projectProgress(
   );
   const id = queue?.items.find((t) => t.status !== 'succeeded')?.runId;
   const run =
-    record.status === 'running' && id
+    (record.status === 'running' || record.status === 'paused') && id
       ? (runs.find((r) => r.id === id) ?? (await service.getRun(id)))
       : undefined;
   return alphaProgress(record, queue, run);

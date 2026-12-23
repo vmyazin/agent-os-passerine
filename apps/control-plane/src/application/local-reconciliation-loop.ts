@@ -10,12 +10,11 @@ import { runConfiguredWorkflowReconciliation } from './workflow-reconciliation-r
  * most: it never told the truth about work that had stopped.
  */
 
-/**
- * Tighter than the 5-minute production cron. Nothing here is sweep-driven --
- * reconciliation compares each run against its own deadline -- so a shorter
- * period changes only how soon the answer appears, not what the answer is.
- */
-const SWEEP_INTERVAL_MS = 60_000;
+// A sweep dispatches the next task and verifies the final delivery. Keep
+// private socket builds moving without increasing traffic to a remote database.
+function sweepInterval() {
+  return process.env.PASSERINE_DEV_SOCKET ? 10_000 : 60_000;
+}
 
 /** Let the server finish starting before the first (uncached) sweep. */
 const FIRST_SWEEP_DELAY_MS = 10_000;
@@ -32,7 +31,7 @@ export interface LocalReconciliationLoop {
 export function startLocalReconciliationLoop({
   run = runConfiguredWorkflowReconciliation,
   log = (message: string) => console.info(message),
-  intervalMs = SWEEP_INTERVAL_MS,
+  intervalMs = sweepInterval(),
   firstDelayMs = FIRST_SWEEP_DELAY_MS,
   setTimer = setInterval,
   clearTimer = clearInterval,

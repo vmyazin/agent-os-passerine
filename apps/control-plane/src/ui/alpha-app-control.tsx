@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, ButtonLink } from './button';
 import { ExternalLinkIcon, PlayIcon } from './icons';
 
-type Target = { projectId: string; runId: string; sha: string };
+type Target = { feature?: true; projectId: string; runId: string; sha: string };
+type Summary = { message: string; changes: string[] };
 type App = { url: string; expiresAt: number };
 
 async function requestApp(
   target: Target,
   action: 'start' | 'stop' | 'status',
-): Promise<App | null> {
+): Promise<{ app: App | null; summary?: Summary }> {
   const response = await fetch('/api/alpha/app', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -19,24 +20,38 @@ async function requestApp(
   const result = await response.json();
   if (!response.ok)
     throw new Error(result.error?.message ?? 'Could not reach the app server.');
-  return result.app;
+  return result;
 }
 
-export function AlphaAppControl({ projectId, runId, sha }: Target) {
-  const [app, setApp] = useState<App | null>(null);
+export function AlphaAppControl({
+  projectId,
+  runId,
+  sha,
+  inline = false,
+  feature,
+}: Target & { inline?: boolean }) {
+  const [summary, setSummary] = useState<Summary>();
+  const [app, setApp] = useState<App | null | undefined>(
+    feature ? undefined : null,
+  );
   const [pending, setPending] = useState<'start' | 'stop' | null>(null);
   const [error, setError] = useState('');
+  const control = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
   useEffect(() => {
     if (pending) return;
     const refresh = () => {
       const id = ++generation.current;
-      void requestApp({ projectId, runId, sha }, 'status')
+      void requestApp(
+        { projectId, runId, sha, ...(feature ? { feature } : {}) },
+        'status',
+      )
         .then((value) => {
-          if (id === generation.current) setApp(value);
+          if (id === generation.current) setApp(value.app);
         })
         .catch(() => {
-          /* The explicit action reports connection errors. */
+          // Keep the explicit action available if the status request fails.
+          if (id === generation.current) setApp((current) => current ?? null);
         });
     };
     refresh();
@@ -45,7 +60,7 @@ export function AlphaAppControl({ projectId, runId, sha }: Target) {
       generation.current++;
       window.removeEventListener('focus', refresh);
     };
-  }, [projectId, runId, sha, pending]);
+  }, [projectId, runId, sha, pending, feature]);
   useEffect(() => {
     if (!app) return;
     const timer = setTimeout(
@@ -63,11 +78,21 @@ export function AlphaAppControl({ projectId, runId, sha }: Target) {
     // Reserve the tab during the user gesture. Browsers that block popups
     // can still follow the Open app link once the listener is ready.
     const tab =
-      action === 'start' ? window.open('about:blank', '_blank') : null;
+      action === 'start' && !inline
+        ? window.open('about:blank', '_blank')
+        : null;
     if (tab) tab.opener = null;
     try {
-      const next = await requestApp({ projectId, runId, sha }, action);
+      const { app: next, summary: details } = await requestApp(
+        { projectId, runId, sha, ...(feature ? { feature } : {}) },
+        action,
+      );
+      setSummary(details);
       setApp(next);
+      if (next && inline)
+        requestAnimationFrame(() =>
+          control.current?.scrollIntoView({ block: 'start' }),
+        );
       if (next && tab) tab.location.replace(next.url);
     } catch (e) {
       tab?.close();
@@ -78,19 +103,39 @@ export function AlphaAppControl({ projectId, runId, sha }: Target) {
       setPending(null);
     }
   }
+  if (app === undefined) return <small role="status">Checking preview…</small>;
+  if (summary)
+    return (
+      <div className="alpha-details" role="status">
+        <strong>File changes</strong>
+        <p>{summary.message}</p>
+        <ul>
+          {summary.changes.map((change, index) => (
+            <li key={index}>{change}</li>
+          ))}
+        </ul>
+        {summary.changes.length === 100 && (
+          <small>Showing the first 100 changes.</small>
+        )}
+        <Button variant="secondary" onClick={() => setSummary(undefined)}>
+          Close changes
+        </Button>
+      </div>
+    );
   return (
-    <div className="alpha-app-control">
+    <div className="alpha-app-control" ref={control}>
       <div className="project-actions">
         {app ? (
           <>
             <ButtonLink
+              variant={inline ? 'secondary' : 'primary'}
               icon={ExternalLinkIcon}
               href={app.url}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Open app"
+              aria-label={feature ? 'Open preview' : 'Open app'}
             >
-              Open app
+              {feature ? 'Open preview' : 'Open app'}
             </ButtonLink>
             <span role="status">Running on port {new URL(app.url).port}</span>
             <Button
@@ -98,7 +143,7 @@ export function AlphaAppControl({ projectId, runId, sha }: Target) {
               disabled={!!pending}
               onClick={() => void change('stop')}
             >
-              {pending ? 'Stopping…' : 'Stop app'}
+              {pending ? 'Stopping…' : feature ? 'Stop preview' : 'Stop app'}
             </Button>
           </>
         ) : (
@@ -107,14 +152,24 @@ export function AlphaAppControl({ projectId, runId, sha }: Target) {
             disabled={!!pending}
             onClick={() => void change('start')}
           >
-            {pending ? 'Starting…' : 'Run app'}
+            {pending ? 'Starting…' : feature ? 'Preview feature' : 'Run app'}
           </Button>
         )}
       </div>
+      {inline && app && (
+        <iframe
+          title={feature ? 'Feature preview' : 'Local app'}
+          src={app.url}
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+        />
+      )}
       <small>
         {app
-          ? 'Local server stops after 30 minutes. Close the app tab to end your session.'
-          : 'Open this revision in a new tab on a private local port. Use sample data only.'}
+          ? 'The private local server stops after 30 minutes. Use sample data only.'
+          : inline
+            ? 'Try this revision here on a private local port. Use sample data only.'
+            : 'Open this revision in a new tab on a private local port. Use sample data only.'}
       </small>
       {error && <p role="alert">{error}</p>}
     </div>

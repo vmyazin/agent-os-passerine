@@ -364,6 +364,7 @@ export async function alphaBrowser({ root, env, repo }) {
     await manual.click();
     assert.equal(await field('Your answer').inputValue(), custom);
     await action('Continue with Codex');
+    await button('Continue to build').click();
     await button('Approve and start').waitFor();
     assert.equal((await repo.listBacklogs(id)).length, 0);
     await page
@@ -374,6 +375,7 @@ export async function alphaBrowser({ root, env, repo }) {
       .getByText(/^Out of scope \(/)
       .first()
       .click();
+    await page.locator('.plan-milestone > summary').first().click();
     const details = await page.locator('#alpha').innerText();
     for (const expected of [
       'Sample Studio',
@@ -523,6 +525,7 @@ export async function alphaBrowser({ root, env, repo }) {
     );
     await action('Draft scope change');
     await generate();
+    await button('Continue to build').click();
     await action('Approve change and start');
     const updated = await advance(id, 'manual');
     assert.equal(updated.source.sha, delivery.finalSha);
@@ -571,6 +574,7 @@ export async function alphaBrowser({ root, env, repo }) {
       '-qm',
       'Advance source after planning',
     );
+    await button('Continue to build').click();
     await button('Approve and start').click();
     await page
       .getByRole('alert')
@@ -702,6 +706,7 @@ export async function alphaBrowser({ root, env, repo }) {
       await action('Save for later');
       assert.equal((await current(bad)).calls, 1);
       await action('Continue with Codex');
+      await button('Continue to build').click();
       await page.getByText('2 tasks planned · 8 remaining today').waitFor();
       const day = 'subscription:day:' + new Date().toISOString().slice(0, 10);
       const occupied = await repo.saveProjectDocument(
@@ -718,10 +723,12 @@ export async function alphaBrowser({ root, env, repo }) {
         .waitFor();
       assert.equal((await repo.listBacklogs(bad)).length, 0);
       await page.reload();
+      await button('Continue to build').click();
       await page.getByText('2 tasks planned · 1 remaining today').waitFor();
       assert.ok(await button('Approve and start').isDisabled());
       assert.ok(await repo.saveProjectDocument(bad, day, 1, []));
       await page.reload();
+      await button('Continue to build').click();
       await action('Approve and start');
       const broken = await advance(bad, 'failed');
       const checks = (
@@ -791,6 +798,7 @@ export async function alphaBrowser({ root, env, repo }) {
       .getByRole('radio', { name: /Exclude tax, recommended/i })
       .click();
     await action('Continue with Codex');
+    await button('Continue to build').click();
     await action('Approve and start');
     const started = await current(interrupted);
     const first = (await repo.listBacklogItems(started.backlogId))[0];
@@ -841,6 +849,7 @@ export async function alphaBrowser({ root, env, repo }) {
       published.slice(0, 10),
     ])
       await diff.getByText(fragment, { exact: false }).first().waitFor();
+    await button('Continue to build').click();
     await action('Approve change and start');
     const fixed = await advance(interrupted, 'manual');
     assert.notEqual(fixed.finalSha, published);
@@ -876,6 +885,7 @@ export async function alphaBrowser({ root, env, repo }) {
     assert.equal(review.plannerModelId, 'claude-code/subscription');
     assert.equal(review.calls, 2);
     const downloading = page.waitForEvent('download');
+    await page.getByText('Export', { exact: true }).click();
     await button('Download').click();
     const file = await downloading;
     assert.match(file.suggestedFilename(), /proposal-other.txt/);
@@ -883,7 +893,7 @@ export async function alphaBrowser({ root, env, repo }) {
       readFileSync(await file.path(), 'utf8'),
       /No tax for this alpha/,
     );
-    await button('Revise').click();
+    await button('Revise plan').click();
     await field('What should change?').fill('Keep it compact.');
     await action('Revise with Claude Code');
     const revised = await current('other');
@@ -891,6 +901,60 @@ export async function alphaBrowser({ root, env, repo }) {
     assert.equal(revised.calls, 3);
     assert.equal(revised.answers.at(-1).answer, 'Keep it compact.');
     assert.equal((await repo.listBacklogs('other')).length, 0);
+    // Start from the same brief-only state, with a new, unconfigured local repository.
+    await page.goto('/setup');
+    await button('Start from scratch').click();
+    await field('New project name').fill('inline-build');
+    await button('Create project').click();
+    await page.getByRole('link', { name: 'Plan from a brief' }).click();
+    const projectUrl = page.url();
+    const localId = new URL(projectUrl).pathname.split('/').at(-1);
+    await field('Project brief').fill('Track invoices and payments');
+    await action('Generate proposal with Claude Code');
+    await page.getByRole('radio', { name: /Exclude tax/ }).click();
+    await action('Continue with Claude Code');
+    const briefOnly = await current(localId);
+    assert.equal(briefOnly.source, null);
+    assert.equal(await page.locator('.plan-milestone[open]').count(), 0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await button('Continue to build').click();
+    await button('Allow access and run checks').waitFor();
+    assert.ok(
+      await page.evaluate(
+        () =>
+          globalThis.document.documentElement.scrollWidth <=
+          globalThis.innerWidth,
+      ),
+    );
+    await page.screenshot({
+      path: join(evidence, 'inline-mobile.png'),
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 1280, height: 1050 });
+    await button('Allow access and run checks').click();
+    await button('Approve and start').waitFor();
+    const prepared = await current(localId);
+    assert.equal(prepared.source.modelId, 'claude-code/subscription');
+    assert.deepEqual(prepared.plan, briefOnly.plan);
+    assert.deepEqual(prepared.answers, briefOnly.answers);
+    assert.equal(prepared.calls, briefOnly.calls);
+    assert.equal((await repo.listBacklogs(localId)).length, 0);
+    await page.screenshot({ path: join(evidence, 'inline-approval.png') });
+    await action('Approve and start');
+    await advance(localId, 'manual');
+    await button('Run app').click();
+    const embedded = page.frameLocator('iframe[title="Local app"]');
+    await embedded.getByLabel('Client', { exact: true }).fill('Sample Studio');
+    await embedded.getByLabel('Quantity 1').fill('2');
+    await embedded.getByLabel('Unit price 1').fill('8');
+    await embedded.getByRole('button', { name: 'Create invoice' }).click();
+    assert.equal(await embedded.getByLabel('Outstanding').innerText(), '16.00');
+    assert.equal(new URL(page.url()).pathname, new URL(projectUrl).pathname);
+    assert.equal((await current(localId)).status, 'manual');
+    await page.screenshot({ path: join(evidence, 'inline-running.png') });
+    await button('Stop app').click();
+    await button('Run app').waitFor();
+    console.log('Claude brief to interactive local app passed.');
   } catch (error) {
     if (page)
       console.error(

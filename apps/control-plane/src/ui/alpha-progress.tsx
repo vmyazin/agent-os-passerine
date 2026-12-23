@@ -68,7 +68,7 @@ function Elapsed({ since }: { since: string }) {
   );
 }
 
-const stages = ['Plan', 'Approval', 'Build', 'Checks', 'Review'];
+const stages = ['Describe', 'Discuss', 'Review', 'Build', 'Test', 'Accept'];
 export function AlphaProgress({
   progress,
   project,
@@ -79,19 +79,7 @@ export function AlphaProgress({
   project?: { id: string; name: string };
 }) {
   const { active, attention, stage, title, detail, since, runId } = progress;
-  const steps = stage > 0 && (
-    <ol className="alpha-stages" aria-label="Delivery stages">
-      {stages.map((name, i) => (
-        <li
-          key={name}
-          data-complete={i < stage}
-          aria-current={i === stage ? 'step' : undefined}
-        >
-          {name}
-        </li>
-      ))}
-    </ol>
-  );
+  const steps = stage > 0 && <AlphaStages step={stage + 1} />;
   if (stagesOnly)
     return (
       <div className="alpha-progress alpha-question-progress">{steps}</div>
@@ -135,5 +123,21 @@ export function AlphaProgress({
         </div>
       )}
     </div>
+  );
+}
+
+export function AlphaStages({ step: stage }: { step: number }) {
+  return (
+    <ol className="alpha-stages" aria-label="Delivery stages">
+      {stages.map((name, i) => (
+        <li
+          key={name}
+          data-complete={i < stage}
+          aria-current={i === stage ? 'step' : undefined}
+        >
+          {name}
+        </li>
+      ))}
+    </ol>
   );
 }

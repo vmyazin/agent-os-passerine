@@ -56,6 +56,8 @@ it('uses stdin, a restricted profile and an environment without parent credentia
     vi.stubEnv(key, 'secret-value');
   await cli(`
  if(JSON.stringify(process.env).includes('secret-value')||fs.readFileSync(0,'utf8')!=='synthetic'||args.includes('synthetic'))process.exit(1);
+ if(!args.includes('project_root_markers=[]')||args[args.indexOf('project_root_markers=[]')-1]!=='-c') process.exit(3);
+ if(args.some(a=>a.includes('"/System/Library/OpenSSL/openssl.cnf"="read"'))!==(process.platform==='darwin'))process.exit(4);
  if(!args.includes('forced_login_method="chatgpt"')||!args.includes('--ignore-user-config')||!args.some(a=>a.includes('"repo"="write"')&&a.includes('network={enabled=false}')))process.exit(2);
  fs.writeFileSync(result,'{"done":true}');
  console.log('{"type":"turn.completed","usage":{"input_tokens":32,"output_tokens":8}}');`);
@@ -66,6 +68,10 @@ it('uses stdin, a restricted profile and an environment without parent credentia
   expect(await readdir(cwd)).toEqual(['cli']);
 });
 it.each([
+  [
+    'console.error("failed to load AGENTS.md instructions: Operation not permitted secret");process.exit(1)',
+    'workspace instructions',
+  ],
   ['console.error("429 quota secret");process.exit(1)', 'subscription limit'],
   ['console.error("unauthorized secret");process.exit(1)', 'ChatGPT sign-in'],
   [

@@ -152,7 +152,9 @@ test('a project question saves the selected alternative on mobile', async ({
   await expect(
     panel.getByRole('radio', { name: 'Build a path' }),
   ).toBeChecked();
-  await expect(panel.getByLabel('Delivery stages')).toHaveCount(0);
+  await expect(
+    panel.getByLabel('Delivery stages').locator('[aria-current]'),
+  ).toHaveText('Discuss');
   await expect(
     panel.getByText('Reach 100 points.', { exact: false }),
   ).toBeVisible();
@@ -199,6 +201,86 @@ test('a project question saves the selected alternative on mobile', async ({
   ).toBeVisible();
   await expect(panel.getByRole('radio')).toHaveCount(0);
   await panel.getByText('Planning details').click();
+  await panel.getByRole('button', { name: 'Discard draft' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Plan from a brief' }),
+  ).toBeVisible();
+});
+
+test('a portable plan restores the conversation without carrying authority into the demo', async ({
+  page,
+}) => {
+  await page.evaluate(() => fetch('/api/test/seed', { method: 'POST' }));
+  await page.goto('/projects/e2e-project');
+  await page.getByRole('button', { name: 'Plan from a brief' }).click();
+  const panel = page.locator('#alpha');
+  const backup = {
+    format: 'passerine-plan-v1',
+    brief: 'Build a one-page counter.',
+    answers: [{ question: 'Increment?', answer: 'Count by two.' }],
+    plan: {
+      version: 'alpha-v1',
+      summary: 'Count in pairs',
+      assumptions: [],
+      exclusions: [],
+      journeys: [
+        {
+          id: 'count',
+          outcome: 'See two',
+          sample: 'One click',
+          steps: [
+            { action: 'click', label: 'Add' },
+            { action: 'expect', label: 'Total', value: '2' },
+          ],
+          manual: null,
+        },
+      ],
+      milestones: [{ id: 'm', title: 'Counter', journeyIds: ['count'] }],
+      tasks: [
+        {
+          id: 't',
+          title: 'Add counter',
+          description: 'Implement a counter.',
+          milestoneId: 'm',
+          journeyIds: ['count'],
+          after: [],
+          path: 'index.html',
+          contains: 'Total',
+        },
+      ],
+    },
+  };
+  const restore = async (data: unknown) => {
+    const result = page.waitForResponse((response) =>
+      response.url().endsWith('/api/alpha'),
+    );
+    await panel.getByLabel('Saved plan file').setInputFiles({
+      name: 'backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(data)),
+    });
+    return (await result).status();
+  };
+  await panel.getByText('Restore a saved plan').click();
+  expect(await restore({ ...backup, approvedId: 'forged' })).toBe(422);
+  await expect(panel.getByRole('alert')).toBeVisible();
+  expect(await restore(backup)).toBe(200);
+  await expect(
+    panel.getByText('Count by two.', { exact: true }).first(),
+  ).toBeVisible();
+  await panel.getByRole('button', { name: 'Continue to build' }).click();
+  await expect(
+    panel.getByRole('button', { name: 'Approve and start' }),
+  ).toHaveCount(0);
+  const file = page.waitForEvent('download');
+  await panel
+    .getByRole('button', { name: 'Save plan for local build' })
+    .click();
+  const { readFile } = await import('node:fs/promises');
+  expect(JSON.parse(await readFile(await (await file).path(), 'utf8'))).toEqual(
+    backup,
+  );
+  await panel.getByText('Project brief and planning details').click();
   await panel.getByRole('button', { name: 'Discard draft' }).click();
   await expect(
     page.getByRole('button', { name: 'Plan from a brief' }),
