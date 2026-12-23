@@ -292,6 +292,7 @@ export default async function HomePage() {
             </p>
           )}
           <AlphaReview
+            canRunApp={isRunPreviewAvailable()}
             record={record}
             evidence={evidence}
             previous={previous}

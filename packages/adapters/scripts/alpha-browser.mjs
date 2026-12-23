@@ -8,7 +8,7 @@ import process from 'node:process';
 import console from 'node:console';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, URL } from 'node:url';
 const { fetch } = globalThis;
 const port = Number(process.env.PASSERINE_ALPHA_PORT ?? 3293);
 const url = 'http://127.0.0.1:' + port;
@@ -411,6 +411,34 @@ export async function alphaBrowser({ root, env, repo }) {
     const panel = page.getByRole('region', { name: 'Alpha evidence' });
     await panel.getByText('Needs your test', { exact: true }).waitFor();
     assert.ok(await button('Accept alpha').isDisabled());
+    // Direct app access must stay separate from evidence and owner acceptance.
+    const open = page.context().waitForEvent('page');
+    await panel.getByRole('button', { name: 'Run app', exact: true }).click();
+    const appTab = await open;
+    await appTab.getByLabel('Client', { exact: true }).fill('Sample Studio');
+    for (const [name, value] of [
+      ['Quantity 1', '2'],
+      ['Unit price 1', '12.50'],
+      ['Quantity 2', '1'],
+      ['Unit price 2', '5'],
+    ])
+      await appTab.getByLabel(name).fill(value);
+    await appTab.getByRole('button', { name: 'Create invoice' }).click();
+    assert.equal(await appTab.getByLabel('Outstanding').innerText(), '30.00');
+    const address = appTab.url();
+    assert.equal(new URL(address).hostname, '127.0.0.1');
+    assert.notEqual(new URL(address).port, String(port));
+    await appTab.close();
+    await page.goto('/projects/' + id);
+    await page.reload();
+    const reopen = page.getByRole('link', { name: 'Open app', exact: true });
+    await reopen.waitFor();
+    assert.equal(await reopen.getAttribute('href'), address);
+    await button('Stop app').click();
+    await button('Run app').waitFor();
+    await assert.rejects(fetch(address));
+    assert.equal((await current(id)).status, 'manual');
+    await page.goto('/');
     await panel.getByRole('button', { name: 'Mobile', exact: true }).click();
     await panel.locator('img').first().waitFor();
     await panel.screenshot({ path: join(evidence, 'checks.png') });

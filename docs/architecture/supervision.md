@@ -20,6 +20,14 @@ For a narrowly defined change, create a paused backlog. Under **Delegate this mi
 
 The default limit is three outstanding deliveries. When the next task pauses for depth, review and merge the latest delivery into the configured local default branch. Keep the published branch and use a fast-forward or a merge that preserves the commit IDs. Resume the paused milestone. Passerine checks Git ancestry and keeps the reviewed commit as the parent for comparison. Changes made separately on the default branch are outside that review. A squash, rebase, changed configuration or missing base may require applying the new head in Setup and starting a fresh backlog. Existing acceptance tests remain in the delivered project.
 
+## Run a delivered app in its own tab
+
+Choose **Run app** beside a local alpha revision on Home or the project. The app runs directly in a new browser tab. If the browser blocks the tab, choose **Open app**. Resize the window, use the keyboard and try sample data. Record your observation back in Passerine. Running the app never changes verification or acceptance.
+
+Each revision gets a separate loopback port and an unguessable link. Keep that link private. **Open app** reuses the server. **Stop app** closes the port. Close any open tabs to end the already loaded page. The server also stops after 30 minutes or when Passerine exits. At most six revisions can run at once.
+
+Only the recorded self-contained `index.html` is served, even when the working folder is on another branch. Its JavaScript runs in a sandboxed browser document. It has no shared storage or permission to load external resources. The server runs no project scripts. Reloading starts the app over. Use the separate developer preview for framework projects.
+
 ## Review boundaries
 
 Home shows open questions and actionable approvals independently of recent activity. It lists all open milestones and uses the 20 most recently updated runs for failures and deliveries. It refreshes while visible. Opening the local feed requests screenshots for successful local deliveries from that activity window. Review requires an authenticated browser session and local development origin. The server resolves the recorded repository against the workspace root and reads the root `index.html` Git blob at the published SHA. Only self-contained pages up to 512 KiB are supported. No project installation or development server runs for a capture.

@@ -3,6 +3,7 @@ import { useState, useSyncExternalStore } from 'react';
 import type { AlphaRecord, AlphaEvidence } from '@agentos/core';
 import { ReviewImages } from './delivery-review';
 import { notifyAlphaChange } from './alpha-progress';
+import { AlphaAppControl } from './alpha-app-control';
 import { Button } from './button';
 
 const subscribe = () => () => {};
@@ -11,11 +12,13 @@ export function AlphaReview({
   evidence,
   previous,
   home = false,
+  canRunApp = false,
 }: {
   record: AlphaRecord;
   evidence: AlphaEvidence | null;
   previous?: { runId: string; sha: string } | undefined;
   home?: boolean;
+  canRunApp?: boolean;
 }) {
   const ready = useSyncExternalStore(
     subscribe,
@@ -136,6 +139,14 @@ export function AlphaReview({
                 Revision {finalSha.slice(0, 10)}
               </a>
             </div>
+            {canRunApp && (
+              <AlphaAppControl
+                key={finalRunId + finalSha}
+                projectId={projectId}
+                runId={finalRunId}
+                sha={finalSha}
+              />
+            )}
             <div className="alpha-checks">
               {plan.journeys.map((journey) => {
                 const check = evidence.checks.find((c) => c.id === journey.id);
@@ -253,8 +264,7 @@ export function AlphaReview({
       {evidence && finalRunId && finalSha && (
         <div className="alpha-details review-preview">
           <p>
-            Start each test with a fresh page or open index.html from the
-            recorded commit locally.
+            Use the screenshots for a quick review or replay a short test here.
           </p>
           <ReviewImages
             current={{ runId: finalRunId, sha: finalSha }}

@@ -132,6 +132,7 @@ const pendingActions = {
   decline: ['Restoring the previous plan', 'Declining the proposed change.', 1],
 } as const;
 export function AlphaPanel({
+  canRunApp,
   feature,
   preserved,
   remaining,
@@ -148,6 +149,7 @@ export function AlphaPanel({
     ComponentProps<typeof StartRunForm>,
     'projectId' | 'label' | 'alternative' | 'baseRunId'
   >;
+  canRunApp: boolean;
   preserved: string[];
   remaining: number | null;
   projectId: string;
@@ -610,6 +612,7 @@ export function AlphaPanel({
             current.status,
           ) && (
             <AlphaReview
+              canRunApp={canRunApp}
               record={current}
               evidence={evidence}
               previous={previous}

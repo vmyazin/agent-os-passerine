@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "run-app-acceptance",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "PASSERINE_ALPHA_PORT=3398 exec pnpm test:alpha"],
+      "port": 3398
+    },
+    {
       "name": "feature-workflow-ui",
       "runtimeExecutable": "sh",
       "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3396 exec npm run dev"],
