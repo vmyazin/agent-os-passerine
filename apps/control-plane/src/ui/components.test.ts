@@ -166,6 +166,10 @@ describe('RunStepTimeline running rail', () => {
       } as never),
     );
     expect(markup).not.toContain('run-step-item-running');
+    expect(markup.match(/<details class="run-step" open=""/g)).toHaveLength(1);
+    expect(markup.indexOf('aria-label="Copy the')).toBeGreaterThan(
+      markup.indexOf('</summary>'),
+    );
   });
 
   it('ends a running step on a line that is still to come, and only then', () => {

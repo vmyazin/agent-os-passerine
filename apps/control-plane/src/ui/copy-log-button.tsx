@@ -6,18 +6,7 @@ import { useState } from 'react';
 import { Button } from './button';
 import { CopyIcon } from './icons';
 
-/**
- * Copies a step's log as plain text.
- *
- * The log is the thing an operator wants out of this page and cannot get:
- * reading a failure back to someone means retyping it or screenshotting it.
- * The text is built on the server, so what is copied is exactly what is
- * shown, in order, rather than whatever the DOM happens to contain.
- *
- * It lives inside the step's `<summary>`, so it must not toggle the
- * disclosure it sits in -- clicking copy should copy, not collapse the thing
- * being copied.
- */
+/** Copy the supplied value verbatim, including line breaks in step logs. */
 export function CopyLogButton({
   text,
   label,
@@ -44,11 +33,7 @@ export function CopyLogButton({
     <Button
       aria-label={label}
       icon={CopyIcon}
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void copy();
-      }}
+      onClick={() => void copy()}
       size="sm"
       title={label}
       variant="quiet"

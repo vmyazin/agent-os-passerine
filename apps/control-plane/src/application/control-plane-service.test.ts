@@ -2052,7 +2052,11 @@ runtime: { provider: local }
     ).toMatchObject({ status: 'pending', projectName: 'Passerine' });
     expect(
       digest.approvals.find((entry) => entry.id.endsWith('done-approval')),
-    ).toMatchObject({ status: 'consumed', decision: 'approved' });
+    ).toMatchObject({
+      status: 'consumed',
+      decision: 'approved',
+      summary: { title: 'Add CSV export' },
+    });
     expect(
       digest.approvals.find((entry) => entry.id.endsWith('rejected-approval')),
     ).toMatchObject({ status: 'consumed', decision: 'rejected' });

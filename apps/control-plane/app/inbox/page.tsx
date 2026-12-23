@@ -41,7 +41,6 @@ export default async function InboxPage({
             <span className="mailbox-count">{pendingCount} pending</span>
           ) : undefined
         }
-        description="Messages and updates from your agents."
         title="Inbox"
         titleId="inbox-title"
       />
@@ -75,6 +74,7 @@ export default async function InboxPage({
         )
       ) : (
         <InboxView
+          key={runId ?? projectId}
           digest={digest}
           {...(runId === undefined ? {} : { initialRunId: runId })}
           now={new Date().toISOString()}

@@ -86,151 +86,175 @@ export function AlphaReview({
   ].includes(status);
   return (
     <section
-      className="alpha-details"
+      className="alpha-details alpha-review"
       aria-label="Alpha evidence"
       inert={!ready || busy}
     >
-      <div className="section-heading">
-        <h3>
-          {status === 'ready'
-            ? 'Ready for review'
-            : status === 'manual'
-              ? 'Needs your test'
-              : status === 'accepted'
-                ? 'Alpha accepted'
-                : status === 'failed'
-                  ? 'Verification failed'
-                  : status === 'paused'
-                    ? 'Work paused'
-                    : status === 'verifying'
-                      ? 'Awaiting verification'
-                      : 'Delivery in progress'}
-        </h3>
-        <strong>
-          {evidence?.checks.filter((c) => c.passed).length ?? 0} of{' '}
-          {plan.journeys.length} journeys verified
-        </strong>
-      </div>
-      {home && (
-        <a href={'/projects/' + encodeURIComponent(projectId) + '#alpha'}>
-          {plan.summary} · View plan
-        </a>
-      )}
-      {home && record.message && <p>{record.message}</p>}
-      {evidence && finalRunId && finalSha && (
-        <>
-          <div>
-            Baseline · {evidence.baseline} ·{' '}
-            <a href={'/runs/' + encodeURIComponent(finalRunId)}>
-              Revision {finalSha.slice(0, 10)}
-            </a>
-          </div>
+      <div className="alpha-details">
+        <div className="section-heading">
+          {(home || status !== record.status) && (
+            <h3>
+              {status === 'ready'
+                ? 'Ready for review'
+                : status === 'manual'
+                  ? 'Needs your test'
+                  : status === 'accepted'
+                    ? 'Alpha accepted'
+                    : status === 'failed'
+                      ? 'Verification failed'
+                      : status === 'paused'
+                        ? 'Work paused'
+                        : status === 'verifying'
+                          ? 'Awaiting verification'
+                          : 'Delivery in progress'}
+            </h3>
+          )}
+          <strong>
+            {evidence?.checks.filter((c) => c.passed).length ?? 0} of{' '}
+            {plan.journeys.length}{' '}
+            {plan.journeys.length === 1 ? 'journey' : 'journeys'} verified
+          </strong>
+        </div>
+        {home && (
+          <a href={'/projects/' + encodeURIComponent(projectId) + '#alpha'}>
+            {plan.summary} · View plan
+          </a>
+        )}
+        {home && record.message && <p>{record.message}</p>}
+        {evidence && finalRunId && finalSha && (
+          <>
+            <div>
+              Baseline · {evidence.baseline} ·{' '}
+              <a href={'/runs/' + encodeURIComponent(finalRunId)}>
+                Revision {finalSha.slice(0, 10)}
+              </a>
+            </div>
+            <div className="alpha-checks">
+              {plan.journeys.map((journey) => {
+                const check = evidence.checks.find((c) => c.id === journey.id);
+                const title = (
+                  <strong>
+                    {!check
+                      ? 'Missing evidence'
+                      : check.passed === null
+                        ? 'Needs test'
+                        : check.passed
+                          ? 'Passed'
+                          : 'Failed'}{' '}
+                    · {journey.outcome}
+                  </strong>
+                );
+                const proof = (
+                  <div>
+                    <p>{journey.sample}</p>
+                    {journey.manual && <p>{journey.manual.procedure}</p>}
+                    {check && (
+                      <>
+                        <p>Expected · {check.expected}</p>
+                        <p>Observed · {check.observed}</p>
+                      </>
+                    )}
+                  </div>
+                );
+                return check?.passed && !journey.manual ? (
+                  <details key={journey.id}>
+                    <summary>{title}</summary>
+                    {proof}
+                  </details>
+                ) : (
+                  <div className="alpha-mile" key={journey.id}>
+                    {title}
+                    {proof}
+                  </div>
+                );
+              })}
+            </div>
+            {plan.exclusions.length > 0 && (
+              <p>Out of scope · {plan.exclusions.join(', ')}</p>
+            )}
+            {status === 'manual' && remaining && (
+              <>
+                <label>
+                  Test result for {remaining.id}
+                  <textarea
+                    maxLength={1000}
+                    value={observation}
+                    onChange={(e) => setObservation(e.target.value)}
+                  />
+                </label>
+                {[true, false].map((passed) => (
+                  <Button
+                    key={String(passed)}
+                    variant={passed ? 'primary' : 'secondary'}
+                    disabled={!observation.trim()}
+                    onClick={() =>
+                      decide('observe', {
+                        sha: finalSha,
+                        journeyId: remaining.id,
+                        passed,
+                        observed: observation,
+                      })
+                    }
+                  >
+                    {passed ? 'Record passing test' : 'Record failed test'}
+                  </Button>
+                ))}
+              </>
+            )}
+          </>
+        )}
+        {!evidence && status === 'failed' && (
           <p>
-            Start with a fresh page for each journey. Choose{' '}
-            <strong>Test this flow</strong> to try it here, or open index.html
-            from the recorded commit locally.
+            Matching evidence is unavailable. Check the branch and refresh after
+            reconciliation.
           </p>
-          {evidence.checks.map((c) => {
-            const journey = plan.journeys.find((j) => j.id === c.id);
-            return (
-              <div className="alpha-mile" key={c.id}>
-                <strong>
-                  {c.passed === null
-                    ? 'Needs test'
-                    : c.passed
-                      ? 'Passed'
-                      : 'Failed'}{' '}
-                  · {journey?.outcome}
-                </strong>
-                <p>{journey?.sample}</p>
-                {journey?.manual && <p>{journey.manual.procedure}</p>}
-                <p>Expected · {c.expected}</p>
-                <p>Observed · {c.observed}</p>
-              </div>
-            );
-          })}
+        )}
+        {record.status === 'failed' && (
+          <Button variant="secondary" onClick={() => decide('recheck')}>
+            Retry verification
+          </Button>
+        )}
+        {reviewable && status !== 'accepted' && (
+          <Button
+            disabled={status !== 'ready' || !evidence}
+            onClick={() => decide('accept', { sha: finalSha })}
+          >
+            Accept alpha
+          </Button>
+        )}
+        {reviewable && (
+          <details>
+            <summary>Request a scope change</summary>
+            <label>
+              What should change in this alpha?
+              <textarea
+                value={feedback}
+                maxLength={1000}
+                onChange={(e) => setFeedback(e.target.value)}
+              />
+            </label>
+            <Button
+              disabled={!feedback.trim()}
+              onClick={() => decide('revise', { reason: feedback })}
+            >
+              Draft scope change
+            </Button>
+          </details>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </div>
+      {evidence && finalRunId && finalSha && (
+        <div className="alpha-details review-preview">
+          <p>
+            Start each test with a fresh page or open index.html from the
+            recorded commit locally.
+          </p>
           <ReviewImages
             current={{ runId: finalRunId, sha: finalSha }}
             previous={previous}
           />
-          <p>
-            Known gaps ·{' '}
-            {evidence.checks
-              .filter((c) => !c.passed)
-              .map((c) => c.id)
-              .join(', ') || 'No unresolved required checks'}
-            . Excluded · {plan.exclusions.join(', ') || 'None'}.
-          </p>
-          {status === 'manual' && remaining && (
-            <>
-              <label>
-                Test result for {remaining.id}
-                <textarea
-                  maxLength={1000}
-                  value={observation}
-                  onChange={(e) => setObservation(e.target.value)}
-                />
-              </label>
-              {[true, false].map((passed) => (
-                <Button
-                  key={String(passed)}
-                  variant={passed ? 'primary' : 'secondary'}
-                  disabled={!observation.trim()}
-                  onClick={() =>
-                    decide('observe', {
-                      sha: finalSha,
-                      journeyId: remaining.id,
-                      passed,
-                      observed: observation,
-                    })
-                  }
-                >
-                  {passed ? 'Record passing test' : 'Record failed test'}
-                </Button>
-              ))}
-            </>
-          )}
-        </>
+        </div>
       )}
-      {!evidence && status === 'failed' && (
-        <p>
-          Matching evidence is unavailable. Check the branch and refresh after
-          reconciliation.
-        </p>
-      )}
-      {record.status === 'failed' && (
-        <Button variant="secondary" onClick={() => decide('recheck')}>
-          Retry verification
-        </Button>
-      )}
-      {reviewable && status !== 'accepted' && (
-        <Button
-          disabled={status !== 'ready' || !evidence}
-          onClick={() => decide('accept', { sha: finalSha })}
-        >
-          Accept alpha
-        </Button>
-      )}
-      {reviewable && (
-        <details>
-          <summary>Request a scope change</summary>
-          <label>
-            What should change in this alpha?
-            <textarea
-              value={feedback}
-              maxLength={1000}
-              onChange={(e) => setFeedback(e.target.value)}
-            />
-          </label>
-          <Button
-            disabled={!feedback.trim()}
-            onClick={() => decide('revise', { reason: feedback })}
-          >
-            Draft scope change
-          </Button>
-        </details>
-      )}
-      {error && <p role="alert">{error}</p>}
     </section>
   );
 }

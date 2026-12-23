@@ -95,13 +95,20 @@ export function formatSpend(totalCostUsd: number): string {
 }
 
 export function inboxItemSubject(item: InboxItem): string {
-  if (item.kind === 'approval') return 'Approval requested';
+  if (item.kind === 'approval')
+    return item.approval.summary?.title?.trim() || 'Approval requested';
   if (item.kind === 'question')
     return inboxMessageLines(item.message.body)[0] ?? 'Agent question';
   const headline = notificationHeadline(item.notification);
   const title = item.notification.title;
   const subject = title === undefined ? headline : `${headline}: ${title}`;
   return notificationSucceeded(item.notification) ? `${subject} ✓` : subject;
+}
+
+export function approvalScopeLabel(approval: InboxApprovalItem) {
+  return approval.scopePreview === 'feature-spec-and-dod'
+    ? 'Feature specification and acceptance criteria'
+    : approval.scopePreview;
 }
 
 export function inboxItemPreview(item: InboxItem): string {
@@ -112,7 +119,11 @@ export function inboxItemPreview(item: InboxItem): string {
       return 'You rejected this scope; the run ended.';
     if (item.approval.status === 'expired')
       return 'This request expired before a decision.';
-    return item.approval.scopePreview;
+    return (
+      item.approval.summary?.requirements?.[0] ??
+      item.approval.summary?.criteria?.[0]?.description ??
+      approvalScopeLabel(item.approval)
+    );
   }
   if (item.kind === 'question') {
     if (item.message.status === 'replied') return 'Reply sent';

@@ -120,13 +120,9 @@ export function AlphaProgress({
         {active && <Elapsed since={since} />}
       </div>
       {steps}
-      {(active || attention || runId) && (
+      {(active || runId) && (
         <div className="alpha-next">
-          {active ? (
-            <span>No input needed</span>
-          ) : attention ? (
-            <span>Needs your attention</span>
-          ) : null}
+          {active && <span>No input needed</span>}
           {runId && (
             <a href={'/runs/' + encodeURIComponent(runId)}>View run activity</a>
           )}

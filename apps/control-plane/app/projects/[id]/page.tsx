@@ -15,11 +15,7 @@ import { controlPlaneService } from '../../../src/application/runtime';
 import { ServiceError } from '../../../src/application/control-plane-service';
 import { requirePageSession } from '../../../src/auth/page-session';
 import { isLocalDirectoryPickerAvailable } from '../../../src/local-system/directory-picker';
-import {
-  EmptyState,
-  MetricCard,
-  RunStatusBadge,
-} from '../../../src/ui/components';
+import { RunStatusBadge } from '../../../src/ui/components';
 import { formatDisplayDate } from '../../../src/ui/format-timestamp';
 import { PageToolbar } from '../../../src/ui/page-toolbar';
 import {
@@ -29,8 +25,8 @@ import {
   DeleteBacklogAction,
 } from '../../../src/ui/backlog-forms';
 import { backlogView } from '../../../src/ui/backlog-view-model';
-import { StartRunForm } from '../../../src/ui/start-run-form';
-import { CommitFeed } from '../../../src/ui/commit-feed';
+import { CopyLogButton } from '../../../src/ui/copy-log-button';
+import { CommitHistory } from '../../../src/ui/commit-feed';
 import { ImportProjectDialog } from '../../../src/ui/import-project-dialog';
 import { loadUserTimeZone } from '../../../src/ui/user-time-zone';
 
@@ -95,26 +91,69 @@ export default async function ProjectDetailPage({
         project.recentRuns,
       )
     : null;
-  const setup = '/setup?projectId=' + encodeURIComponent(project.id);
+  const location =
+    project.source?.location ??
+    (project.binding !== project.name ? project.binding : undefined);
+  const repository = location
+    ?.split('/')
+    .filter(Boolean)
+    .at(-1)
+    ?.replace(/\.git$/, '');
+  const sourceLabel =
+    project.source?.kind === 'github'
+      ? 'GitHub'
+      : project.source
+        ? 'Local repository'
+        : undefined;
+  const description = [
+    repository && repository !== project.name ? repository : sourceLabel,
+    project.source?.defaultBranch,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const configured = project.latestRevision !== undefined;
+  const orderedBacklogs = [...backlogs].sort(
+    (a, b) =>
+      Number(a.status === 'completed') - Number(b.status === 'completed'),
+  );
   const runCountLabel =
     project.runCount === 1 ? '1 run' : `${project.runCount} runs`;
 
   return (
-    <div className="page-stack">
+    <div className="page-stack project-page">
       <PageToolbar
         action={
-          <a
-            className="secondary-link"
-            href={`/configuration?projectId=${encodeURIComponent(project.id)}`}
-          >
-            View configuration
-          </a>
+          configured && (
+            <a
+              className="secondary-link"
+              href={`/configuration?projectId=${encodeURIComponent(project.id)}`}
+            >
+              View configuration
+            </a>
+          )
         }
-        description={project.binding}
+        description={description}
         title={project.name}
         titleId="project-detail-title"
       />
       <AlphaPanel
+        feature={{
+          configured,
+          ...(project.drifted && project.appliedSha && project.headSha
+            ? {
+                drift: {
+                  appliedSha: project.appliedSha,
+                  headSha: project.headSha,
+                },
+              }
+            : {}),
+          ...(!subscription && project.workflowBudgetMicrodollars !== undefined
+            ? { workflowBudgetMicrodollars: project.workflowBudgetMicrodollars }
+            : {}),
+          ...(!subscription && project.dailyBudgetMicrodollars !== undefined
+            ? { dailyBudgetMicrodollars: project.dailyBudgetMicrodollars }
+            : {}),
+        }}
         progress={progress}
         timeZone={timeZone}
         projectId={project.id}
@@ -135,169 +174,54 @@ export default async function ProjectDetailPage({
             : brief.config.codex)
         }
       />
+      {alpha?.status !== 'proposal' &&
+        (subscription ? (
+          <p className="project-limits">
+            <strong>{subscription.tasksPerDay} tasks/day</strong> ·{' '}
+            <span>
+              {subscription.attemptsPerTask} attempts per task ·{' '}
+              {subscription.minutesPerAttempt} min each
+            </span>
+          </p>
+        ) : (
+          (project.workflowBudgetMicrodollars !== undefined ||
+            project.dailyBudgetMicrodollars !== undefined) && (
+            <p className="project-limits">
+              {project.workflowBudgetMicrodollars !== undefined && (
+                <span>
+                  {formatBudgetMicrodollars(project.workflowBudgetMicrodollars)}{' '}
+                  per run
+                </span>
+              )}{' '}
+              {project.dailyBudgetMicrodollars !== undefined && (
+                <span>
+                  {formatBudgetMicrodollars(project.dailyBudgetMicrodollars)}{' '}
+                  daily cap
+                </span>
+              )}
+            </p>
+          )
+        ))}
       <Decisions
         projectId={project.id}
         revision={brief.memoryRevision}
         text={brief.text}
       />
-      <section aria-labelledby="project-start">
-        <div className="section-heading">
-          <h2 id="project-start">Start work</h2>
-          {!project.latestRevision && (
-            <a className="secondary-link" href={setup}>
-              Configure local execution
-            </a>
-          )}
-        </div>
-        <StartRunForm
-          label={progress?.active ? 'Start a separate run' : 'Start a run'}
-          configured={project.latestRevision !== undefined}
-          projectId={project.id}
-          {...(project.drifted === true &&
-          project.appliedSha !== undefined &&
-          project.headSha !== undefined
-            ? {
-                drift: {
-                  appliedSha: project.appliedSha,
-                  headSha: project.headSha,
-                },
-              }
-            : {})}
-          {...(subscription || project.workflowBudgetMicrodollars === undefined
-            ? {}
-            : {
-                workflowBudgetMicrodollars: project.workflowBudgetMicrodollars,
-              })}
-          {...(subscription || project.dailyBudgetMicrodollars === undefined
-            ? {}
-            : { dailyBudgetMicrodollars: project.dailyBudgetMicrodollars })}
-        />
-      </section>
-      <section aria-label="Project summary" className="metric-grid">
-        <MetricCard
-          detail={runCountLabel}
-          label="Runs"
-          value={project.runCount}
-        />
-        <MetricCard
-          detail={
-            project.configDigest === undefined
-              ? 'No configuration applied'
-              : `Digest ${project.configDigest.slice(0, 12)}…`
-          }
-          label="Latest revision"
-          value={
-            project.latestRevision === undefined
-              ? '—'
-              : `r${project.latestRevision}`
-          }
-        />
-        {subscription ? (
-          <MetricCard
-            label="Subscription"
-            value={subscription.tasksPerDay + ' tasks/day'}
-            detail={
-              subscription.attemptsPerTask +
-              ' attempts per task · ' +
-              subscription.minutesPerAttempt +
-              ' min each'
-            }
-          />
-        ) : (
-          <MetricCard
-            detail={
-              project.dailyBudgetMicrodollars === undefined
-                ? 'Not configured'
-                : `${formatBudgetMicrodollars(project.dailyBudgetMicrodollars)} daily cap`
-            }
-            label="Budget"
-            value={
-              project.workflowBudgetMicrodollars === undefined
-                ? '—'
-                : formatBudgetMicrodollars(project.workflowBudgetMicrodollars)
-            }
-          />
-        )}
-      </section>
-      <section aria-labelledby="project-provenance">
-        <div className="section-heading">
-          <h2 id="project-provenance">Provenance</h2>
-        </div>
-        <dl className="project-provenance-list">
-          <div>
-            <dt>Project id</dt>
-            <dd>
-              <code>{project.id}</code>
-            </dd>
-          </div>
-          <div>
-            <dt>Binding</dt>
-            <dd>{project.binding}</dd>
-          </div>
-          {project.source === undefined ? null : (
-            <div>
-              <dt>Source</dt>
-              <dd>{project.source.location}</dd>
-            </div>
-          )}
-          <div>
-            <dt>Updated</dt>
-            <dd>{formatDisplayDate(project.updatedAt, timeZone)}</dd>
-          </div>
-          <div>
-            <dt>Last run</dt>
-            <dd>
-              {project.lastRunStatus === undefined ? (
-                'No runs yet'
-              ) : (
-                <>
-                  <RunStatusBadge status={project.lastRunStatus} />
-                  {project.lastRunAt === undefined
-                    ? null
-                    : ` · ${formatDisplayDate(project.lastRunAt, timeZone)}`}
-                </>
-              )}
-            </dd>
-          </div>
-        </dl>
-      </section>
-      <section aria-labelledby="project-commits">
-        <div className="section-heading">
-          <h2 id="project-commits">Commit history</h2>
-        </div>
-        {project.source === undefined ? (
-          <div className="source-less-project">
-            <p>
-              This project has no imported repository source, so live commit
-              history is not available yet.
-            </p>
-            <ImportProjectDialog
-              localPickerAvailable={isLocalDirectoryPickerAvailable()}
-              triggerLabel="Import source"
-            />
-          </div>
-        ) : (
-          <CommitFeed
-            defaultBranch={project.source.defaultBranch}
-            projectId={project.id}
-            timeZone={timeZone}
-          />
-        )}
-      </section>
-      <section aria-labelledby="project-backlogs">
-        <div className="section-heading">
-          <h2 id="project-backlogs">Backlogs</h2>
-          {project.latestRevision === undefined ? null : (
+      {backlogs.length === 0 ? (
+        configured && (
+          <div className="project-actions">
             <CreateBacklogForm projectId={project.id} />
-          )}
-        </div>
-        {backlogs.length === 0 ? (
-          <EmptyState title="No backlogs yet">
-            A backlog runs an ordered list of features one at a time, each
-            building on the last.
-          </EmptyState>
-        ) : (
-          backlogs.map((backlog) => {
+          </div>
+        )
+      ) : (
+        <section aria-labelledby="project-backlogs">
+          <div className="section-heading">
+            <h2 id="project-backlogs">Backlogs</h2>
+            {project.latestRevision === undefined ? null : (
+              <CreateBacklogForm projectId={project.id} />
+            )}
+          </div>
+          {orderedBacklogs.map((backlog) => {
             const planned = isAlphaBacklog(backlog.id);
             const view = backlogView(backlog, { waitingRunIds });
             return (
@@ -388,27 +312,93 @@ export default async function ProjectDetailPage({
                 </ol>
               </article>
             );
-          })
-        )}
-      </section>
-      <section aria-labelledby="project-runs">
-        <div className="section-heading">
-          <h2 id="project-runs">Recent runs</h2>
-          <a href={`/runs?projectId=${encodeURIComponent(project.id)}`}>
-            View all
-          </a>
-        </div>
-        {project.recentRuns.length === 0 ? (
-          <EmptyState title="No runs yet">
-            {project.latestRevision ? (
-              'Start a feature above to see activity here.'
-            ) : (
-              <a href={setup}>
-                Configure local execution to start your first feature.
-              </a>
+          })}
+        </section>
+      )}
+      <details className="project-disclosure">
+        <summary>Project details</summary>
+        <dl className="project-provenance-list">
+          {location && (
+            <div>
+              <dt>Repository</dt>
+              <dd>
+                <code>{location}</code>{' '}
+                <CopyLogButton
+                  text={location}
+                  label="Copy repository location"
+                />
+              </dd>
+            </div>
+          )}
+          {project.source &&
+            project.binding !== location &&
+            project.binding !== project.name && (
+              <div>
+                <dt>Configuration binding</dt>
+                <dd>{project.binding}</dd>
+              </div>
             )}
-          </EmptyState>
-        ) : (
+          <div>
+            <dt>Project ID</dt>
+            <dd>
+              <code>{project.id}</code>
+            </dd>
+          </div>
+          {configured && (
+            <div>
+              <dt>Configuration</dt>
+              <dd>
+                r{project.latestRevision}{' '}
+                {project.configDigest && <code>{project.configDigest}</code>}
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Activity</dt>
+            <dd>{runCountLabel}</dd>
+          </div>
+          <div>
+            <dt>Updated</dt>
+            <dd>{formatDisplayDate(project.updatedAt, timeZone)}</dd>
+          </div>
+          <div>
+            <dt>Last run</dt>
+            <dd>
+              {project.lastRunStatus === undefined ? (
+                'No runs yet'
+              ) : (
+                <>
+                  <RunStatusBadge status={project.lastRunStatus} />
+                  {project.lastRunAt === undefined
+                    ? null
+                    : ` · ${formatDisplayDate(project.lastRunAt, timeZone)}`}
+                </>
+              )}
+            </dd>
+          </div>
+        </dl>
+        {!project.source && (
+          <ImportProjectDialog
+            localPickerAvailable={isLocalDirectoryPickerAvailable()}
+            triggerLabel="Import source"
+          />
+        )}
+      </details>
+      {project.source && (
+        <CommitHistory
+          defaultBranch={project.source.defaultBranch}
+          projectId={project.id}
+          timeZone={timeZone}
+        />
+      )}
+      {project.recentRuns.length > 0 && (
+        <section aria-labelledby="project-runs">
+          <div className="section-heading">
+            <h2 id="project-runs">Recent runs</h2>
+            <a href={`/runs?projectId=${encodeURIComponent(project.id)}`}>
+              View all
+            </a>
+          </div>
           <ul className="run-list">
             {project.recentRuns.map((run) => (
               <li key={run.id}>
@@ -430,8 +420,8 @@ export default async function ProjectDetailPage({
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }

@@ -88,6 +88,6 @@ describe('local setup entry points', () => {
       <StartRunForm configured={false} projectId="demo" />,
     );
     expect(html).toContain('/setup?projectId=demo');
-    expect(html).toContain('Set up this project');
+    expect(html).toContain('Configure local execution');
   });
 });

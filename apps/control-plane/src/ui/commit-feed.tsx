@@ -1,6 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import type { CommitPage, CommitSummary } from '@agentos/core';
 
@@ -129,5 +135,21 @@ export function CommitFeed({
         </Button>
       )}
     </div>
+  );
+}
+
+// Defer repository access until requested. Keep loaded pages when reopening.
+export function CommitHistory(props: ComponentProps<typeof CommitFeed>) {
+  const [requested, setRequested] = useState(false);
+  return (
+    <details
+      className="project-disclosure"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setRequested(true);
+      }}
+    >
+      <summary>Commit history</summary>
+      {requested && <CommitFeed {...props} />}
+    </details>
   );
 }

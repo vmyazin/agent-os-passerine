@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type {
   InboxApprovalItem,
@@ -9,6 +9,7 @@ import type {
   RunNotificationProjection,
 } from '../application/control-plane-service';
 import {
+  approvalScopeLabel,
   createInboxConversation,
   createInboxItems,
   formatRelativeTime,
@@ -63,30 +64,41 @@ function ApprovalScopeSummary({
   readonly approval: InboxApprovalItem;
 }) {
   const summary = approval.summary;
-  if (summary === undefined)
-    return <p className="inbox-message-copy">{approval.scopePreview}</p>;
-  const decided = approval.status !== 'pending';
+  const requirements = new Set(
+    summary?.requirements?.map((text) => text.trim()).filter(Boolean),
+  );
+  const criteria = new Set(
+    summary?.criteria
+      ?.map((c) => c.description.trim())
+      .filter((text) => text && !requirements.has(text)),
+  );
+  if (!requirements.size && !criteria.size && !summary?.acceptanceTests?.length)
+    return <p className="inbox-message-copy">{approvalScopeLabel(approval)}</p>;
   return (
-    <div className="inbox-message-copy">
-      <p>
-        The specification agent scoped
-        {summary.title === undefined ? (
-          ' this feature'
-        ) : (
-          <>
-            {' '}
-            <strong>{summary.title}</strong>
-          </>
-        )}
-        {decided
-          ? '. This was the reviewed scope.'
-          : '. Approving lets implementation start; rejecting ends the run.'}
-      </p>
-      {summary.acceptanceTests === undefined ? null : (
-        <>
-          <p>
-            <strong>It is done when these tests pass:</strong>
-          </p>
+    <div className="inbox-message-copy approval-scope">
+      {requirements.size > 0 && (
+        <div>
+          <strong>Requirements</strong>
+          <ul>
+            {[...requirements].map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {criteria.size > 0 && (
+        <div>
+          <strong>Success criteria</strong>
+          <ul>
+            {[...criteria].map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!!summary?.acceptanceTests?.length && (
+        <details className="inbox-evidence">
+          <summary>Inspect acceptance tests</summary>
           {summary.acceptanceTests.map((file) => (
             <div className="inbox-acceptance-test" key={file.path}>
               <p>
@@ -95,31 +107,7 @@ function ApprovalScopeSummary({
               <pre className="inbox-acceptance-test-body">{file.content}</pre>
             </div>
           ))}
-        </>
-      )}
-      {summary.requirements === undefined ? null : (
-        <>
-          <p>
-            <strong>It will build:</strong>
-          </p>
-          <ul>
-            {summary.requirements.map((requirement, index) => (
-              <li key={index}>{requirement}</li>
-            ))}
-          </ul>
-        </>
-      )}
-      {summary.criteria === undefined ? null : (
-        <>
-          <p>
-            <strong>It counts as done when:</strong>
-          </p>
-          <ul>
-            {summary.criteria.map((criterion) => (
-              <li key={criterion.id}>{criterion.description}</li>
-            ))}
-          </ul>
-        </>
+        </details>
       )}
     </div>
   );
@@ -175,7 +163,7 @@ function ApprovalMessage({
               'This request expired before a decision was made.'
             )}
           </p>
-          <p>{approval.scopePreview}</p>
+          {!summary && <p>{approvalScopeLabel(approval)}</p>}
         </div>
       ) : (
         <ApprovalScopeSummary approval={approval} />
@@ -195,21 +183,34 @@ function ApprovalMessage({
               <code>{approval.scopeHash}</code>
             </dd>
           </div>
-          <div>
-            <dt>Expires</dt>
-            <dd>
-              <time dateTime={approval.expiresAt}>
-                {formatReceived(approval.expiresAt, timeZone)}
-              </time>
-            </dd>
-          </div>
+          {decided && (
+            <div>
+              <dt>Expires</dt>
+              <dd>
+                <time dateTime={approval.expiresAt}>
+                  {formatReceived(approval.expiresAt, timeZone)}
+                </time>
+              </dd>
+            </div>
+          )}
         </dl>
       </details>
       {decided ? null : (
-        <ApprovalActions
-          approvalId={approval.id}
-          scopeHash={approval.scopeHash}
-        />
+        <div className="approval-decision">
+          {approval.scopePreview === 'feature-spec-and-dod' && (
+            <p>Approving starts implementation. Rejecting ends the run.</p>
+          )}
+          <small>
+            Expires{' '}
+            <time dateTime={approval.expiresAt}>
+              {formatReceived(approval.expiresAt, timeZone)}
+            </time>
+          </small>
+          <ApprovalActions
+            approvalId={approval.id}
+            scopeHash={approval.scopeHash}
+          />
+        </div>
       )}
     </>
   );
@@ -422,6 +423,22 @@ export function InboxView({
     initialRunId === undefined
       ? undefined
       : inboxItemForRun(items, initialRunId);
+  const [reading, setReading] = useState(!!linkedItem);
+  const back = useRef<HTMLButtonElement>(null);
+  const queue = useRef<HTMLElement>(null);
+  function select(key: string) {
+    setSelectedKey(key);
+    setReading(true);
+    requestAnimationFrame(() => back.current?.focus());
+  }
+  function showQueue() {
+    setReading(false);
+    requestAnimationFrame(() =>
+      queue.current
+        ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+        ?.focus(),
+    );
+  }
   const [selectedKey, setSelectedKey] = useState(
     (linkedItem ?? attention[0] ?? items[0])?.key,
   );
@@ -449,12 +466,12 @@ export function InboxView({
 
   return (
     <section className="mailbox" aria-label="Inbox mailbox">
-      <div className="mailbox-layout">
-        <aside className="inbox-queue" aria-label="Agent requests">
+      <div className="mailbox-layout" data-reading={reading}>
+        <aside ref={queue} className="inbox-queue" aria-label="Agent requests">
           <QueueSection
             items={attention}
             now={now}
-            onSelect={setSelectedKey}
+            onSelect={select}
             selectedKey={selected.key}
             timeZone={timeZone}
             title="Needs you"
@@ -462,7 +479,7 @@ export function InboxView({
           <QueueSection
             items={history}
             now={now}
-            onSelect={setSelectedKey}
+            onSelect={select}
             selectedKey={selected.key}
             timeZone={timeZone}
             title={attention.length > 0 ? 'Everything else' : 'History'}
@@ -470,6 +487,14 @@ export function InboxView({
         </aside>
 
         <article className="inbox-reading-pane" aria-label="Selected request">
+          <button
+            type="button"
+            ref={back}
+            className="inbox-back"
+            onClick={showQueue}
+          >
+            ← Back to list
+          </button>
           <header className="inbox-message-header">
             <div className="inbox-correspondent">
               <RequestMarker item={selected} />
@@ -492,7 +517,7 @@ export function InboxView({
             </span>
             <h2>{inboxItemSubject(selected)}</h2>
           </div>
-          <div className="inbox-message-content">
+          <div className="inbox-message-content" key={selected.key}>
             {selected.kind === 'approval' ? (
               <ApprovalMessage
                 approval={selected.approval}

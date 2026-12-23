@@ -3633,8 +3633,17 @@ export class ControlPlaneService {
       async (approval): Promise<InboxApprovalItem> => {
         const projected = projectApproval(approval, now);
         const projectName = projectNames.get(runProjects.get(approval.runId)!);
-        const base =
-          projectName === undefined ? projected : { ...projected, projectName };
+        // A missing or expired artifact must not erase the feature name. Use
+        // the already-loaded run and the same redaction as the full summary.
+        const title =
+          projected.scopePreview === 'feature-spec-and-dod'
+            ? safeString(record(byId.get(approval.runId)?.input), 'title')
+            : undefined;
+        const base = {
+          ...projected,
+          ...(projectName === undefined ? {} : { projectName }),
+          ...(title === undefined ? {} : { summary: { title } }),
+        };
         if (projected.status === 'consumed') {
           const rejected =
             safeString(record(byId.get(approval.runId)?.output), 'status') ===

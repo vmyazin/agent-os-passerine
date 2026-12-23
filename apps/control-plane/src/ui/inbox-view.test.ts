@@ -72,6 +72,24 @@ describe('inbox view model', () => {
     );
   });
 
+  it('uses the feature title and requirement in the approval queue', () => {
+    const [item] = createInboxItems(
+      [
+        {
+          ...approval,
+          scopePreview: 'feature-spec-and-dod',
+          summary: {
+            title: 'Add CSV export',
+            requirements: ['Download a CSV'],
+          },
+        },
+      ],
+      [],
+    );
+    expect(inboxItemSubject(item!)).toBe('Add CSV export');
+    expect(inboxItemPreview(item!)).toBe('Download a CSV');
+  });
+
   it('labels a completed question as replied in the queue', () => {
     const [item] = createInboxItems(
       [],

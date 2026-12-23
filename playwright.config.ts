@@ -13,6 +13,9 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   webServer: {
     env: {
+      // The seed stores immutable test bodies here. Each memory server starts with a fresh manifest.
+      AGENTOS_LOCAL_STATE_DIR:
+        process.cwd() + '/.turbo/e2e-state-' + process.pid,
       AGENTOS_LOCAL_WORKSPACES_ROOT: process.cwd() + '/.turbo/e2e-workspaces',
       AGENTOS_TRUSTED_TEST_COMMANDS_JSON: JSON.stringify({
         'node --test': { executable: 'node', arguments: ['--test'] },

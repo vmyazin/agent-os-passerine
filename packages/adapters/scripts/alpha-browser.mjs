@@ -136,7 +136,7 @@ export async function alphaBrowser({ root, env, repo }) {
     return page.url().split('/projects/')[1];
   }
   async function draft(text) {
-    await button('Start from a brief').click();
+    await button('Plan from a brief').click();
     await field('Project brief').fill(text);
     await action('Save draft');
     await generate();
@@ -253,7 +253,7 @@ export async function alphaBrowser({ root, env, repo }) {
     );
     const hold = join(root, 'hold-planning');
     writeFileSync(hold, '');
-    await button('Start from a brief').click();
+    await button('Plan from a brief').click();
     await field('Project brief').fill(
       'Create invoices for a client, calculate totals and mark them paid. Exclude PDF export and online payments.',
     );
@@ -322,16 +322,25 @@ export async function alphaBrowser({ root, env, repo }) {
     const proposal = await current(id);
     const details = await page.locator('#alpha').innerText();
     for (const expected of [
-      '30.00',
+      'Sample Studio',
+      'Can edit index.html',
       'PDF export',
       '2 ordered tasks',
       'ChatGPT subscription',
       'node --test',
       'one attempt per task',
       'expires',
-      proposal.source.sha,
     ])
       assert.ok(details.includes(expected), expected);
+    assert.ok(!details.includes(proposal.source.sha));
+    assert.equal(details.split('one attempt per task').length, 2);
+    await page.getByText('Project brief and planning details').click();
+    await page.getByText(proposal.source.sha, { exact: true }).waitFor();
+    await page.getByText('Test steps', { exact: true }).first().click();
+    await page
+      .getByText(/Expect Outstanding to show .*30.00/)
+      .first()
+      .waitFor();
     await page.getByText('Inspect 2 ordered tasks', { exact: false }).click();
     await page.getByText('index.html', { exact: true }).first().waitFor();
     await action('Approve and start');
@@ -410,6 +419,9 @@ export async function alphaBrowser({ root, env, repo }) {
     console.log('Invoice alpha accepted', delivery.finalSha);
 
     await page.goto('/projects/' + id);
+    await button('Add a feature').waitFor();
+    assert.equal(await page.locator('#alpha img').count(), 0);
+    await page.getByText('Preview, evidence and scope changes').click();
     await page.getByText('Request a scope change', { exact: true }).click();
     await field('What should change in this alpha?').fill(
       'Change the title to Studio invoice',
@@ -444,7 +456,7 @@ export async function alphaBrowser({ root, env, repo }) {
     await button('Import and open project').click();
     await page.waitForURL('**/projects/*');
     const imported = page.url().split('/projects/')[1];
-    await button('Start from a brief').click();
+    await button('Plan from a brief').click();
     const taskStart = Date.now();
     await field('Project brief').fill(
       'Add a way to show only unfinished tasks in this local task list. Keep the original list and completion behavior.',

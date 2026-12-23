@@ -1,9 +1,9 @@
 // src/ui/start-run-form.tsx
 'use client';
 
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
-import { Button } from './button';
+import { Button, ButtonLink } from './button';
 
 /**
  * Starting work from the project that will own it.
@@ -20,7 +20,8 @@ export function StartRunForm({
   dailyBudgetMicrodollars,
   drift,
   baseRunId,
-  label = 'Start a run',
+  label = 'Add a feature',
+  alternative,
 }: {
   readonly projectId: string;
   readonly configured: boolean;
@@ -29,6 +30,7 @@ export function StartRunForm({
   readonly drift?: { readonly appliedSha: string; readonly headSha: string };
   readonly baseRunId?: string;
   readonly label?: string;
+  readonly alternative?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -38,13 +40,12 @@ export function StartRunForm({
 
   if (!configured)
     return (
-      <p className="start-run-unconfigured">
-        Review the workspace, agent, budget and test command first.{' '}
-        <a href={`/setup?projectId=${encodeURIComponent(projectId)}`}>
-          Set up this project
-        </a>
-        .
-      </p>
+      <div className="project-actions">
+        <ButtonLink href={`/setup?projectId=${encodeURIComponent(projectId)}`}>
+          Configure local execution
+        </ButtonLink>
+        {alternative}
+      </div>
     );
 
   const submit = async () => {
@@ -94,7 +95,13 @@ export function StartRunForm({
   const dailyCap = money(dailyBudgetMicrodollars);
   const ready = title.trim() !== '' && description.trim() !== '';
 
-  if (!open) return <Button onClick={() => setOpen(true)}>{label}</Button>;
+  if (!open)
+    return (
+      <div className="project-actions">
+        <Button onClick={() => setOpen(true)}>{label}</Button>
+        {alternative}
+      </div>
+    );
 
   return (
     <div className="start-run-form">

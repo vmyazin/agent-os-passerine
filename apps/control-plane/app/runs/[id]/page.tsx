@@ -93,8 +93,24 @@ export default async function RunPage({
     updatedAt: run.updatedAt,
     now,
   });
+  const steps = (
+    <section aria-labelledby="steps-title">
+      <h2 id="steps-title">Steps</h2>
+      {run.steps.length === 0 ? (
+        <EmptyState
+          title={awaitingDispatch ? 'Never started' : 'No steps recorded'}
+        >
+          {awaitingDispatch
+            ? 'No worker claimed this run, so no step ever ran.'
+            : 'Step state will appear as the run progresses.'}
+        </EmptyState>
+      ) : (
+        <RunStepTimeline steps={run.steps} timeZone={timeZone} />
+      )}
+    </section>
+  );
   return (
-    <div className="page-stack">
+    <div className="page-stack run-page">
       <section className="page-heading" aria-labelledby="run-title">
         <p className="eyebrow">{run.pipeline} run</p>
         <h1 id="run-title">{run.input?.title ?? run.id}</h1>
@@ -149,7 +165,9 @@ export default async function RunPage({
                   <ResumeRunAction runId={run.id} />
                 </>
               ) : null}
-              <RestartRunAction runId={run.id} />
+              {run.status !== 'succeeded' && (
+                <RestartRunAction runId={run.id} />
+              )}
             </>
           ) : null
         ) : (
@@ -230,32 +248,75 @@ export default async function RunPage({
       {awaitingDispatch ? (
         <ResumeRunAction runId={run.id} label="Retry" />
       ) : null}
-      {/* Progressive disclosure for machine-oriented evidence: these pin what
-          the run was bound to and are read when something needs proving, not
-          while watching it work. */}
-      <details className="run-provenance">
-        <summary>Provenance</summary>
-        <dl className="metadata">
-          <div>
-            <dt>Repository SHA</dt>
-            <dd>
-              <code>{run.repositorySha || 'Not recorded'}</code>
-            </dd>
-          </div>
-          <div>
-            <dt>Config digest</dt>
-            <dd>
-              <code>{run.configDigest || 'Not recorded'}</code>
-            </dd>
-          </div>
-          <div>
-            <dt>Policy digest</dt>
-            <dd>
-              <code>{run.policyDigest || 'Not recorded'}</code>
-            </dd>
-          </div>
-        </dl>
-      </details>
+      {run.outcome === undefined ? null : (
+        <section aria-labelledby="outcome-title">
+          <h2 id="outcome-title">Outcome</h2>
+          {review === undefined || review.findings.length === 0 ? null : (
+            <>
+              <p>
+                {review.decision === 'changes_requested'
+                  ? 'Review notes. The reviewer would have asked for changes; verification passed, so this is published and these are for you to weigh before merging:'
+                  : 'Review notes:'}
+              </p>
+              <ul>
+                {review.findings.map((finding: string) => (
+                  <li key={finding}>{finding}</li>
+                ))}
+              </ul>
+              <p className="dispatch-remedy">
+                Findings come from the reviewing model and can be wrong about
+                working code.
+              </p>
+            </>
+          )}
+          {run.outcome.draftPullRequestUrl === undefined ? null : (
+            <p>
+              <a href={run.outcome.draftPullRequestUrl}>Draft pull request</a>
+            </p>
+          )}
+          {run.outcome.localBranch === undefined ? null : (
+            <div>
+              <p>
+                Local branch <code>{run.outcome.localBranch}</code>
+              </p>
+              <details>
+                <summary>Inspect local branch</summary>
+                {run.outcome.localRepositoryUrl && (
+                  <p>
+                    <code>{run.outcome.localRepositoryUrl}</code>
+                  </p>
+                )}
+                <code>git log {run.outcome.localBranch}</code>
+              </details>
+            </div>
+          )}
+          {criteria.length > 0 && (
+            <div>
+              <strong>Passed checks</strong>
+              <ul>
+                {criteria.map((criterion) => (
+                  <li key={criterion.id}>{criterion.description}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {run.status === 'succeeded' &&
+          run.outcome.localBranch !== undefined &&
+          run.outcome.localRepositoryUrl !== undefined &&
+          isRunPreviewAvailable() ? (
+            <>
+              <p>
+                Preview checks out this branch in a scratch worktree and runs
+                the delivered code on this machine.
+              </p>
+              <PreviewRunAction
+                runId={run.id}
+                suggestedPaths={pathsNamedBy(run.input?.description)}
+              />
+            </>
+          ) : null}
+        </section>
+      )}
       {run.goal === undefined ? null : (
         <section aria-labelledby="goal-title">
           <h2 id="goal-title">Bounded goal progress</h2>
@@ -296,20 +357,6 @@ export default async function RunPage({
           )}
         </section>
       )}
-      <section aria-labelledby="steps-title">
-        <h2 id="steps-title">Steps</h2>
-        {run.steps.length === 0 ? (
-          <EmptyState
-            title={awaitingDispatch ? 'Never started' : 'No steps recorded'}
-          >
-            {awaitingDispatch
-              ? 'No worker claimed this run, so no step ever ran.'
-              : 'Step state will appear as the run progresses.'}
-          </EmptyState>
-        ) : (
-          <RunStepTimeline steps={run.steps} timeZone={timeZone} />
-        )}
-      </section>
       {run.status !== 'succeeded' || run.pipeline !== 'feature' ? null : (
         <section aria-labelledby="follow-up-title">
           <h2 id="follow-up-title">Build on this</h2>
@@ -324,9 +371,8 @@ export default async function RunPage({
             <>
               <p>
                 A follow-up starts from{' '}
-                <code>{run.outcome.publishedCommitSha.slice(0, 12)}</code> on{' '}
-                <code>{run.outcome.publishedBranch}</code>, so it sees this
-                run&apos;s work without waiting for you to merge.
+                <code>{run.outcome.publishedCommitSha.slice(0, 12)}</code>. You
+                can continue before merging.
               </p>
               <StartRunForm
                 baseRunId={run.id}
@@ -352,84 +398,46 @@ export default async function RunPage({
           </p>
         </section>
       )}
-      {run.outcome === undefined ? null : (
-        <section aria-labelledby="outcome-title">
-          <h2 id="outcome-title">Outcome</h2>
-          {review === undefined || review.findings.length === 0 ? null : (
-            <>
-              <p>
-                {review.decision === 'changes_requested'
-                  ? 'Review notes. The reviewer would have asked for changes; verification passed, so this is published and these are for you to weigh before merging:'
-                  : 'Review notes:'}
-              </p>
-              <ul>
-                {review.findings.map((finding: string) => (
-                  <li key={finding}>{finding}</li>
-                ))}
-              </ul>
-              <p className="dispatch-remedy">
-                Findings come from the reviewing model and can be wrong about
-                working code.
-              </p>
-            </>
+      {run.status === 'succeeded' ? (
+        <details className="run-provenance">
+          <summary>Run details and logs</summary>
+          {steps}
+          {(run.pipeline === 'feature' || run.pipeline === 'goal') && (
+            <RestartRunAction runId={run.id} />
           )}
-          {run.outcome.draftPullRequestUrl === undefined ? null : (
-            <p>
-              <a href={run.outcome.draftPullRequestUrl}>Draft pull request</a>
-            </p>
-          )}
-          {run.outcome.localBranch === undefined ? null : (
-            <p>
-              Local branch <code>{run.outcome.localBranch}</code>
-              {run.outcome.localRepositoryUrl === undefined ? null : (
-                <>
-                  {' '}
-                  in <code>{run.outcome.localRepositoryUrl}</code>
-                </>
-              )}
-              {' — inspect with '}
-              <code>git log {run.outcome.localBranch}</code>
-            </p>
-          )}
-          {run.status === 'succeeded' &&
-          run.outcome.localBranch !== undefined &&
-          run.outcome.localRepositoryUrl !== undefined &&
-          isRunPreviewAvailable() ? (
-            <>
-              <p>
-                Preview it: this checks the branch out in a scratch worktree and
-                runs the delivered code on this machine.
-              </p>
-              {criteria.length === 0 ? null : (
-                <>
-                  <p>
-                    How to smoke test it. These are the acceptance criteria the
-                    specifier froze before implementation, and each one already
-                    passed in sealed verification; this is you seeing it with
-                    your own eyes.
-                  </p>
-                  <ol>
-                    {criteria.map((criterion) => (
-                      <li key={criterion.id}>{criterion.description}</li>
-                    ))}
-                  </ol>
-                </>
-              )}
-              <PreviewRunAction
-                runId={run.id}
-                suggestedPaths={pathsNamedBy(run.input?.description)}
-              />
-            </>
-          ) : null}
-        </section>
+        </details>
+      ) : (
+        steps
       )}
-      <section aria-labelledby="timeline-title">
-        <h2 id="timeline-title">Sanitized timeline</h2>
-        {run.timeline.length === 0 ? (
-          <EmptyState title="No events recorded">
-            Safe operational events will appear here.
-          </EmptyState>
-        ) : (
+      {/* Progressive disclosure for machine-oriented evidence: these pin what
+          the run was bound to and are read when something needs proving, not
+          while watching it work. */}
+      <details className="run-provenance">
+        <summary>Provenance</summary>
+        <dl className="metadata">
+          <div>
+            <dt>Repository SHA</dt>
+            <dd>
+              <code>{run.repositorySha || 'Not recorded'}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>Config digest</dt>
+            <dd>
+              <code>{run.configDigest || 'Not recorded'}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>Policy digest</dt>
+            <dd>
+              <code>{run.policyDigest || 'Not recorded'}</code>
+            </dd>
+          </div>
+        </dl>
+      </details>
+      {run.timeline.length > 0 && (
+        <details className="run-provenance">
+          <summary>Sanitized timeline</summary>
           <ol className="timeline">
             {run.timeline.map((event) => (
               <li key={event.eventId}>
@@ -440,8 +448,8 @@ export default async function RunPage({
               </li>
             ))}
           </ol>
-        )}
-      </section>
+        </details>
+      )}
     </div>
   );
 }

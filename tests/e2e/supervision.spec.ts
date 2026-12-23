@@ -187,6 +187,30 @@ test('local setup requires explicit consent, then an operator can grant and with
     );
   }
   await open.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const feature = page.getByRole('button', { name: 'Add a feature' });
+  const plan = page.getByRole('button', { name: 'Plan from a brief' });
+  await expect(feature).toBeInViewport();
+  await expect(plan).toBeInViewport();
+  const viewport = page.locator('.app-content-scroll').first();
+  expect(await viewport.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+    0,
+  );
+  await feature.click();
+  await expect(plan).toBeHidden();
+  await expect(page.getByLabel('What should it build?')).toBeVisible();
+  expect(await viewport.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+    0,
+  );
+  await page
+    .locator('.start-run-form')
+    .getByRole('button', { name: 'Cancel' })
+    .click();
+  await plan.click();
+  await expect(feature).toBeHidden();
+  await page.locator('#alpha').getByRole('button', { name: 'Cancel' }).click();
+  await expect(feature).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByText('Create a backlog', { exact: true }).click();
   await page.getByLabel('Backlog title').fill('Visual fixes');
   await page.getByLabel('Item 1 title').fill('Increase heading size');

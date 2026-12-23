@@ -190,30 +190,24 @@ export function RunStepTimeline({
         },
         createElement(
           'details',
-          { className: 'run-step' },
+          { className: 'run-step', open: step.status === 'failed' },
           createElement(
             'summary',
             { className: 'run-step-summary' },
             createElement(
               'span',
               { className: 'run-step-heading' },
-              // The heading stacks the name over the latest note, so the
-              // name and its copy control share a row of their own.
               createElement(
-                'span',
+                'strong',
                 { className: 'run-step-name' },
-                createElement('strong', null, step.stepKey),
-                // Beside the name it belongs to, so it is obvious which log
-                // gets copied even when several steps are on screen.
-                createElement(CopyLogButton, {
-                  key: 'copy',
-                  // Retried steps repeat the name, so the attempt is part of
-                  // the accessible name that tells the two controls apart.
-                  label: `Copy the ${step.stepKey} log, attempt ${String(step.attempt)}`,
-                  text: stepLogText(step, timeZone),
-                }),
+                step.stepKey,
               ),
-              createElement('span', { className: 'run-step-current' }, latest),
+              running &&
+                createElement(
+                  'span',
+                  { className: 'run-step-current' },
+                  latest,
+                ),
             ),
             createElement(
               'span',
@@ -228,6 +222,13 @@ export function RunStepTimeline({
                 : createElement('code', null, step.model),
             ),
           ),
+          createElement(CopyLogButton, {
+            key: 'copy',
+            // Retried steps repeat the name, so the attempt is part of
+            // the accessible name that tells the two controls apart.
+            label: `Copy the ${step.stepKey} log, attempt ${String(step.attempt)}`,
+            text: stepLogText(step, timeZone),
+          }),
           events,
         ),
       );

@@ -37,7 +37,7 @@ test('a brief is a durable draft and a stale tab cannot edit it', async ({
   await page.goto('/api/health');
   await page.evaluate(() => fetch('/api/test/seed', { method: 'POST' }));
   await page.goto('/projects/e2e-project');
-  await page.getByRole('button', { name: 'Start from a brief' }).click();
+  await page.getByRole('button', { name: 'Plan from a brief' }).click();
   await page
     .getByLabel('Project brief')
     .fill('Track invoices and mark them paid.');
@@ -68,7 +68,7 @@ test('a brief is a durable draft and a stale tab cannot edit it', async ({
   expect(status).toBe(409);
   await page.getByRole('button', { name: 'Discard draft' }).click();
   await expect(
-    page.getByRole('button', { name: 'Start from a brief' }),
+    page.getByRole('button', { name: 'Plan from a brief' }),
   ).toBeVisible();
 });
 
@@ -142,6 +142,6 @@ test('a project question saves the selected alternative on mobile', async ({
   await expect(panel.getByRole('radio')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Discard draft' }).click();
   await expect(
-    page.getByRole('button', { name: 'Start from a brief' }),
+    page.getByRole('button', { name: 'Plan from a brief' }),
   ).toBeVisible();
 });

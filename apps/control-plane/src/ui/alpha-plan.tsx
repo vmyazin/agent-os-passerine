@@ -1,5 +1,6 @@
 'use client';
-import { useState, useSyncExternalStore } from 'react';
+import { StartRunForm } from './start-run-form';
+import { type ComponentProps, useState, useSyncExternalStore } from 'react';
 import {
   AlphaProgress,
   notifyAlphaChange,
@@ -29,8 +30,10 @@ export function PlanDetails({ plan }: { plan: AlphaPlan }) {
       </div>
       {plan.milestones.map((m, i) => (
         <div key={m.id} className="alpha-mile">
-          <p className="eyebrow">Milestone {i + 1}</p>
-          <h3>{m.title}</h3>
+          {plan.milestones.length > 1 && (
+            <p className="eyebrow">Milestone {i + 1}</p>
+          )}
+          {m.title !== plan.summary && <h3>{m.title}</h3>}
           {plan.journeys
             .filter((j) => m.journeyIds.includes(j.id))
             .map((j) => (
@@ -42,45 +45,58 @@ export function PlanDetails({ plan }: { plan: AlphaPlan }) {
                     Manual check · {j.manual.procedure} → {j.manual.expected}
                   </p>
                 ) : (
-                  <ol>
-                    {j.steps.map((s, n) => (
-                      <li key={n}>
-                        {s.action === 'click'
-                          ? 'Click ' + s.label
-                          : s.action === 'expect'
-                            ? 'Expect ' + s.label + ' to show “' + s.value + '”'
-                            : 'Enter “' + s.value + '” in ' + s.label}
-                      </li>
-                    ))}
-                  </ol>
+                  <details>
+                    <summary>Test steps</summary>
+                    <ol>
+                      {j.steps.map((s, n) => (
+                        <li key={n}>
+                          {s.action === 'click'
+                            ? 'Click ' + s.label
+                            : s.action === 'expect'
+                              ? 'Expect ' +
+                                s.label +
+                                ' to show “' +
+                                s.value +
+                                '”'
+                              : 'Enter “' + s.value + '” in ' + s.label}
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
                 )}
               </div>
             ))}
         </div>
       ))}
-      <details>
-        <summary>
-          Inspect {plan.tasks.length} ordered{' '}
-          {plan.tasks.length === 1 ? 'task' : 'tasks'} and file permissions
-        </summary>
-        {plan.tasks.map((t, i) => (
-          <div key={t.id}>
-            <strong>
-              {i + 1}. {t.title}
-            </strong>
-            <p>{t.description}</p>
-            <p>
-              <code>{t.path}</code> must contain <code>{t.contains}</code> ·{' '}
-              {t.after.length
-                ? 'After ' +
-                  t.after
-                    .map((id) => plan.tasks.find((a) => a.id === id)?.title)
-                    .join(', ')
-                : 'No prerequisites'}
-            </p>
-          </div>
-        ))}
-      </details>
+      <div className="plan-permissions">
+        <p>
+          Can edit{' '}
+          <code>{[...new Set(plan.tasks.map((t) => t.path))].join(', ')}</code>
+        </p>
+        <details>
+          <summary>
+            Inspect {plan.tasks.length} ordered{' '}
+            {plan.tasks.length === 1 ? 'task' : 'tasks'}
+          </summary>
+          {plan.tasks.map((t, i) => (
+            <div key={t.id}>
+              <strong>
+                {i + 1}. {t.title}
+              </strong>
+              <p>{t.description}</p>
+              <p>
+                <code>{t.path}</code> must contain <code>{t.contains}</code> ·{' '}
+                {t.after.length
+                  ? 'After ' +
+                    t.after
+                      .map((id) => plan.tasks.find((a) => a.id === id)?.title)
+                      .join(', ')
+                  : 'No prerequisites'}
+              </p>
+            </div>
+          ))}
+        </details>
+      </div>
     </div>
   );
 }
@@ -110,6 +126,7 @@ const pendingActions = {
   decline: ['Restoring the previous plan', 'Declining the proposed change.', 1],
 } as const;
 export function AlphaPanel({
+  feature,
   progress,
   projectId,
   record,
@@ -119,6 +136,10 @@ export function AlphaPanel({
   available,
   timeZone,
 }: {
+  feature: Omit<
+    ComponentProps<typeof StartRunForm>,
+    'projectId' | 'label' | 'alternative' | 'baseRunId'
+  >;
   projectId: string;
   progress: AlphaProgressState | null;
   record: AlphaRecord | null;
@@ -135,6 +156,7 @@ export function AlphaPanel({
   );
   const current = record?.status === 'discarded' ? null : record;
   const [open, setOpen] = useState(!!current);
+  const [expanded, setExpanded] = useState(false);
   const [brief, setBrief] = useState(current?.brief ?? '');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState<AlphaProgressState | null>(null);
@@ -147,7 +169,11 @@ export function AlphaPanel({
   );
   const [error, setError] = useState('');
   const changed = brief.trim() !== current?.brief;
-  const display = busy ?? (current && !changed ? progress : null);
+  // AlphaReview presents the missing-evidence error in place of a stale ready status.
+  const missingEvidence =
+    !evidence && (current?.status === 'ready' || current?.status === 'manual');
+  const display =
+    busy ?? (current && !changed && !missingEvidence ? progress : null);
   async function send(action: keyof typeof pendingActions, extra: object = {}) {
     if (busy) return;
     const [title, detail, stage] = pendingActions[action];
@@ -306,6 +332,19 @@ export function AlphaPanel({
             </div>
           </details>
         </div>
+      ) : status === 'proposal' ? (
+        <details className="alpha-context">
+          <summary>
+            <ChevronRightIcon />
+            Project brief and planning details
+          </summary>
+          <div className="alpha-details">
+            {context}
+            {usage}
+            {current?.source && <code>{current.source.sha}</code>}
+            {discard}
+          </div>
+        </details>
       ) : (
         context
       )}
@@ -343,63 +382,88 @@ export function AlphaPanel({
             </Button>
           </>
         )}
-      {!question && usage}
+      {!question && status !== 'proposal' && usage}
       {!changed && current?.plan && current.source && (
         <>
           <PlanDetails plan={current.plan} />
-          <p>
-            Codex · ChatGPT subscription · quota unknown · baseline passed ·{' '}
-            {current.source.command} · one attempt per task
-          </p>
-          <p>
-            {current.source.parentBranch ?? current.source.branch} ·{' '}
-            <code>{current.source.sha}</code>
-          </p>
-          <p>
-            One attempt per task ·{' '}
-            {current.source.subscription && (
-              <>
-                {' '}
-                {current.source.subscription.tasksPerDay} tasks per UTC day ·{' '}
-                {current.source.subscription.minutesPerAttempt} minutes per
-                attempt ·{' '}
-              </>
-            )}{' '}
-            expires{' '}
-            {current.expiresAt &&
-              new Intl.DateTimeFormat('en', {
-                timeZone,
-                dateStyle: 'medium',
-                timeStyle: 'long',
-              }).format(new Date(current.expiresAt))}
-          </p>
+          <div className="approval-terms">
+            <p>
+              Codex · ChatGPT subscription · quota unknown · passed{' '}
+              <code>{current.source.command}</code> ·{' '}
+              {current.source.parentBranch ?? current.source.branch} ·{' '}
+              <code>
+                {status === 'proposal'
+                  ? current.source.sha.slice(0, 10)
+                  : current.source.sha}
+              </code>
+            </p>
+            <p>
+              Limit of one attempt per task ·{' '}
+              {current.source.subscription && (
+                <>
+                  {' '}
+                  {current.source.subscription.tasksPerDay} tasks/UTC day ·{' '}
+                  {current.source.subscription.minutesPerAttempt} min/attempt
+                  ·{' '}
+                </>
+              )}{' '}
+              expires{' '}
+              {current.expiresAt &&
+                new Intl.DateTimeFormat('en', {
+                  timeZone,
+                  dateStyle: 'medium',
+                  timeStyle: 'long',
+                }).format(new Date(current.expiresAt))}
+            </p>
+          </div>
         </>
       )}
     </div>
   );
-  if (!open)
-    return (
-      <Button disabled={!ready} onClick={() => setOpen(true)}>
-        Start from a brief
-      </Button>
-    );
-  return (
-    <section
-      className="owner-panel alpha-plan"
-      id="alpha"
-      aria-label="Alpha plan"
-    >
-      <div className="section-heading">
-        <h2>Alpha plan</h2>
-        {question && display && !busy && (
-          <span role="status" className="alpha-question-status">
-            {display.title}
-          </span>
-        )}
-        {!display && <small>{status ?? 'New brief'}</small>}
-      </div>
-      {display && (
-        <AlphaProgress progress={display} stagesOnly={!!question && !busy} />
+  const start = (
+    <StartRunForm
+      {...feature}
+      projectId={projectId}
+      label={progress?.active ? 'Start a separate run' : 'Add a feature'}
+      alternative={
+        !open && (
+          <Button
+            variant="secondary"
+            disabled={!ready}
+            onClick={() => setOpen(true)}
+          >
+            Plan from a brief
+          </Button>
+        )
+      }
+    />
+  );
+  if (!open) return start;
+
+  const accepted = current?.status === 'accepted';
+  const compact =
+    !busy &&
+    (question || status === 'proposal' || (status === 'ready' && evidence));
+  const checkCount = current?.plan?.journeys.length;
+  const panel = (
+    <>
+      {!accepted && (
+        <>
+          <div className="section-heading">
+            <h2>Alpha plan</h2>
+            {compact && display && (
+              <span role="status" className="alpha-question-status">
+                {display.title}
+              </span>
+            )}
+            {!display && !missingEvidence && (
+              <small>{status ?? 'New brief'}</small>
+            )}
+          </div>
+          {display && (
+            <AlphaProgress progress={display} stagesOnly={!!compact} />
+          )}
+        </>
       )}
       {error && <p role="alert">{error}</p>}
       <div
@@ -414,6 +478,9 @@ export function AlphaPanel({
           <details>
             <summary>Approved plan and requirements</summary>
             {planDocument}
+            {(status === 'ready' || accepted) && (
+              <a href={'#' + current.backlogId}>View backlog</a>
+            )}
           </details>
         ) : (
           planDocument
@@ -421,26 +488,30 @@ export function AlphaPanel({
         {current?.status === 'proposal' && !changed && (
           <>
             <p>
-              Approve this exact scope to start the ordered backlog. Changed
-              permissions or a failed attempt will stop automatic work. Merging
-              stays with you.
+              Approval starts these tasks in order. A failed attempt or changed
+              permissions stops work. You decide when to merge.
             </p>
-            <Button
-              disabled={!available}
-              onClick={() =>
-                send('approve', { proposalId: current.proposalId })
-              }
-            >
-              {current.replaces
-                ? 'Approve change and start'
-                : 'Approve and start'}
-            </Button>
-            <Button variant="secondary" onClick={() => send('save', { brief })}>
-              Return to draft
-            </Button>
+            <div className="project-actions">
+              <Button
+                disabled={!available}
+                onClick={() =>
+                  send('approve', { proposalId: current.proposalId })
+                }
+              >
+                {current.replaces
+                  ? 'Approve change and start'
+                  : 'Approve and start'}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => send('save', { brief })}
+              >
+                Return to draft
+              </Button>
+            </div>
           </>
         )}
-        {current?.backlogId && (
+        {current?.backlogId && status !== 'ready' && !accepted && (
           <a href={'#' + current.backlogId}>View backlog</a>
         )}
         {current &&
@@ -449,7 +520,18 @@ export function AlphaPanel({
               Pause and withdraw approval
             </Button>
           )}
-        {!question && discard}
+        {!current && (
+          <Button
+            variant="quiet"
+            onClick={() => {
+              setOpen(false);
+              setError('');
+            }}
+          >
+            Cancel
+          </Button>
+        )}
+        {!question && status !== 'proposal' && discard}
         {current &&
           !['activating', 'authorized', 'running', 'verifying'].includes(
             current.status,
@@ -461,6 +543,50 @@ export function AlphaPanel({
             />
           )}
       </div>
-    </section>
+    </>
+  );
+  return (
+    <>
+      <section
+        className="owner-panel alpha-plan"
+        data-status={status}
+        id="alpha"
+        aria-label="Alpha plan"
+      >
+        {accepted ? (
+          <>
+            <div className="section-heading">
+              <h2>{current.plan?.summary ?? current.brief}</h2>
+              <span className="alpha-accepted">Alpha accepted</span>
+            </div>
+            <p>
+              {current.finalSha && current.finalRunId && (
+                <>
+                  <a href={'/runs/' + encodeURIComponent(current.finalRunId)}>
+                    Revision {current.finalSha.slice(0, 10)}
+                  </a>{' '}
+                  ·{' '}
+                </>
+              )}
+              {evidence && checkCount
+                ? `${evidence.checks.filter((c) => c.passed).length} of ${checkCount} ${checkCount === 1 ? 'check' : 'checks'} passed`
+                : 'Evidence unavailable'}{' '}
+              · Merge and deployment remain separate.
+            </p>
+            <details
+              onToggle={(event) => {
+                if (event.currentTarget.open) setExpanded(true);
+              }}
+            >
+              <summary>Preview, evidence and scope changes</summary>
+              {expanded && <div className="alpha-details">{panel}</div>}
+            </details>
+          </>
+        ) : (
+          panel
+        )}
+      </section>
+      {(!editable || (!feature.configured && current)) && start}
+    </>
   );
 }

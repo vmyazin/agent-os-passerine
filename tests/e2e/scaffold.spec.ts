@@ -200,8 +200,25 @@ test('operator can keyboard-import a local project and browse commits', async ({
 
   await expect(page).toHaveURL(/\/projects\/project_/);
   await expect(
-    page.getByRole('heading', { level: 2, name: 'Commit history' }),
+    page.getByRole('link', { name: 'Configure local execution' }),
+  ).toHaveCount(1);
+  await expect(page.getByText('Default branch')).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByText('Project details', { exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Copy repository location' }),
   ).toBeVisible();
+  await expect(page.locator('.project-provenance-list')).toContainText(
+    repository,
+  );
+  expect(
+    await page
+      .locator('.app-content-scroll')
+      .first()
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByText('Commit history', { exact: true }).click();
   await expect(page.getByText('Default branch')).toBeVisible();
   await expect(page.locator('.commit-feed-item').first()).toBeVisible();
 
@@ -321,6 +338,12 @@ test('operator can monitor a waiting run and consume a scoped approval', async (
   ).toBeVisible();
   await expect(page.getByLabel('Agent requests')).toBeVisible();
   await expect(page.getByLabel('Selected request')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByLabel('Agent requests')).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Approve request' }),
+  ).toBeInViewport();
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByText('Review request details').click();
   await expect(page.getByText('scope_hash_42')).toBeVisible();
   await page.evaluate(() => {
@@ -406,7 +429,28 @@ test('inbox remains usable on a narrow touch viewport', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible();
   await expect(page.getByLabel('Primary navigation')).toBeVisible();
   await expect(page.getByLabel('Agent requests')).toBeVisible();
+  await expect(page.getByLabel('Selected request')).toBeHidden();
+  await page.getByRole('button', { name: /Which deployment window/ }).click();
+  await expect(page.getByLabel('Agent requests')).toBeHidden();
   await expect(page.getByLabel('Selected request')).toBeVisible();
+  await page.getByRole('button', { name: /Back to list/ }).click();
+  await expect(page.getByLabel('Agent requests')).toBeVisible();
+  await page.goto('/inbox?runId=e2e-run');
+  await expect(page.getByLabel('Selected request')).toContainText(
+    'Merge pull request #42',
+  );
+  await expect(page.getByLabel('Agent requests')).toBeHidden();
+  await expect(page.getByLabel('Selected request')).toBeVisible();
+  await page.goto('/inbox?runId=e2e-spec-run');
+  const pane = page.getByLabel('Selected request');
+  await expect(
+    pane.getByRole('heading', { name: 'Deep-copy the todo store' }),
+  ).toBeVisible();
+  const source = pane.locator('.inbox-acceptance-test-body');
+  await expect(source).toBeHidden();
+  await pane.getByText('Inspect acceptance tests').click();
+  await expect(source).toBeVisible();
+  expect(await pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
