@@ -9,9 +9,9 @@
   --ink-muted: #647068;
   --line-soft: #d8dcd7;
   --line-emphasis: #aeb8b0;
-  --signal-violet: #5f3dc4;
-  --signal-violet-dark: #3f2a93;
-  --focus-ring: #7157d9;
+  --accent: #205674;
+  --accent-strong: #153e56;
+  --focus-ring: #28749d;
   --danger-surface: #fff0ee;
   --danger-ink: #7b2923;
   --code-ink: #e9eee9;
@@ -22,7 +22,7 @@
   --status-waiting-line: #d8b963;
   --status-waiting-surface: #fff8df;
   --status-danger-line: #d58a84;
-  --timeline-rail: #8d79dc;
+  --timeline-rail: #628ba3;
   font-family:
     Inter,
     ui-sans-serif,
@@ -164,24 +164,15 @@ a:focus-visible {
 }
 
 .app-rail nav a[aria-current='page'] {
-  background: color-mix(
-    in srgb,
-    var(--signal-violet) 10%,
-    var(--surface-sheet)
-  );
-  box-shadow: inset 0 0 0 1px
-    color-mix(in srgb, var(--signal-violet) 22%, transparent);
-  color: var(--signal-violet-dark);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-sheet));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-strong);
   font-weight: 700;
 }
 
 .app-rail nav a[aria-current='page']:hover {
-  background: color-mix(
-    in srgb,
-    var(--signal-violet) 14%,
-    var(--surface-sheet)
-  );
-  color: var(--signal-violet-dark);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-sheet));
+  color: var(--accent-strong);
 }
 
 .rail-nav-label {
@@ -229,13 +220,9 @@ a:focus-visible {
 }
 
 .app-rail nav a[aria-current='page'] .rail-nav-count {
-  border-color: color-mix(in srgb, var(--signal-violet) 28%, var(--line-soft));
-  background: color-mix(
-    in srgb,
-    var(--signal-violet) 12%,
-    var(--surface-sheet)
-  );
-  color: var(--signal-violet-dark);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line-soft));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-sheet));
+  color: var(--accent-strong);
 }
 
 .app-rail-footer {
@@ -314,7 +301,7 @@ main {
 }
 
 .eyebrow {
-  color: var(--signal-violet);
+  color: var(--accent);
   font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -438,7 +425,7 @@ h1 {
 }
 
 .metric-card-link:hover {
-  background: color-mix(in srgb, var(--signal-violet) 5%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 
 .metric-label {
@@ -720,9 +707,9 @@ button {
      taking the vertical space of a paragraph. Still above the 24px minimum
      target size, and rows of them fit on one line at narrow widths. */
   min-height: 34px;
-  border: 1px solid var(--signal-violet-dark);
+  border: 1px solid var(--accent-strong);
   border-radius: 0.5rem;
-  background: var(--signal-violet);
+  background: var(--accent);
   color: var(--surface-sheet);
   padding: 0.35rem 0.8rem;
   font: inherit;
@@ -735,7 +722,7 @@ button {
 button.secondary,
 .button.secondary {
   background: transparent;
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
 }
 
 button:active,
@@ -753,9 +740,9 @@ button:disabled {
    the call site. The element rules above are the shared base; these say what
    a control weighs and how dense it is. */
 .btn-secondary {
-  border-color: var(--signal-violet-dark);
+  border-color: var(--accent-strong);
   background: transparent;
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
 }
 /* An affordance that must not compete with the content beside it. */
 .btn-quiet {
@@ -980,9 +967,8 @@ textarea {
 }
 
 .inbox-row[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--signal-violet) 8%, var(--surface-sheet));
-  box-shadow: inset 0 0 0 1px
-    color-mix(in srgb, var(--signal-violet) 24%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-sheet));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 .inbox-row:focus-visible {
@@ -1007,12 +993,8 @@ textarea {
 }
 
 .inbox-marker-approval {
-  background: color-mix(
-    in srgb,
-    var(--signal-violet) 14%,
-    var(--surface-sheet)
-  );
-  color: var(--signal-violet-dark);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-sheet));
+  color: var(--accent-strong);
 }
 
 .inbox-row-content,
@@ -1100,7 +1082,7 @@ textarea {
 }
 
 .inbox-message-subject > span {
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
   font-size: 0.78rem;
   font-weight: 750;
 }
@@ -1348,7 +1330,7 @@ div.inbox-message-copy {
 }
 
 .add-project:hover {
-  background: var(--signal-violet-dark);
+  background: var(--accent-strong);
 }
 
 .first-project {
@@ -1401,20 +1383,16 @@ div.inbox-message-copy {
 }
 
 .project-choice:is(:hover, :focus-visible) {
-  border-color: var(--signal-violet);
+  border-color: var(--accent);
 }
 
 .project-choice > svg:first-child {
   width: 2.75rem;
   height: 2.75rem;
   padding: 0.625rem;
-  background: color-mix(
-    in srgb,
-    var(--signal-violet) 10%,
-    var(--surface-sheet)
-  );
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-sheet));
   border-radius: 0.75rem;
-  color: var(--signal-violet);
+  color: var(--accent);
 }
 
 .project-choice > svg:last-child {
@@ -1517,7 +1495,7 @@ div.inbox-message-copy {
 }
 
 .setup-confirmation .btn-primary:hover {
-  background: var(--signal-violet-dark);
+  background: var(--accent-strong);
 }
 
 .setup-complete .button-row {
@@ -1578,7 +1556,7 @@ div.inbox-message-copy {
 }
 
 .plan-kind-changed {
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
 }
 
 /* A backlog on the project page: an ordered list the operator reads top to
@@ -1613,7 +1591,7 @@ div.inbox-message-copy {
 }
 
 .backlog-status-active {
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
 }
 
 .backlog-paused {
@@ -1661,7 +1639,7 @@ div.inbox-message-copy {
 }
 
 .backlog-item-status-active {
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
   font-weight: 700;
 }
 
@@ -1822,7 +1800,7 @@ div.inbox-message-copy {
 }
 
 .inbox-sent-label {
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
   font-size: 0.75rem;
   font-weight: 750;
 }
@@ -1961,11 +1939,11 @@ div.inbox-message-copy {
   width: 5px;
   background-image: repeating-linear-gradient(
     to bottom,
-    var(--signal-violet-dark) 0 12px,
+    var(--accent-strong) 0 12px,
     var(--timeline-rail) 12px 20px
   );
   background-size: 100% 20px;
-  box-shadow: 0 0 5px color-mix(in srgb, var(--signal-violet) 40%, transparent);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--accent) 40%, transparent);
   animation:
     run-step-rail-travel 900ms linear infinite,
     run-step-rail-breathe 2.4s ease-in-out infinite;
@@ -2270,7 +2248,7 @@ div.inbox-message-copy {
     font: inherit;
     font-weight: 600;
     background: none;
-    color: var(--signal-violet-dark);
+    color: var(--accent-strong);
     border: 0;
     cursor: pointer;
   }
@@ -2454,7 +2432,7 @@ div.inbox-message-copy {
 .project-disclosure > summary {
   width: fit-content;
   cursor: pointer;
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
   font-size: 0.92rem;
   font-weight: 600;
 }
@@ -2529,7 +2507,7 @@ div.inbox-message-copy {
   position: fixed;
   z-index: 50;
   inset: 0;
-  background: rgb(21 18 30 / 55%);
+  background: color-mix(in srgb, var(--ink-command) 55%, transparent);
   backdrop-filter: blur(3px);
 }
 
@@ -2546,7 +2524,8 @@ div.inbox-message-copy {
   border: 1px solid var(--line-soft);
   border-radius: 0.9rem;
   background: var(--surface-sheet);
-  box-shadow: 0 1.5rem 5rem rgb(20 15 35 / 30%);
+  box-shadow: 0 1.5rem 5rem
+    color-mix(in srgb, var(--ink-command) 30%, transparent);
   padding: clamp(1.25rem, 4vw, 2rem);
   transform: translate(-50%, -50%);
 }
@@ -2597,7 +2576,7 @@ button.dialog-close {
 }
 
 .radio-card:has(.radio-item[data-state='checked']) {
-  border-color: var(--signal-violet);
+  border-color: var(--accent);
   background: var(--surface-inset);
 }
 
@@ -2628,7 +2607,7 @@ button.dialog-close {
   position: absolute;
   inset: 0.2rem;
   border-radius: 999px;
-  background: var(--signal-violet);
+  background: var(--accent);
   content: '';
 }
 
@@ -2799,7 +2778,7 @@ button.dialog-close {
 }
 .owner-panel summary {
   cursor: pointer;
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
   font-weight: 600;
 }
 .owner-panel form,
@@ -2913,7 +2892,7 @@ button.dialog-close {
   border-top: 1px solid var(--line-soft);
 }
 .pulse-list progress {
-  accent-color: var(--signal-violet);
+  accent-color: var(--accent);
   height: 0.55rem;
   width: 100%;
   margin: 0.4rem 0;
@@ -2960,7 +2939,7 @@ button.dialog-close {
 }
 .delivery header a,
 .feedback-link {
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
   font-weight: 600;
   font-size: 0.9rem;
 }
@@ -2988,7 +2967,7 @@ button.dialog-close {
   gap: 0;
 }
 .review-tools button[aria-pressed='true'] {
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
   background: var(--surface-sheet);
   box-shadow: 0 1px 4px #182d2b20;
 }
@@ -3198,7 +3177,7 @@ button.dialog-close {
   gap: 12px;
 }
 .alpha-mile {
-  border-left: 3px solid var(--signal-violet);
+  border-left: 3px solid var(--accent);
   padding: 4px 16px;
 }
 .alpha-plan details > div {
@@ -3228,11 +3207,15 @@ button.dialog-close {
   border: 1px solid var(--line-soft);
   border-radius: 12px;
   background: var(--surface-sheet);
-  --stage-color: var(--signal-violet);
+  --stage-color: var(--accent);
 }
 .alpha-progress[data-state='active'] {
-  border-color: #d0c4f6;
-  background: linear-gradient(108deg, #f5f2ff, var(--surface-sheet));
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--surface-sheet));
+  background: linear-gradient(
+    108deg,
+    color-mix(in srgb, var(--accent) 6%, var(--surface-sheet)),
+    var(--surface-sheet)
+  );
 }
 .alpha-progress[data-state='attention'] {
   --stage-color: #91601c;
@@ -3272,7 +3255,7 @@ button.dialog-close {
 }
 .alpha-project,
 .alpha-next a {
-  color: var(--signal-violet-dark);
+  color: var(--accent-strong);
   font-weight: 650;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -3448,8 +3431,8 @@ form.project-answer {
   padding: 2px 7px;
   border-radius: 5px;
   margin-inline-start: 8px;
-  background: #eee9ff;
-  color: var(--signal-violet-dark);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-sheet));
+  color: var(--accent-strong);
   font-size: 0.73rem;
   letter-spacing: 0;
   vertical-align: 1px;
@@ -3459,12 +3442,12 @@ form.project-answer {
   background: var(--status-neutral-surface);
 }
 .project-answer .radio-card:has([aria-checked='true']) {
-  border-color: var(--signal-violet);
-  background: #f8f6ff;
-  box-shadow: inset 0 0 0 0.5px var(--signal-violet);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface-sheet));
+  box-shadow: inset 0 0 0 0.5px var(--accent);
 }
 .project-answer .radio-item[aria-checked='true'] {
-  border-color: var(--signal-violet);
+  border-color: var(--accent);
 }
 .project-answer .radio-card:has(:focus-visible),
 .project-answer textarea:focus-visible {

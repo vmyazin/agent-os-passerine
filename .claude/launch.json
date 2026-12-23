@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "ink-blue",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3386 exec npm run dev"],
+      "port": 3386
+    },
+    {
       "name": "feature-workflow-ui",
       "runtimeExecutable": "sh",
       "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3396 exec npm run dev"],
