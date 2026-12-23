@@ -219,7 +219,7 @@ export function deploymentSetupReadiness(
         environment,
         'AGENTOS_LOCAL_WORKSPACES_ROOT',
         'Local workspaces root',
-        'Absolute directory that contains local experiment repositories.',
+        'Absolute paths of permitted folders or single repositories, separated by ":". New repositories go in the first.',
       ),
     ]),
     group('artifactMcp', 'Artifact MCP endpoint', [
@@ -384,14 +384,11 @@ export function setupReadiness(environment: Environment): SetupReadiness {
   return deploymentSetupReadiness(environment);
 }
 
-/** A label in a package script is never an execution grant. The short
- * onboarding flow supports only fixed commands with identical deployment
+const setupCommands = ['node --test', 'pnpm test', 'npm test'] as const;
+
+/** Guided setup supports only fixed commands with identical deployment
  * definitions. Other toolchains can use the advanced configuration path. */
-export function localSetupCommands(
-  environment: Environment,
-  files: ReadonlySet<string>,
-  testScript?: string,
-) {
+export function permittedSetupCommands(environment: Environment) {
   let definitions: unknown;
   try {
     definitions = JSON.parse(
@@ -406,16 +403,7 @@ export function localSetupCommands(
     Array.isArray(definitions)
   )
     return [];
-  const candidates: ('node --test' | 'pnpm test' | 'npm test')[] = [];
-  if (
-    testScript === 'node --test' ||
-    [...files].some((path) =>
-      /(?:^|\/)(?:test\/.+|.+\.test)\.[cm]?js$/.test(path),
-    )
-  )
-    candidates.push('node --test');
-  if (testScript) candidates.push('pnpm test', 'npm test');
-  return candidates.filter((command) => {
+  return setupCommands.filter((command) => {
     const entry = (
       definitions as Record<
         string,
@@ -431,6 +419,22 @@ export function localSetupCommands(
       entry.arguments[0] === argument
     );
   });
+}
+
+/** A label in a package script is never an execution grant. */
+export function localSetupCommands(
+  environment: Environment,
+  files: ReadonlySet<string>,
+  testScript?: string,
+) {
+  const nodeTest =
+    testScript === 'node --test' ||
+    [...files].some((path) =>
+      /(?:^|\/)(?:test\/.+|.+\.test)\.[cm]?js$/.test(path),
+    );
+  return permittedSetupCommands(environment).filter((command) =>
+    command === 'node --test' ? nodeTest : !!testScript,
+  );
 }
 
 /** An in-memory configuration is useful for previewing the setup and

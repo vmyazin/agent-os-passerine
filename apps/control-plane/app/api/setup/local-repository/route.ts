@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   initializeLocalRepository,
   LocalRepositoryAlreadyExistsError,
+  localWorkspaceRoots,
 } from '@agentos/adapters';
 
 import { localWorkspacesRootFromEnv } from '../../../../src/application/runtime';
@@ -79,8 +80,8 @@ async function packageManagerLineFromMonorepoRoot(): Promise<
 }
 
 /**
- * Creates and seeds a brand-new local experiment repository under
- * AGENTOS_LOCAL_WORKSPACES_ROOT. Session-authorized, like the rest of the
+ * Creates and seeds a brand-new local experiment repository under the first
+ * path in AGENTOS_LOCAL_WORKSPACES_ROOT. Session-authorized, like the rest of the
  * setup wizard's routes -- this never touches a repository the operator
  * didn't ask this endpoint to create.
  */
@@ -93,7 +94,7 @@ export function POST(request: Request): Promise<Response> {
       successStatus: 201,
     },
     async (body) => {
-      const root = localWorkspacesRootFromEnv();
+      const [root] = localWorkspaceRoots(localWorkspacesRootFromEnv() ?? '');
       if (root === undefined)
         throw new ServiceError(
           'local_workspaces_unconfigured',

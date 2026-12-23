@@ -1,5 +1,6 @@
 export {
   assertContainedRepository,
+  localWorkspaceRoots,
   readGitBlobs,
   runGit,
   LocalGitError,

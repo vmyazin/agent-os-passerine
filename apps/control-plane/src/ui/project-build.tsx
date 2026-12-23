@@ -7,7 +7,7 @@ import type { LocalSetupReview } from '../application/local-setup';
 import type { RunModelOption } from '../application/control-plane-service';
 import type { PlanningOptions } from '../application/alpha-agent';
 import { Button } from './button';
-import { postSetup } from './local-setup';
+import { missingTest, postSetup } from './local-setup';
 import { SubscriptionConnections } from './subscription-connections';
 import { downloadProposal } from './proposal-document';
 
@@ -159,10 +159,7 @@ function WorkspaceAccess({
               </div>
             </>
           ) : (
-            <p role="alert">
-              No permitted test found. Commit a Node test or add a supported
-              test script, then check again.
-            </p>
+            <p role="alert">{missingTest(review.permittedCommands)}</p>
           )}
         </>
       )}

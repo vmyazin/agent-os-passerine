@@ -22,6 +22,21 @@ import {
   GitCommitHorizontalIcon,
 } from './icons';
 
+/** Suggests only a test this server would accept. */
+export function missingTest(permitted: LocalSetupReview['permittedCommands']) {
+  if (!permitted.length)
+    return 'This server permits no supported test command. Set AGENTOS_TRUSTED_TEST_COMMANDS_JSON in the server environment, restart the server, then inspect again.';
+  const fixes = [
+    ...(permitted.includes('node --test')
+      ? ['a Node.js test such as test/smoke.test.mjs']
+      : []),
+    ...(permitted.some((command) => command !== 'node --test')
+      ? ['a test script in package.json']
+      : []),
+  ];
+  return `No permitted test found. This server allows ${permitted.join(', ')}. Commit ${fixes.join(' or ')}, then inspect again.`;
+}
+
 export async function postSetup<T>(path: string, input: unknown): Promise<T> {
   const response = await fetch(path, {
     method: 'POST',
@@ -352,10 +367,7 @@ export function LocalSetupApproval({
           </select>
         </label>
         {!commands.length ? (
-          <p role="alert">
-            No compatible test found. Check the deployment allowlist and commit
-            a Node.js test or an npm or pnpm test script.
-          </p>
+          <p role="alert">{missingTest(review.permittedCommands)}</p>
         ) : null}
         <label>
           Agent
