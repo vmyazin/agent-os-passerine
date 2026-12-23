@@ -76,7 +76,11 @@ test('isolated journey evidence rejects hidden or ambiguous success text', () =>
   const checks = JSON.parse(
     execFileSync(process.execPath, ['scripts/verify-alpha.mjs'], {
       input: JSON.stringify({
-        html: '<output aria-label="Total">25.00</output><span hidden>30.00</span><button>Save</button><button>Save</button>',
+        html: `<output aria-label="Total"><strong>25</strong>.00</output><span hidden>30.00</span><button>Save</button><button>Save</button>
+<div style="overflow:hidden;height:0"><output aria-label="Clipped">30.00</output></div>
+<output aria-label="Transparent"><span style="opacity:0">30.00</span></output>
+<output aria-label="Clear"><span style="color:transparent">30.00</span></output>
+<div style="position:relative"><output aria-label="Covered">30.00</output><div style="position:absolute;inset:0;background:white">25.00</div></div>`,
         journeys: [
           {
             id: 'total',
@@ -93,6 +97,10 @@ test('isolated journey evidence rejects hidden or ambiguous success text', () =>
             id: 'correct',
             steps: [{ action: 'expect', label: 'Total', value: '25.00' }],
           },
+          ...['Clipped', 'Transparent', 'Clear', 'Covered'].map((label) => ({
+            id: label,
+            steps: [{ action: 'expect', label, value: '30.00' }],
+          })),
         ],
       }),
       encoding: 'utf8',
@@ -103,6 +111,7 @@ test('isolated journey evidence rejects hidden or ambiguous success text', () =>
     { observed: 'Total = 25.00', passed: false },
     { passed: false },
     { passed: true },
+    ...Array(4).fill({ passed: false }),
   ]);
 });
 

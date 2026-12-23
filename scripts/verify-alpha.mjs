@@ -41,18 +41,49 @@ async function check(journey) {
       if (step.action === 'click') await target.click();
       else if (step.action === 'fill') await target.fill(step.value);
       else if (step.action === 'expect') {
-        const text = (await target.innerText()).trim();
-        const visible = await target.evaluate((el) => {
-          const style = getComputedStyle(el);
-          return (
-            style.visibility === 'visible' &&
-            style.display !== 'none' &&
-            el.getBoundingClientRect().width > 0 &&
-            el.checkVisibility({
-              opacityProperty: true,
-              visibilityProperty: true,
-            })
-          );
+        await target.scrollIntoViewIfNeeded();
+        const { text, visible } = await target.evaluate((el) => {
+          // A visible label box can contain entirely invisible text. Measure
+          // and hit-test the text itself, in the same frame as the observation.
+          const text = el.innerText.trim();
+          const hidden = { text, visible: false };
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          let measured = 0;
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const parent = node.parentElement;
+            range.selectNodeContents(node);
+            if (!range.getClientRects().length || !node.data.trim()) continue;
+            const style = getComputedStyle(parent);
+            if (
+              !parent.checkVisibility({
+                opacityProperty: true,
+                visibilityProperty: true,
+              }) ||
+              /^rgba(.*), 0\)$/.test(style.webkitTextFillColor)
+            )
+              return hidden;
+            let i = 0;
+            for (const char of node.data) {
+              range.setStart(node, i);
+              i += char.length;
+              if (!char.trim()) continue;
+              if (++measured > 2048) return hidden;
+              range.setEnd(node, i);
+              const { left, top, width, height } =
+                range.getBoundingClientRect();
+              if (
+                !width ||
+                !height ||
+                document.elementFromPoint(
+                  left + width / 2,
+                  top + height / 2,
+                ) !== parent
+              )
+                return hidden;
+            }
+          }
+          return { text, visible: measured > 0 };
         });
         observations.push(
           step.label + ' = ' + (visible ? text.slice(0, 240) : 'hidden'),

@@ -22,7 +22,7 @@ export function AlphaReview({
     () => true,
     () => false,
   );
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedback] = useState(record.discovery?.suggestion ?? '');
   const [observation, setObservation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -119,6 +119,13 @@ export function AlphaReview({
           <a href={'/projects/' + encodeURIComponent(projectId) + '#alpha'}>
             {plan.summary} · View plan
           </a>
+        )}
+        {record.discovery && (
+          <p>
+            <strong>Worker suggestion</strong> · {record.discovery.suggestion}{' '}
+            Review or edit the suggestion under Request a scope change. Work
+            remains paused.
+          </p>
         )}
         {home && record.message && <p>{record.message}</p>}
         {evidence && finalRunId && finalSha && (

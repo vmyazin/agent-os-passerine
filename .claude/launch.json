@@ -20,6 +20,12 @@
       "port": 3377
     },
     {
+      "name": "phase-3-1-validation",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "PASSERINE_ALPHA_PORT=3295 exec pnpm test:alpha"],
+      "port": 3295
+    },
+    {
       "name": "phase-3-alpha-trial",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["test:alpha"],
