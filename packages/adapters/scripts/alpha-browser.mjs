@@ -3,7 +3,7 @@ import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import process from 'node:process';
 import console from 'node:console';
 import assert from 'node:assert/strict';
@@ -113,11 +113,24 @@ export async function alphaBrowser({ root, env, repo }) {
   const field = (name) => page.getByLabel(name);
   async function action(name) {
     const pending = page.waitForResponse((r) => r.url().endsWith('/api/alpha'));
-    const loaded = page.waitForEvent('domcontentloaded').catch(() => null);
+    const inline =
+      /^(Save draft|Generate proposal|Continue with|Save for later|Revise with)/.test(
+        name,
+      );
+    const before = inline
+      ? await page.locator('#alpha').getAttribute('data-revision')
+      : null;
+    const loaded = inline
+      ? null
+      : page.waitForEvent('domcontentloaded').catch(() => null);
     await button(name).click();
     const r = await pending;
     if (!r.ok()) throw new Error(name + ' failed: ' + (await r.text()));
-    await loaded;
+    if (inline)
+      await page
+        .locator('#alpha[data-revision]:not([data-revision="' + before + '"])')
+        .waitFor();
+    else await loaded;
   }
   async function generate() {
     assert.equal(await field('Allow one read-only').count(), 0);
@@ -147,14 +160,19 @@ export async function alphaBrowser({ root, env, repo }) {
     await field('Allow this workspace').check();
     await button('Run baseline and configure').click();
   }
-  async function configure() {
+  async function configure(hasDraft = false) {
     await baseline();
     await page.getByRole('link', { name: 'Open project' }).click();
     await page.waitForURL('**/projects/*');
-    await page.getByText('8 tasks/day', { exact: true }).waitFor();
-    await page
-      .getByText('2 attempts per task · 12 min each', { exact: true })
-      .waitFor();
+    if (hasDraft) {
+      await button('Generate proposal with Codex').waitFor();
+      assert.equal(await page.locator('.project-limits').count(), 0);
+    } else {
+      await page.getByText('8 tasks/day', { exact: true }).waitFor();
+      await page
+        .getByText('2 attempts per task · 12 min each', { exact: true })
+        .waitFor();
+    }
     return page.url().split('/projects/')[1];
   }
   async function draft(text) {
@@ -284,11 +302,22 @@ export async function alphaBrowser({ root, env, repo }) {
     const generating = generate();
     try {
       await page
-        .getByText('Preparing your proposal', { exact: true })
+        .getByText('Codex is preparing a proposal', { exact: true })
         .waitFor();
       await home
         .getByText('Codex is preparing a proposal', { exact: true })
         .waitFor();
+      const reopened = await page.context().newPage();
+      await reopened.goto(page.url());
+      const planning = reopened.locator('#alpha');
+      await planning.getByText('Codex is preparing a proposal').waitFor();
+      await planning.getByRole('timer').waitFor();
+      assert.equal(await planning.getByRole('button').count(), 0);
+      assert.equal(
+        await planning.getByRole('list', { name: 'Delivery stages' }).count(),
+        0,
+      );
+      await reopened.close();
       await home.screenshot({ path: join(evidence, 'home-planning.png') });
       assert.equal((await repo.listBacklogs(id)).length, 0);
     } finally {
@@ -298,7 +327,7 @@ export async function alphaBrowser({ root, env, repo }) {
     const choices = page.getByRole('radiogroup', { name: /How should tax/ });
     await choices.waitFor();
     assert.equal(await choices.getByRole('radio').count(), 4);
-    assert.equal(await button('Save answer').isDisabled(), true);
+    assert.equal(await button('Continue with Codex').isDisabled(), true);
     await home.getByText('Codex has a question', { exact: true }).waitFor();
     await home.close();
     await page.goto('about:blank');
@@ -334,14 +363,17 @@ export async function alphaBrowser({ root, env, repo }) {
     assert.equal(await field('Your answer').count(), 0);
     await manual.click();
     assert.equal(await field('Your answer').inputValue(), custom);
-    await action('Save answer');
-    await generate();
+    await action('Continue with Codex');
     await button('Approve and start').waitFor();
     assert.equal((await repo.listBacklogs(id)).length, 0);
     await page
       .locator('#alpha')
       .screenshot({ path: join(evidence, 'proposal.png') });
     const proposal = await current(id);
+    await page
+      .getByText(/^Out of scope \(/)
+      .first()
+      .click();
     const details = await page.locator('#alpha').innerText();
     for (const expected of [
       'Sample Studio',
@@ -528,7 +560,7 @@ export async function alphaBrowser({ root, env, repo }) {
     assert.equal(await repo.getLatestConfigRevision(imported), undefined);
     restore();
     await page.reload();
-    const tasks = await configure();
+    const tasks = await configure(true);
     assert.equal(tasks, imported);
     await generate();
     const planned = await current(tasks);
@@ -667,8 +699,9 @@ export async function alphaBrowser({ root, env, repo }) {
       await choices
         .getByRole('radio', { name: /Exclude tax, recommended/i })
         .click();
-      await action('Save answer');
-      await generate();
+      await action('Save for later');
+      assert.equal((await current(bad)).calls, 1);
+      await action('Continue with Codex');
       await page.getByText('2 tasks planned · 8 remaining today').waitFor();
       const day = 'subscription:day:' + new Date().toISOString().slice(0, 10);
       const occupied = await repo.saveProjectDocument(
@@ -757,8 +790,7 @@ export async function alphaBrowser({ root, env, repo }) {
     await choices
       .getByRole('radio', { name: /Exclude tax, recommended/i })
       .click();
-    await action('Save answer');
-    await generate();
+    await action('Continue with Codex');
     await action('Approve and start');
     const started = await current(interrupted);
     const first = (await repo.listBacklogItems(started.backlogId))[0];
@@ -829,21 +861,35 @@ export async function alphaBrowser({ root, env, repo }) {
     await page.goto('/projects/other');
     await button('Plan from a brief').click();
     await field('Project brief').fill('Track invoices and payments');
-    await action('Save draft');
     await button('Generate proposal with Claude Code').waitFor();
     assert.equal(await field('Proposal agent').count(), 0);
     assert.doesNotMatch(await page.locator('#alpha').innerText(), /ChatGPT/);
     await action('Generate proposal with Claude Code');
     await page.getByText('Claude Code has a question').waitFor();
     await page.getByRole('radio', { name: /Exclude tax/ }).click();
-    await action('Save answer');
-    await action('Generate proposal with Claude Code');
+    await action('Continue with Claude Code');
     await page.getByText(/Planned with Claude Code/).waitFor();
     assert.equal(await button('Approve and start').count(), 0);
     const review = await current('other');
     assert.equal(review.status, 'proposal');
     assert.equal(review.source, null);
     assert.equal(review.plannerModelId, 'claude-code/subscription');
+    assert.equal(review.calls, 2);
+    const downloading = page.waitForEvent('download');
+    await button('Download').click();
+    const file = await downloading;
+    assert.match(file.suggestedFilename(), /proposal-other.txt/);
+    assert.match(
+      readFileSync(await file.path(), 'utf8'),
+      /No tax for this alpha/,
+    );
+    await button('Revise').click();
+    await field('What should change?').fill('Keep it compact.');
+    await action('Revise with Claude Code');
+    const revised = await current('other');
+    assert.equal(revised.status, 'proposal');
+    assert.equal(revised.calls, 3);
+    assert.equal(revised.answers.at(-1).answer, 'Keep it compact.');
     assert.equal((await repo.listBacklogs('other')).length, 0);
   } catch (error) {
     if (page)

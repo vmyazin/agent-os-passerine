@@ -79,7 +79,7 @@ export function AlphaProgress({
   project?: { id: string; name: string };
 }) {
   const { active, attention, stage, title, detail, since, runId } = progress;
-  const steps = (
+  const steps = stage > 0 && (
     <ol className="alpha-stages" aria-label="Delivery stages">
       {stages.map((name, i) => (
         <li
@@ -126,7 +126,7 @@ export function AlphaProgress({
         {active && <Elapsed since={since} />}
       </div>
       {steps}
-      {(active || runId) && (
+      {((stage > 0 && active) || runId) && (
         <div className="alpha-next">
           {active && <span>No input needed</span>}
           {runId && (

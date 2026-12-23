@@ -101,10 +101,10 @@ it('reserves one call, surfaces one decision and fences stale answers', async ()
     { revision: question.revision + 1, key: 'retry' },
     context,
     async () => {
-      throw new Error('quota: private diagnostic');
+      throw new Error('Codex subscription limit reached. private diagnostic');
     },
   );
-  expect(failed.message).toContain('quota');
+  expect(failed.message).toContain('usage limit');
   expect(failed.message).not.toContain('diagnostic');
   expect(failed.status).toBe('draft');
   expect(failed.calls).toBe(2);
@@ -754,3 +754,108 @@ it.each([
     expect(await readAlpha(repo, id)).toEqual(record);
   },
 );
+
+it('continues one conversation through a failure, replay, retry and revision without granting execution', async () => {
+  const { repo, id } = await fixture();
+  const modelId = 'claude-code/subscription';
+  const context = async () => ({
+    source: null,
+    modelId,
+    memory: '',
+    prior: null,
+  });
+  const usage = { inputTokens: 2, outputTokens: 3 };
+  const question = await generateAlpha(
+    repo,
+    id,
+    { key: 'initial', revision: 0, turn: { kind: 'brief', text: 'Task list' } },
+    context,
+    async () => ({
+      result: {
+        kind: 'question' as const,
+        question: {
+          question: 'Sort by?',
+          impact: 'Changes the list order.',
+          options: [
+            { title: 'Date', answer: 'Use date.' },
+            { title: 'Name', answer: 'Use name.' },
+          ],
+        },
+      },
+      usage,
+    }),
+  );
+  expect(question.status).toBe('question');
+  const input = {
+    key: 'answer',
+    revision: question.revision,
+    turn: { kind: 'answer' as const, text: 'Use name.' },
+  };
+  await expect(
+    generateAlpha(repo, id, { ...input, key: 'stale criteria' }, async () => {
+      throw new Error('Agent changed');
+    }),
+  ).rejects.toThrow('Agent changed');
+  expect(await readAlpha(repo, id)).toEqual(question);
+  const failed = vi.fn(async () => {
+    const pending = await readAlpha(repo, id);
+    expect(pending).toMatchObject({
+      status: 'planning',
+      plannerModelId: modelId,
+      answers: [{ question: 'Sort by?', answer: 'Use name.' }],
+      question: null,
+    });
+    throw new Error('Claude Code timed out');
+  });
+  await Promise.allSettled([
+    generateAlpha(repo, id, input, context, failed),
+    generateAlpha(repo, id, { ...input, key: 'competing' }, context, failed),
+  ]);
+  const saved = await readAlpha(repo, id);
+  expect(saved?.message).toMatch(
+    /did not finish in time.*another subscription request/,
+  );
+  expect(saved?.answers).toHaveLength(1);
+  expect(failed).toHaveBeenCalledTimes(1);
+  const success = vi.fn(async () => ({
+    result: { kind: 'proposal' as const, plan: demoPlan },
+    usage,
+  }));
+  const proposal = await generateAlpha(
+    repo,
+    id,
+    { key: 'retry', revision: saved!.revision },
+    context,
+    success,
+  );
+  expect(proposal).toMatchObject({
+    status: 'proposal',
+    source: null,
+    calls: 3,
+    approvedId: null,
+  });
+  const change = {
+    key: 'revise',
+    revision: proposal.revision,
+    turn: { kind: 'revision' as const, text: 'Use a shorter title.' },
+  };
+  const revision = await generateAlpha(repo, id, change, context, success);
+  await generateAlpha(repo, id, change, context, success);
+  expect(success).toHaveBeenCalledTimes(2);
+  expect(success).toHaveBeenLastCalledWith(
+    expect.objectContaining({ modelId }),
+    expect.objectContaining({
+      previousProposal: demoPlan,
+      answers: [
+        { question: 'Sort by?', answer: 'Use name.' },
+        {
+          question: 'What should change in the proposal?',
+          answer: 'Use a shorter title.',
+        },
+      ],
+    }),
+    expect.any(AbortSignal),
+  );
+  expect(revision.proposalId).not.toEqual(proposal.proposalId);
+  expect(await repo.listBacklogs(id)).toEqual([]);
+});

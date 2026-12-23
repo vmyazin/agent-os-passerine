@@ -138,6 +138,7 @@ export default async function ProjectDetailPage({
         titleId="project-detail-title"
       />
       <AlphaPanel
+        key={alpha?.id ?? project.id}
         openBrief={(await searchParams).plan === '1'}
         canRunApp={isRunPreviewAvailable()}
         feature={{
@@ -190,7 +191,10 @@ export default async function ProjectDetailPage({
           )?.label ?? 'Previous agent'
         }
       />
-      {alpha?.status !== 'proposal' &&
+      {(!alpha ||
+        !['draft', 'planning', 'question', 'proposal'].includes(
+          alpha.status,
+        )) &&
         (subscription ? (
           <p className="project-limits">
             <strong>{subscription.tasksPerDay} tasks/day</strong> ·{' '}

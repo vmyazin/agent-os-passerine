@@ -138,6 +138,37 @@ function proposal(request) {
             : ['create'],
     })),
   };
+  if (request.html === undefined) {
+    return {
+      kind: 'proposal',
+      plan: {
+        title,
+        summary: plan.summary,
+        assumptions: plan.assumptions,
+        exclusions: plan.exclusions,
+        tasks: plan.tasks.map(
+          ({ title, description, contains, journeyIds }) => ({
+            title,
+            description,
+            contains,
+            checks: journeys
+              .filter((j) => journeyIds.includes(j.id))
+              .map(({ outcome, sample, manual, steps }) => {
+                const last = steps.at(-1);
+                return {
+                  outcome,
+                  sample,
+                  test: manual ?? {
+                    steps: steps.slice(0, -1),
+                    expect: { label: last.label, value: last.value },
+                  },
+                };
+              }),
+          }),
+        ),
+      },
+    };
+  }
   return { kind: 'proposal', plan };
 }
 const style =

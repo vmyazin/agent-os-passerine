@@ -1,6 +1,11 @@
 'use client';
 import { StartRunForm } from './start-run-form';
-import { type ComponentProps, useState, useSyncExternalStore } from 'react';
+import {
+  type ComponentProps,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   AlphaProgress,
   notifyAlphaChange,
@@ -12,36 +17,37 @@ import { AlphaComparison } from './alpha-comparison';
 import { AlphaReview } from './alpha-review';
 import type { AlphaEvidence, AlphaRecord, AlphaPlan } from '@agentos/core';
 import { Button } from './button';
-import { ProjectAnswerForm } from './project-answer-form';
-import { ChevronRightIcon } from './icons';
+import { useRouter } from 'next/navigation';
+import {
+  ConversationHistory,
+  PlanningConversation,
+} from './planning-conversation';
+import { ProposalScope } from './proposal-document';
+import type { PlanningTurn } from '../application/alpha-planning';
 
 const subscribe = () => () => {};
 export function PlanDetails({
   plan,
   reviewOnly,
+  summaryShown,
 }: {
   plan: AlphaPlan;
+  summaryShown?: boolean;
   reviewOnly?: boolean;
 }) {
   return (
     <div className="alpha-details">
-      <h3>{plan.summary}</h3>
-      <div className="alpha-columns">
-        <div>
-          <strong>Assumptions</strong>
-          <p>{plan.assumptions.join(' · ') || 'None'}</p>
-        </div>
-        <div>
-          <strong>Out of scope</strong>
-          <p>{plan.exclusions.join(' · ') || 'None'}</p>
-        </div>
-      </div>
+      {!summaryShown && <h3>{plan.summary}</h3>}
+      <ProposalScope plan={plan} />
       {plan.milestones.map((m, i) => (
         <div key={m.id} className="alpha-mile">
           {plan.milestones.length > 1 && (
             <p className="eyebrow">Milestone {i + 1}</p>
           )}
-          {m.title !== plan.summary && <h3>{m.title}</h3>}
+          {(!summaryShown ||
+            plan.milestones.length > 1 ||
+            m.title.length > 90) &&
+            m.title !== plan.summary && <h3>{m.title}</h3>}
           {plan.journeys
             .filter((j) => m.journeyIds.includes(j.id))
             .map((j) => (
@@ -49,9 +55,12 @@ export function PlanDetails({
                 <strong>{j.outcome}</strong>
                 <p>Try it with {j.sample}</p>
                 {j.manual ? (
-                  <p>
-                    Manual check · {j.manual.procedure} → {j.manual.expected}
-                  </p>
+                  <details>
+                    <summary>Manual check</summary>
+                    <p>
+                      {j.manual.procedure} → {j.manual.expected}
+                    </p>
+                  </details>
                 ) : (
                   <details>
                     <summary>Test steps</summary>
@@ -191,6 +200,10 @@ export function AlphaPanel({
     agent.request.mode === 'project' &&
     agent.request.modelId === current?.source?.modelId;
 
+  const router = useRouter();
+  const sending = useRef(false);
+  const [revising, setRevising] = useState(false);
+  const [latest, setLatest] = useState<PlanningTurn>();
   const [busy, setBusy] = useState<AlphaProgressState | null>(null);
   useProgressRefresh(
     !busy &&
@@ -206,12 +219,27 @@ export function AlphaPanel({
     !evidence && (current?.status === 'ready' || current?.status === 'manual');
   const display =
     busy ?? (current && !changed && !missingEvidence ? progress : null);
-  async function send(action: keyof typeof pendingActions, extra: object = {}) {
-    if (busy) return;
+  async function send(
+    action: keyof typeof pendingActions,
+    extra: object = {},
+    turn?: PlanningTurn,
+  ) {
+    if (sending.current) return;
+    sending.current = true;
+    setLatest(turn);
     const [title, detail, stage] = pendingActions[action];
     setBusy({
-      title,
-      detail,
+      title:
+        action === 'generate' && agent
+          ? agent.name +
+            (current?.plan
+              ? ' is revising the proposal'
+              : ' is preparing a proposal')
+          : title,
+      detail:
+        action === 'generate'
+          ? 'You can leave this page and return to the conversation.'
+          : detail,
       stage,
       since: new Date().toISOString(),
       active: true,
@@ -231,20 +259,27 @@ export function AlphaPanel({
           key: crypto.randomUUID(),
           action,
           ...extra,
+          ...(turn ? { turn } : {}),
         }),
       });
-      if (!response.ok)
-        throw new Error(
+      if (!response.ok) {
+        setError(
           (await response.json()).error?.message ?? 'The action was refused.',
         );
-      notifyAlphaChange();
-      location.reload();
-    } catch (e) {
-      setBusy(null);
+      } else {
+        notifyAlphaChange();
+        if (['generate', 'save', 'answer'].includes(action)) router.refresh();
+        else location.reload();
+        return;
+      }
+    } catch {
       setError(
-        e instanceof Error ? e.message : 'Refresh to check this request.',
+        'Connection lost. Refresh to check whether your message was saved before trying again.',
       );
     }
+    sending.current = false;
+    setBusy(null);
+    setLatest(undefined);
   }
   const status = current?.status;
   const required = current?.plan?.tasks.length ?? 0;
@@ -255,57 +290,13 @@ export function AlphaPanel({
       : false;
   const editable =
     !status || ['draft', 'question', 'proposal'].includes(status);
-  const question = status === 'question' ? current?.question : null;
+  const planningStage = editable || status === 'planning';
+  const waiting = planningStage && !!display?.active;
   const discard = editable && current && !current.replaces && (
     <Button variant="quiet" onClick={() => send('discard')}>
       Discard draft
     </Button>
   );
-  const context = (
-    <>
-      {editable ? (
-        <>
-          <label>
-            Project brief
-            <textarea
-              value={brief}
-              rows={4}
-              maxLength={4000}
-              placeholder="Who is this for? What should they be able to do? What can wait?"
-              onChange={(e) => setBrief(e.target.value)}
-            />
-          </label>
-          {changed && (
-            <Button
-              disabled={!brief.trim()}
-              onClick={() => send('save', { brief })}
-            >
-              Save draft
-            </Button>
-          )}
-        </>
-      ) : (
-        <p>{current?.brief}</p>
-      )}
-      {current?.answers.map((a, i) => (
-        <p key={i}>
-          <strong>{a.question}</strong> {a.answer}
-        </p>
-      ))}
-    </>
-  );
-  const usage = current?.calls ? (
-    <small>
-      {current.calls} planning request{current.calls === 1 ? '' : 's'} ·{' '}
-      {current.usage
-        ? 'Last reported usage ' +
-          current.usage.inputTokens +
-          ' input and ' +
-          current.usage.outputTokens +
-          ' output tokens'
-        : 'Usage unknown'}
-    </small>
-  ) : null;
   const planDocument = (
     <div className="alpha-details">
       {current?.reason && (
@@ -337,175 +328,77 @@ export function AlphaPanel({
           </Button>
         </>
       )}
-      {question ? (
-        <div className="alpha-question">
-          {!changed && (
-            <>
-              <div>
-                <h3>{question.question}</h3>
-                <p>{question.impact}</p>
-              </div>
-              <ProjectAnswerForm
-                key={current?.id}
-                question={question.question}
-                options={
-                  'options' in question
-                    ? question.options
-                    : [{ answer: question.suggestion }]
-                }
-                fieldLabel="Your answer"
-                maxLength={1000}
-                submitLabel="Save answer"
-                pending={!!busy}
-                onAnswer={(answer) => void send('answer', { answer })}
-              />
-            </>
-          )}
-          <details className="alpha-context">
-            <summary>
-              <ChevronRightIcon />
-              Project brief
-              {current?.answers.length ? ' and previous answers' : ''}
-            </summary>
-            <div className="alpha-details">
-              {context}
-              {usage}
-              {discard}
-            </div>
-          </details>
-        </div>
-      ) : status === 'proposal' ? (
-        <details className="alpha-context">
-          <summary>
-            <ChevronRightIcon />
-            Project brief and planning details
-          </summary>
-          <div className="alpha-details">
-            {context}
-            {usage}
-            {current?.source && <code>{current.source.sha}</code>}
-            {discard}
-          </div>
-        </details>
+      {planningStage ? (
+        <PlanningConversation
+          record={current}
+          planning={planning}
+          agent={agent}
+          ready={ready}
+          plannerLabel={plannerLabel}
+          choose={setChoice}
+          brief={brief}
+          setBrief={setBrief}
+          revising={revising}
+          setRevising={setRevising}
+          save={() => void send('save', { brief })}
+          saveAnswer={(answer) => void send('answer', { answer })}
+          generate={(turn) =>
+            agent && void send('generate', agent.request, turn)
+          }
+          discard={discard}
+        />
       ) : (
-        context
+        <ConversationHistory record={current} />
       )}
-      {(status === 'draft' || (status === 'planning' && !progress?.active)) &&
-        !changed && (
+      {planningStage && status !== 'proposal' && current?.plan && (
+        <details>
+          <summary>Previous proposal</summary>
+          <PlanDetails plan={current.plan} reviewOnly />
+        </details>
+      )}
+      {!changed &&
+        current?.plan &&
+        (!planningStage || status === 'proposal') && (
           <>
-            {planning.choose && planning.agents.length > 0 && (
-              <div className="proposal-picker">
-                <label htmlFor="proposal-agent">Proposal agent</label>
-                <a href="/settings#connections">Manage connections</a>
-                <select
-                  id="proposal-agent"
-                  disabled={!ready}
-                  value={agent ? choice : ''}
-                  onChange={(e) => setChoice(e.target.value)}
-                >
-                  <option value="">Choose an agent</option>
-                  {planning.agents.map((a) => (
-                    <option key={a.request.modelId} value={a.request.modelId}>
-                      {a.label}
-                      {a.request.billing === 'metered' ? ' · Metered API' : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            {agent?.available ? (
-              <div className="proposal-context">
+            <PlanDetails
+              plan={current.plan}
+              summaryShown={status === 'proposal'}
+              reviewOnly={!current.source}
+            />
+            {current.source ? (
+              <div className="approval-terms">
                 <p>
-                  {agent.request.billing === 'metered' ? (
-                    <strong>
-                      Metered API request. You’ll be charged for tokens used.
-                    </strong>
-                  ) : (
-                    <>
-                      One read-only request on your{' '}
-                      {agent.request.modelId === 'codex/chatgpt'
-                        ? 'ChatGPT'
-                        : 'Claude'}{' '}
-                      subscription. No paid fallback.
-                    </>
-                  )}
-                  {agent.request.mode === 'brief' &&
-                    ' Planning only. No files changed.'}
+                  {plannerLabel} · quota unknown · passed{' '}
+                  <code>{current.source.command}</code> ·{' '}
+                  {current.source.parentBranch ?? current.source.branch} ·{' '}
+                  <code>
+                    {status === 'proposal'
+                      ? current.source.sha.slice(0, 10)
+                      : current.source.sha}
+                  </code>
                 </p>
-                <details>
-                  <summary>What gets shared?</summary>
-                  <p>
-                    Your brief, answers, project memory and any previous scope
-                    and change request.
-                    {agent.request.mode === 'project'
-                      ? ' The agent also receives the committed index.html and approved test command.'
-                      : ' No repository files are sent or tests run.'}
-                  </p>
-                </details>
+                <p>
+                  Limit of one attempt per task ·{' '}
+                  {current.source.subscription && (
+                    <>
+                      {' '}
+                      {current.source.subscription.tasksPerDay} tasks/UTC day ·{' '}
+                      {current.source.subscription.minutesPerAttempt}{' '}
+                      min/attempt ·{' '}
+                    </>
+                  )}{' '}
+                  expires{' '}
+                  {current.expiresAt &&
+                    new Intl.DateTimeFormat('en', {
+                      timeZone,
+                      dateStyle: 'medium',
+                      timeStyle: 'long',
+                    }).format(new Date(current.expiresAt))}
+                </p>
               </div>
-            ) : !planning.choose || !planning.agents.length ? (
-              <p>
-                {agent ? agent.name + ' is unavailable. ' : ''}
-                <a href="/settings#connections">
-                  Connect an agent in Settings
-                </a>{' '}
-                to generate a proposal.
-              </p>
             ) : null}
-            <Button
-              disabled={!agent?.available}
-              onClick={() => agent && send('generate', agent.request)}
-            >
-              {status === 'planning' ? 'Retry proposal' : 'Generate proposal'}
-              {agent && ' with ' + agent.name}
-            </Button>
           </>
         )}
-      {!question && status !== 'proposal' && usage}
-      {!changed && current?.plan && (
-        <>
-          <PlanDetails plan={current.plan} reviewOnly={!current.source} />
-          {current.source ? (
-            <div className="approval-terms">
-              <p>
-                {plannerLabel} · quota unknown · passed{' '}
-                <code>{current.source.command}</code> ·{' '}
-                {current.source.parentBranch ?? current.source.branch} ·{' '}
-                <code>
-                  {status === 'proposal'
-                    ? current.source.sha.slice(0, 10)
-                    : current.source.sha}
-                </code>
-              </p>
-              <p>
-                Limit of one attempt per task ·{' '}
-                {current.source.subscription && (
-                  <>
-                    {' '}
-                    {current.source.subscription.tasksPerDay} tasks/UTC day ·{' '}
-                    {current.source.subscription.minutesPerAttempt} min/attempt
-                    ·{' '}
-                  </>
-                )}{' '}
-                expires{' '}
-                {current.expiresAt &&
-                  new Intl.DateTimeFormat('en', {
-                    timeZone,
-                    dateStyle: 'medium',
-                    timeStyle: 'long',
-                  }).format(new Date(current.expiresAt))}
-              </p>
-            </div>
-          ) : (
-            <p>
-              Planned with {plannerLabel} · Review only. No files changed.
-              {planning.preview
-                ? ' This preview resets when the server restarts.'
-                : ' To start a build, generate a new proposal with a subscription and a verified local project.'}
-            </p>
-          )}
-        </>
-      )}
     </div>
   );
   const start = (
@@ -531,7 +424,12 @@ export function AlphaPanel({
   const accepted = current?.status === 'accepted';
   const compact =
     !busy &&
-    (question || status === 'proposal' || (status === 'ready' && evidence));
+    ((planningStage &&
+      !waiting &&
+      (!display?.attention ||
+        status === 'question' ||
+        status === 'proposal')) ||
+      (status === 'ready' && evidence));
   const checkCount = current?.plan?.journeys.length;
   const panel = (
     <>
@@ -548,16 +446,17 @@ export function AlphaPanel({
               <small>{status ?? 'New brief'}</small>
             )}
           </div>
-          {display &&
-            !(status === 'proposal' && !current?.source && compact) && (
-              <AlphaProgress progress={display} stagesOnly={!!compact} />
-            )}
+          {display && !(compact && display.stage === 0) && (
+            <AlphaProgress progress={display} stagesOnly={!!compact} />
+          )}
         </>
       )}
+      {waiting && <ConversationHistory record={current} latest={latest} />}
       {error && <p role="alert">{error}</p>}
       <div
         className="alpha-details"
-        inert={!ready || !!busy}
+        hidden={waiting}
+        inert={!ready || !!busy || waiting}
         aria-busy={!!busy}
       >
         {current?.message && current.message !== display?.detail && (
@@ -574,60 +473,79 @@ export function AlphaPanel({
         ) : (
           planDocument
         )}
-        {current?.status === 'proposal' && !changed && current.source && (
-          <>
-            <p>
-              Approval starts these tasks in order. A failed attempt or changed
-              permissions stops work. You decide when to merge.
-            </p>
-            <p>
-              <strong>
-                {required} tasks planned · {remaining} remaining today
-              </strong>{' '}
-              · Resets at midnight UTC
-            </p>
-            {!canApprove ? (
-              <p role="alert">
-                The planning agent is no longer selected or available. Check
-                Settings or generate a new proposal.
+        {current?.status === 'proposal' &&
+          !changed &&
+          !revising &&
+          current.source && (
+            <>
+              <p>
+                Approval starts these tasks in order. A failed attempt or
+                changed permissions stops work. You decide when to merge.
               </p>
-            ) : expired ? (
-              <p role="alert">
-                Approval expired. Return to draft and generate a new proposal.
+              <p>
+                <strong>
+                  {required} tasks planned · {remaining} remaining today
+                </strong>{' '}
+                · Resets at midnight UTC
               </p>
-            ) : insufficient ? (
-              <p role="alert">
-                Return to draft to narrow the scope.
-                {required <= (current.source?.subscription.tasksPerDay ?? 0)
-                  ? ' You can also refresh after midnight UTC if the proposal is still valid.'
-                  : ''}
+              {!canApprove ? (
+                <p role="alert">
+                  The planning agent is no longer selected or available. Check
+                  Settings or generate a new proposal.
+                </p>
+              ) : expired ? (
+                <p role="alert">
+                  Approval expired. Return to draft and generate a new proposal.
+                </p>
+              ) : insufficient ? (
+                <p role="alert">
+                  Return to draft to narrow the scope.
+                  {required <= (current.source?.subscription.tasksPerDay ?? 0)
+                    ? ' You can also refresh after midnight UTC if the proposal is still valid.'
+                    : ''}
+                </p>
+              ) : null}
+              <div className="project-actions">
+                <Button
+                  disabled={!canApprove || insufficient || expired}
+                  onClick={() =>
+                    send('approve', { proposalId: current.proposalId })
+                  }
+                >
+                  {current.replaces
+                    ? 'Approve change and start'
+                    : 'Approve and start'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => send('save', { brief })}
+                >
+                  Return to draft
+                </Button>
+              </div>
+            </>
+          )}
+        {status === 'proposal' &&
+          !current?.source &&
+          !revising &&
+          !planning.preview && (
+            <details>
+              <summary>How can I build this?</summary>
+              <p>
+                Choose a connected subscription and{' '}
+                <a href={'/setup?projectId=' + encodeURIComponent(projectId)}>
+                  verify the local project
+                </a>
+                . Generate a new proposal to review before starting work.
               </p>
-            ) : null}
-            <div className="project-actions">
-              <Button
-                disabled={!canApprove || insufficient || expired}
-                onClick={() =>
-                  send('approve', { proposalId: current.proposalId })
-                }
-              >
-                {current.replaces
-                  ? 'Approve change and start'
-                  : 'Approve and start'}
-              </Button>
               <Button
                 variant="secondary"
                 onClick={() => send('save', { brief })}
               >
                 Return to draft
               </Button>
-            </div>
-          </>
-        )}
-        {current?.status === 'proposal' && !changed && !current.source && (
-          <Button variant="secondary" onClick={() => send('save', { brief })}>
-            Return to draft
-          </Button>
-        )}
+            </details>
+          )}
         {current?.backlogId && status !== 'ready' && !accepted && (
           <a href={'#' + current.backlogId}>View backlog</a>
         )}
@@ -648,7 +566,7 @@ export function AlphaPanel({
             Cancel
           </Button>
         )}
-        {!question && status !== 'proposal' && discard}
+
         {current &&
           (['paused', 'failed', 'accepted', 'ready', 'manual'].includes(
             current.status,
@@ -698,6 +616,7 @@ export function AlphaPanel({
     <>
       <section
         className="owner-panel alpha-plan"
+        data-revision={record?.revision ?? 0}
         data-status={status}
         id="alpha"
         aria-label="Alpha plan"
@@ -735,7 +654,7 @@ export function AlphaPanel({
           panel
         )}
       </section>
-      {(!editable || (!feature.configured && current)) && start}
+      {!planningStage && start}
     </>
   );
 }

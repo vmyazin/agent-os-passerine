@@ -64,6 +64,22 @@ const body = z.discriminatedUnion('action', [
   z.strictObject({
     ...base,
     action: z.literal('generate'),
+    turn: z
+      .discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal('brief'),
+          text: z.string().trim().min(1).max(4000),
+        }),
+        z.strictObject({
+          kind: z.literal('answer'),
+          text: z.string().trim().min(1).max(1000),
+        }),
+        z.strictObject({
+          kind: z.literal('revision'),
+          text: z.string().trim().min(1).max(1000),
+        }),
+      ])
+      .optional(),
     // The named button authorizes this exact agent, billing method and context.
     modelId: z.string().min(1).max(255),
     billing: z.enum(['subscription', 'metered']),

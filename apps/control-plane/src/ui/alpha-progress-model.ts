@@ -34,7 +34,12 @@ export type AlphaProgressState = {
 
 export function alphaProgress(
   record: Pick<AlphaRecord, 'status' | 'brief' | 'message' | 'updatedAt'> &
-    Partial<Pick<AlphaRecord, 'plan' | 'source' | 'plannerModelId'>>,
+    Partial<
+      Pick<
+        AlphaRecord,
+        'plan' | 'source' | 'plannerModelId' | 'answers' | 'replaces'
+      >
+    >,
   queue?: Queue,
   run?: Run,
   now = Date.now(),
@@ -68,11 +73,22 @@ export function alphaProgress(
     case 'discarded':
     case 'draft':
       return record.message
-        ? state(0, 'Planning needs attention', record.message, 'attention')
+        ? state(
+            0,
+            'No proposal yet. Your conversation is saved.',
+            record.message,
+            'attention',
+          )
         : state(
             0,
-            'Brief saved',
-            'Generate a proposal when you’re ready.',
+            record.replaces && !record.plannerModelId
+              ? 'Change saved'
+              : record.answers?.length
+                ? 'Answer saved'
+                : 'Brief saved',
+            record.answers?.length
+              ? 'Continue planning when you’re ready.'
+              : 'Generate a proposal when you’re ready.',
             'idle',
           );
     case 'planning':
@@ -80,12 +96,15 @@ export function alphaProgress(
         ? state(
             0,
             'Planning was interrupted',
-            'Review the brief before retrying.',
+            'Your conversation is saved. Retry only if you want to send another request.',
             'attention',
           )
         : state(
             0,
-            agent + ' is preparing a proposal',
+            agent +
+              (record.plan
+                ? ' is revising the proposal'
+                : ' is preparing a proposal'),
             record.source === null
               ? 'Reviewing the brief and project decisions.'
               : 'Reviewing the brief and project files.',

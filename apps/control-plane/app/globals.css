@@ -3590,7 +3590,7 @@ button.dialog-close {
   }
 }
 
-/* Project questions share a single-column radio group in the project and Inbox. */
+/* Keep the Inbox list compact. Only the planning panel has room for side-by-side choices. */
 .alpha-question-status {
   display: flex;
   align-items: center;
@@ -3623,25 +3623,148 @@ button.dialog-close {
 .alpha-question form.project-answer {
   margin: 0;
 }
-@container (min-width: 52rem) {
-  .alpha-question:has(.project-answer) {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    grid-template-rows: auto 1fr;
-    column-gap: 40px;
-    align-items: start;
-    margin-block: 16px 10px;
+.alpha-details[hidden] {
+  display: none;
+}
+.planning-composer,
+.planning-history,
+.proposal-header,
+.proposal-scope {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.planning-history > div {
+  display: grid;
+  gap: 8px;
+}
+.proposal-decision {
+  padding: 12px 16px;
+  background: var(--status-neutral-surface);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  margin: 0;
+}
+.proposal-decision strong,
+.proposal-meta {
+  display: block;
+  font-size: 0.87rem;
+  color: var(--ink-secondary);
+}
+.proposal-header h3 {
+  font-size: 1.42rem;
+  letter-spacing: -0.025em;
+}
+.proposal-meta,
+.proposal-tools,
+.alpha-plan .project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.proposal-meta strong {
+  color: var(--accent);
+}
+.proposal-tools {
+  justify-content: space-between;
+}
+.proposal-outcome,
+.proposal-scope li {
+  line-height: 1.5;
+  max-width: 82ch;
+}
+.proposal-sketch pre {
+  font-size: 0.91rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  padding: 12px;
+  background: var(--status-neutral-surface);
+  border-radius: 8px;
+  margin: 6px 0;
+}
+.proposal-scope {
+  border-block: 1px solid var(--line-soft);
+  padding-block: 12px;
+}
+.proposal-scope ul {
+  padding-left: 20px;
+  margin: 8px 0;
+}
+.alpha-question details:not(.alpha-context) summary {
+  color: var(--accent);
+  font-size: 0.9rem;
+  margin-top: 6px;
+}
+/* Keep the next question close even after several rounds. */
+.alpha-plan .planning-history {
+  gap: 10px;
+}
+.alpha-plan .planning-user {
+  justify-self: end;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  margin: 0;
+  max-width: min(90%, 78ch);
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 12px 12px 3px 12px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-sheet));
+}
+.planning-user strong {
+  display: inline;
+  margin-right: 10px;
+  color: var(--accent);
+}
+.alpha-question .proposal-context p {
+  max-width: none;
+  margin: 0;
+}
+.alpha-question .project-answer .radio-card {
+  padding: 10px 12px;
+  gap: 10px;
+  align-items: flex-start;
+}
+@container (min-width: 48rem) {
+  .alpha-question .project-answer .radio-group:has(> :nth-child(3)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .alpha-question .project-answer {
-    grid-area: 1 / 2 / 3;
+  .alpha-question .project-answer .radio-group:has(> :nth-child(4)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .alpha-question .project-answer .btn {
-    justify-self: end;
-    min-height: 40px;
-    padding-inline: 20px;
+  .alpha-question .project-answer .radio-card:last-child {
+    grid-column: 1 / -1;
   }
-  .alpha-plan .alpha-question h3 {
-    font-size: 1.5rem;
+  .alpha-question .proposal-picker {
+    display: grid;
+    grid-template-columns: auto minmax(12rem, 24rem) auto;
+    justify-content: start;
+    align-items: center;
   }
+  .alpha-question .proposal-picker select {
+    grid-area: 1 / 2;
+    min-width: 0;
+  }
+}
+.alpha-plan:is([data-status='proposal'], [data-status='draft'])
+  .alpha-question-status {
+  color: var(--ink-secondary);
+}
+.alpha-plan:is([data-status='proposal'], [data-status='draft'])
+  .alpha-question-status::before {
+  background: var(--status-success-line);
+}
+.alpha-question .full-answer p {
+  white-space: pre-wrap;
+}
+.alpha-plan:has(.alpha-question) .section-heading {
+  flex-wrap: wrap;
+}
+.project-page:has(.planning-composer) .project-limits {
+  display: none;
 }
 .alpha-question h3 {
   font-size: 1.25rem;

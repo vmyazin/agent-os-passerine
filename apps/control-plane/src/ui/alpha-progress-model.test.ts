@@ -114,3 +114,13 @@ it('keeps the original planning agent and describes brief-only requests accurate
     'approve',
   );
 });
+
+it('confirms the conversation is saved while giving the specific reason planning stopped', () => {
+  const message = 'Codex did not finish in time.';
+  expect(alphaProgress({ ...record, status: 'draft', message })).toMatchObject({
+    title: 'No proposal yet. Your conversation is saved.',
+    detail: message,
+    attention: true,
+    active: false,
+  });
+});

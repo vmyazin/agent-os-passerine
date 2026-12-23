@@ -1,6 +1,6 @@
 import { subscriptionEnvironment } from './local-subscriptions';
 import { randomUUID } from 'node:crypto';
-import { planAlpha } from '@agentos/adapters';
+import { planAlpha, planningFailure } from '@agentos/adapters';
 import {
   parseAlphaPlan,
   findSelectableModel,
@@ -9,15 +9,75 @@ import {
   type DomainRepository,
   type ProjectId,
 } from '@agentos/core';
-import { alphaChange, alphaConflict } from './alpha-plans';
+import {
+  alphaChange,
+  alphaConflict,
+  emptyAlpha,
+  type AlphaDraft,
+} from './alpha-plans';
 import type { alphaContext } from './alpha-source';
 
 type Request = { revision: number; key: string };
+export type PlanningTurn = {
+  kind: 'brief' | 'answer' | 'revision';
+  text: string;
+};
+
+// Save the new turn in the same optimistic write that reserves the call.
+// Replays and concurrent tabs cannot append another answer or start a second call.
+function nextDraft(
+  current: AlphaRecord | null,
+  turn?: PlanningTurn,
+): AlphaDraft {
+  if (turn?.kind === 'brief' && (!current || current.status === 'discarded'))
+    return emptyAlpha(turn.text);
+  if (!current) alphaConflict('Start with a project brief.');
+  if (turn?.kind === 'answer') return answered(current, turn.text);
+  if (turn?.kind === 'revision') {
+    if (current.status !== 'proposal' || !current.plan)
+      alphaConflict('Review the latest proposal before revising.');
+    return {
+      ...current,
+      proposalId: null,
+      expiresAt: null,
+      totalMicrodollars: null,
+      answers: [
+        ...current.answers,
+        { question: 'What should change in the proposal?', answer: turn.text },
+      ],
+    };
+  }
+  if (current.status === 'draft')
+    return turn ? { ...current, brief: turn.text } : current;
+  if (
+    !turn &&
+    current.status === 'planning' &&
+    Date.now() - Date.parse(current.updatedAt) > 150000
+  )
+    return current;
+  alphaConflict(
+    'The conversation changed or a request is already running. Refresh to see the latest message.',
+  );
+}
+
+function answered(current: AlphaRecord | null, answer: string): AlphaDraft {
+  if (current?.status !== 'question' || !current.question)
+    alphaConflict('This question is no longer open.');
+  return {
+    ...current,
+    status: 'draft',
+    question: null,
+    answers: [
+      ...current.answers,
+      { question: current.question.question, answer },
+    ],
+  };
+}
 export async function generateAlpha(
   repo: DomainRepository,
   id: ProjectId,
-  input: Request,
-  context: (current: AlphaRecord) => ReturnType<typeof alphaContext>,
+  input: Request & { turn?: PlanningTurn | undefined },
+  context: (current: AlphaDraft) => ReturnType<typeof alphaContext>,
   planner = planAlpha,
 ) {
   let loaded: Awaited<ReturnType<typeof alphaContext>> | undefined;
@@ -27,25 +87,15 @@ export async function generateAlpha(
     'generate',
     input,
     async (current) => {
-      if (
-        !current ||
-        !(
-          current.status === 'draft' ||
-          (current.status === 'planning' &&
-            Date.now() - Date.parse(current.updatedAt) > 150000)
-        )
-      )
-        alphaConflict(
-          'Save a draft first. A pending request cannot be repeated.',
-        );
-      loaded = await context(current);
+      const draft = nextDraft(current, input.turn);
+      loaded = await context(draft);
       return {
-        ...current,
+        ...draft,
         source: loaded.source,
         plannerModelId: loaded.source ? loaded.source.modelId : loaded.modelId,
         usage: null,
         status: 'planning',
-        calls: current.calls + 1,
+        calls: draft.calls + 1,
         message: null,
       };
     },
@@ -67,6 +117,7 @@ export async function generateAlpha(
       {
         brief: record.brief,
         answers: record.answers,
+        ...(record.plan ? { previousProposal: record.plan } : {}),
         ...(loaded.source
           ? {
               memory: loaded.source.memory,
@@ -95,18 +146,12 @@ export async function generateAlpha(
               totalMicrodollars: source ? 0 : null,
             };
   } catch (error) {
-    const oversized =
-      error instanceof Error &&
-      error.message.startsWith(
-        'This plan exceeds the remaining delivery depth.',
-      );
+    const retry = isSubscriptionModel(modelId)
+      ? 'Retrying uses another subscription request.'
+      : 'Retrying may incur another charge.';
     update = {
       status: 'draft',
-      message: oversized
-        ? 'The proposal exceeds the remaining delivery depth. Narrow the brief or merge previous work.'
-        : isSubscriptionModel(modelId)
-          ? `No valid proposal returned. Check ${name} sign-in, quota and scope. A retry uses another subscription call.`
-          : `${name} did not return a valid proposal. Check the API key and usage limits. Retrying may incur another charge.`,
+      message: planningFailure(error, name) + ' ' + retry,
     };
   }
   return (
@@ -130,18 +175,8 @@ export async function answerAlpha(
   input: Request & { answer: string },
 ) {
   return (
-    await alphaChange(repo, id, 'answer', input, (current) => {
-      if (current?.status !== 'question' || !current.question)
-        alphaConflict('This question is no longer open.');
-      return {
-        ...current,
-        status: 'draft',
-        question: null,
-        answers: [
-          ...current.answers,
-          { question: current.question.question, answer: input.answer },
-        ],
-      };
-    })
+    await alphaChange(repo, id, 'answer', input, (current) =>
+      answered(current, input.answer),
+    )
   ).record;
 }

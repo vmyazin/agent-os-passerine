@@ -169,3 +169,113 @@ it.each(SELECTABLE_MODELS)(
     }
   },
 );
+
+import { planningFailure } from './alpha-planner.js';
+import { KimiTransportError } from '../kimi/types.js';
+
+it.each([
+  [
+    new Error(
+      'Claude Code requires a personal Claude subscription sign-in on the worker.',
+    ),
+    'Reconnect',
+  ],
+  [new KimiTransportError(401, 'private key'), 'API key'],
+  [new KimiTransportError(429, 'secret'), 'usage limit'],
+  [new Error('Codex timed out'), 'did not finish in time'],
+  [
+    new Error(
+      'Claude Code returned an invalid role response. Check CLI compatibility.',
+    ),
+    'invalid response',
+  ],
+  [new SyntaxError('secret'), 'invalid response'],
+  [new Error('secret private diagnostic'), 'could not complete'],
+] as const)('offers safe planning recovery for %s', (error, hint) => {
+  const message = planningFailure(error, 'Agent');
+  expect(message).toContain(hint);
+  expect(message).not.toMatch(/secret|private/);
+});
+
+import { briefReplySchema, parseBriefReply } from './brief-proposal.js';
+import { parseAlphaPlan } from '@agentos/core';
+import { z } from 'zod';
+const sampleCheck = {
+  outcome: 'Score points',
+  sample: 'A group of three blue tiles',
+  test: { procedure: 'Tap the group', expected: 'The score increases.' },
+};
+const sampleTask = {
+  title: 'Clear tiles',
+  description: 'Tap groups to score.',
+  contains: 'Score',
+  checks: [sampleCheck],
+};
+const samplePlan = {
+  title: 'Match tiles',
+  summary: 'Score 100 points',
+  assumptions: [],
+  exclusions: [],
+  tasks: [sampleTask],
+};
+function parseReview(plan: unknown, available = 3) {
+  return parseBriefReply({ result: { kind: 'proposal', plan } }, available);
+}
+it('builds all review references locally with observable checks and ordered tasks', () => {
+  const schema = JSON.stringify(
+    z.toJSONSchema(briefReplySchema, { target: 'draft-7' }),
+  );
+  expect(schema).not.toMatch(/journeyIds|milestoneId|oneOf/);
+  const result = parseReview({
+    ...samplePlan,
+    tasks: [
+      sampleTask,
+      {
+        ...sampleTask,
+        title: 'Start a new round',
+        checks: [
+          {
+            ...sampleCheck,
+            test: {
+              steps: [{ action: 'click', label: 'New round' }],
+              expect: { label: 'Score', value: '0' },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(result.kind).toBe('proposal');
+  if (result.kind !== 'proposal') throw new Error('Missing proposal');
+  const plan = parseAlphaPlan(result.plan, 3);
+  expect(plan.milestones[0]?.journeyIds).toEqual(
+    plan.journeys.map((j) => j.id),
+  );
+  expect(plan.tasks.map((t) => t.journeyIds)).toEqual(
+    plan.journeys.map((j) => [j.id]),
+  );
+  expect(plan.tasks[1]?.after).toEqual([plan.tasks[0]?.id]);
+  expect(plan.journeys[0]).toMatchObject({
+    manual: sampleCheck.test,
+    steps: [],
+  });
+  expect(plan.journeys[1]).toMatchObject({
+    manual: null,
+    steps: [
+      { action: 'click', label: 'New round' },
+      { action: 'expect', label: 'Score', value: '0' },
+    ],
+  });
+});
+it('rejects empty checks, unverifiable steps, provider-supplied links and excess tasks', () => {
+  for (const task of [
+    { ...sampleTask, checks: [] },
+    { ...sampleTask, checks: [{ ...sampleCheck, test: { steps: [] } }] },
+    { ...sampleTask, journeyIds: ['missing'] },
+    { ...sampleTask, path: 'other.html' },
+  ])
+    expect(() => parseReview({ ...samplePlan, tasks: [task] })).toThrow();
+  expect(() =>
+    parseReview({ ...samplePlan, tasks: [sampleTask, sampleTask] }, 1),
+  ).toThrow(/depth/);
+});

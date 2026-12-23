@@ -64,7 +64,7 @@ export async function alphaContext(
   repo: DomainRepository,
   service: ControlPlaneService,
   id: ProjectId,
-  current: AlphaRecord,
+  current: Pick<AlphaRecord, 'replaces'>,
   request?: PlanningRequest,
 ) {
   const [config, memory, models] = await Promise.all([

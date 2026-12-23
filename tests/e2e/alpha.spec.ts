@@ -152,17 +152,53 @@ test('a project question saves the selected alternative on mobile', async ({
   await expect(
     panel.getByRole('radio', { name: 'Build a path' }),
   ).toBeChecked();
-  await panel.getByText('Project brief and previous answers').click();
+  await expect(panel.getByLabel('Delivery stages')).toHaveCount(0);
   await expect(
     panel.getByText('Reach 100 points.', { exact: false }),
   ).toBeVisible();
-  await panel.getByRole('button', { name: 'Save answer' }).click();
-  await expect(panel.getByText('Brief saved')).toBeVisible();
+  await panel
+    .getByLabel('Proposal agent')
+    .selectOption('anthropic/claude-haiku-4-5');
+  await expect(panel.getByText(/Metered API request/)).toBeVisible();
+  // Reject the request before any provider can be called, as a stale project would.
+  const turns: unknown[] = [];
+  await page.route('**/api/alpha', async (route) => {
+    const payload = route.request().postDataJSON();
+    if (payload.action !== 'generate') return route.continue();
+    turns.push(payload);
+    await route.fulfill({
+      status: 409,
+      json: { error: { message: 'The agent or project changed.' } },
+    });
+  });
+  await panel
+    .getByRole('button', { name: 'Continue with Claude Haiku 4.5' })
+    .click();
+  await expect(panel.getByRole('alert')).toContainText(
+    'The agent or project changed.',
+  );
+  await expect(
+    panel.getByRole('radio', { name: 'Build a path' }),
+  ).toBeChecked();
+  await panel.getByRole('button', { name: 'Save for later' }).click();
+  await expect(panel.getByText('Answer saved')).toBeVisible();
+  expect(turns).toEqual([
+    expect.objectContaining({
+      modelId: 'anthropic/claude-haiku-4-5',
+      billing: 'metered',
+      mode: 'brief',
+      turn: {
+        kind: 'answer',
+        text: 'Connect tiles from edge to edge and earn a bonus for every bend.',
+      },
+    }),
+  ]);
   await page.reload();
   await expect(
     panel.getByText(/Connect tiles from edge to edge/),
   ).toBeVisible();
   await expect(panel.getByRole('radio')).toHaveCount(0);
+  await panel.getByText('Planning details').click();
   await panel.getByRole('button', { name: 'Discard draft' }).click();
   await expect(
     page.getByRole('button', { name: 'Plan from a brief' }),

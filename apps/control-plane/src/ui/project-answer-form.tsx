@@ -12,6 +12,7 @@ export function ProjectAnswerForm({
   submitLabel,
   pending,
   onAnswer,
+  continuation,
   children,
 }: {
   question: string;
@@ -21,6 +22,12 @@ export function ProjectAnswerForm({
   submitLabel: string;
   pending: boolean;
   onAnswer: (answer: string) => void;
+  continuation?: {
+    label: string;
+    available: boolean;
+    disclosure: ReactNode;
+    onContinue: (answer: string) => void;
+  };
   children?: ReactNode;
 }) {
   const [selection, setSelection] = useState('');
@@ -39,7 +46,9 @@ export function ProjectAnswerForm({
       aria-busy={pending}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled) onAnswer(answer);
+        if (disabled) return;
+        if (continuation?.available) continuation.onContinue(answer);
+        else onAnswer(answer);
       }}
     >
       {options.length > 0 && (
@@ -52,7 +61,9 @@ export function ProjectAnswerForm({
             ...options.map(({ title, answer }, index) => ({
               value: String(index),
               label: title ?? answer,
-              ...(title && { description: answer }),
+              ...(title && {
+                description: continuation ? answerPreview(answer) : answer,
+              }),
               recommended: index === 0,
             })),
             { value: 'custom', label: 'Write my own answer' },
@@ -72,10 +83,40 @@ export function ProjectAnswerForm({
           />
         </label>
       )}
-      <Button disabled={disabled} type="submit">
-        {submitLabel}
-      </Button>
+      {continuation &&
+        !custom &&
+        answer &&
+        answerPreview(answer) !== answer && (
+          <details className="full-answer">
+            <summary>Full answer</summary>
+            <p>{answer}</p>
+          </details>
+        )}
+      {continuation?.disclosure}
+      <div className="project-actions">
+        {continuation?.available && (
+          <Button disabled={disabled} type="submit">
+            {continuation.label}
+          </Button>
+        )}
+        <Button
+          variant={continuation?.available ? 'secondary' : 'primary'}
+          disabled={disabled}
+          type={continuation?.available ? 'button' : 'submit'}
+          onClick={continuation?.available ? () => onAnswer(answer) : undefined}
+        >
+          {submitLabel}
+        </Button>
+      </div>
       {children}
     </form>
   );
+}
+
+// Prefer the example line in new answers. Older planners supplied paragraphs.
+function answerPreview(answer: string) {
+  const line = answer.split('\n')[0]!;
+  if (line.length <= 116) return line;
+  const sentence = line.match(/^.{12,115}?[.!?](?=\s)/u)?.[0];
+  return sentence ?? line.slice(0, 112).replace(/\s+\S*$/u, '') + '…';
 }

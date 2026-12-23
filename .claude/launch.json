@@ -2,6 +2,21 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "planning-conversation",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3396 exec npm run dev"
+      ],
+      "port": 3396
+    },
+    {
+      "name": "planning-conversation-trial",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "PASSERINE_ALPHA_PORT=3397 exec pnpm test:alpha"],
+      "port": 3397
+    },
+    {
       "name": "local-proposals",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
