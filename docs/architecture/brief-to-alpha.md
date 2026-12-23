@@ -15,6 +15,13 @@ Approval dispatches the first task immediately after authorization. The periodic
 5. **Needs your test** means a check requires human observation. Try the sample and record what happened. A failed or incomplete check prevents acceptance. **Retry verification** repeats checks without authorizing implementation. Request a scope change to fix behavior. Compare the previous plan and check examples before approving a replacement. Declining leaves work paused. A replacement starts at the last verified task commit, even if an end-to-end check failed there.
 6. **Accept alpha** records the operator and the reviewed revision. The branch stays local. Merge and deployment are separate decisions.
 
+## When delivery needs attention
+
+- **Daily capacity.** Compare the proposed task count with the remaining slots on the project page. An approval that no longer fits leaves the proposal open. Return to draft to narrow the brief, or refresh after midnight UTC while the proposal is still valid. The worker reserves the remaining tasks together before dispatch. Unstarted reservations are released on pause. Already started tasks count for the day. A competing claim can pause dispatch before any attempt, and expiry still applies.
+- **Worker discovery.** The affected milestone and reason appear on Home and the project. Review the suggestion under **Request a scope change**. Edit or decline it. Requesting a proposal requires another planning call. Check the preserved commit, remaining tasks, changed checks, access and limits before you approve. Ordinary failures do not revise scope.
+- **Changed configuration.** After confirming the new baseline, use **Start a fresh brief** on a stopped delivery or its replacement draft. This closes the plan and starts from the configured branch. Previous evidence and branches remain in history. Merge any work you want on that branch and refresh its baseline first.
+- **Displayed values.** A labelled value must have visible text in the test viewport. The verifier checks text geometry, transparency and hit testing. A passing manual observation cannot override a failed automated check. Review layout and visual quality separately.
+
 ## Answering project questions
 
 The planner gives three concrete answers, or two for a two-way decision. Each has a short title and the exact text that will go into the next request. Open **Project brief and previous answers** to review context while deciding. An older draft may have only one suggestion. It stays answerable without a new call.
