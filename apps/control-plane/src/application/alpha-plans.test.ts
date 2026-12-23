@@ -557,3 +557,48 @@ it('names the affected milestone without counting an interim task as a verified 
   );
   expect(state).toMatchObject({ milestone: 'Tasks', journeys: 1 });
 });
+
+it('does not start an expired plan when the daily ledger resets', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-12-22T23:59:30.000Z'));
+    const { repo, id, service, approve } = await proposal(demoPlan, 10, 2);
+    const queue = (await approve())!;
+    vi.setSystemTime(new Date('2026-12-23T00:02:00.000Z'));
+    await service.advanceBacklogs(id, queue);
+    const key = persistenceId('backlog', queue);
+    expect(await repo.getBacklog(key)).toMatchObject({
+      status: 'paused',
+      pausedReason: 'delegation_changed',
+    });
+    expect(
+      await remainingSubscriptionTasks(repo, id, {
+        ...source.subscription,
+        tasksPerDay: 2,
+      }),
+    ).toBe(2);
+    for (const item of await repo.listBacklogItems(key, { limit: 10 }))
+      expect(item.attempts ?? []).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('admits either the entire scope or a competing task when racing for the final slots', async () => {
+  const { repo, id } = await fixture();
+  const limits = { ...source.subscription, tasksPerDay: 2 };
+  const now = '2026-12-22T03:00:00.000Z';
+  const [reserved, other] = await Promise.all([
+    reserveSubscriptionTasks(repo, id, ['item:a', 'item:b'], limits, now),
+    claimSubscriptionTask(repo, id, {
+      taskId: 'other',
+      attempt: 'c',
+      now,
+      limits,
+    }),
+  ]);
+  expect(other).toBe(reserved ? 'daily_limit' : 'admitted');
+  expect(await remainingSubscriptionTasks(repo, id, limits, now)).toBe(
+    reserved ? 0 : 1,
+  );
+});

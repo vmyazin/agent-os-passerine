@@ -552,7 +552,7 @@ export async function alphaBrowser({ root, env, repo }) {
       .filter({ hasText: 'Configuration changed' })
       .waitFor();
     await page.getByText('Start a fresh brief', { exact: true }).click();
-    await field('New project brief').fill('Update the task list heading');
+    await field('New project brief').fill('Update the unfinished task filter');
     await action('Close plan and save fresh brief');
     const fresh = await current(tasks);
     assert.deepEqual(
@@ -577,60 +577,114 @@ export async function alphaBrowser({ root, env, repo }) {
           rechecked.evidenceId,
       ),
     );
-    console.log('Fresh brief preserved evidence after reconfiguration');
+    await generate();
+    const restarted = await current(tasks);
+    assert.equal(restarted.status, 'proposal');
+    assert.equal(restarted.source.subscription.tasksPerDay, 7);
+    assert.equal(restarted.source.parentRunId, null);
+    assert.equal(restarted.approvedId, null);
+    await action('Discard draft');
+    console.log(
+      'Fresh brief preserved evidence and rechecked the new baseline after reconfiguration',
+    );
 
     await page.goto('/setup');
     await button('Start from scratch').click();
-    await field('New project name').fill('negative');
-    await button('Create project').click();
-    const bad = await configure();
-    await draft('Invoice tracker regression case');
-    await choices
-      .getByRole('radio', { name: /Exclude tax, recommended/i })
-      .click();
-    await action('Save answer');
-    await generate();
-    await page.getByText('2 tasks planned · 8 remaining today').waitFor();
-    const day = 'subscription:day:' + new Date().toISOString().slice(0, 10);
-    const occupied = await repo.saveProjectDocument(
-      bad,
-      day,
-      0,
-      Array.from({ length: 7 }, (_, i) => 'hold:item:competing-' + i),
-    );
-    assert.ok(occupied);
-    await button('Approve and start').click();
-    await page.getByRole('alert').filter({ hasText: '1 remaining' }).waitFor();
-    assert.equal((await repo.listBacklogs(bad)).length, 0);
-    await page.reload();
-    await page.getByText('2 tasks planned · 1 remaining today').waitFor();
-    assert.ok(await button('Approve and start').isDisabled());
-    assert.ok(await repo.saveProjectDocument(bad, day, 1, []));
-    await page.reload();
-    await action('Approve and start');
-    const broken = await advance(bad, 'failed');
-    const checks = (
-      await repo.getProjectDocument(
+    for (const clipped of [false, true]) {
+      await field('New project name').fill(clipped ? 'clipped' : 'negative');
+      await button('Create project').click();
+      const bad = await configure();
+      await draft(
+        clipped
+          ? 'Invoice tracker clipped case'
+          : 'Invoice tracker regression case',
+      );
+      await choices
+        .getByRole('radio', { name: /Exclude tax, recommended/i })
+        .click();
+      await action('Save answer');
+      await generate();
+      await page.getByText('2 tasks planned · 8 remaining today').waitFor();
+      const day = 'subscription:day:' + new Date().toISOString().slice(0, 10);
+      const occupied = await repo.saveProjectDocument(
         bad,
-        'alpha:evidence:' +
-          broken.approvedId +
-          ':' +
-          broken.finalSha +
-          ':' +
-          broken.evidenceId,
-      )
-    ).data;
-    assert.equal(checks.baseline, 'passed');
-    assert.equal(checks.checks[0].passed, false);
-    assert.match(checks.checks[0].observed, /25.00/);
-    await page.goto('/projects/' + bad);
-    assert.ok(await button('Accept alpha').isDisabled());
-    console.log(
-      'Rejected hidden total and earlier journey regression',
-      broken.finalSha,
-    );
-    await page.goto('/setup');
-    await button('Start from scratch').click();
+        day,
+        0,
+        Array.from({ length: 7 }, (_, i) => 'hold:item:competing-' + i),
+      );
+      assert.ok(occupied);
+      await button('Approve and start').click();
+      await page
+        .getByRole('alert')
+        .filter({ hasText: '1 remaining' })
+        .waitFor();
+      assert.equal((await repo.listBacklogs(bad)).length, 0);
+      await page.reload();
+      await page.getByText('2 tasks planned · 1 remaining today').waitFor();
+      assert.ok(await button('Approve and start').isDisabled());
+      assert.ok(await repo.saveProjectDocument(bad, day, 1, []));
+      await page.reload();
+      await action('Approve and start');
+      const broken = await advance(bad, 'failed');
+      const checks = (
+        await repo.getProjectDocument(
+          bad,
+          'alpha:evidence:' +
+            broken.approvedId +
+            ':' +
+            broken.finalSha +
+            ':' +
+            broken.evidenceId,
+        )
+      ).data;
+      assert.equal(checks.baseline, 'passed');
+      assert.equal(checks.checks[0].passed, false);
+      assert.match(
+        checks.checks[0].observed,
+        clipped ? /Outstanding = hidden/ : /25.00/,
+      );
+      await page.goto('/projects/' + bad);
+      assert.ok(await button('Accept alpha').isDisabled());
+      for (const fields of [
+        {
+          action: 'observe',
+          journeyId: 'layout',
+          passed: true,
+          observed: 'Simulated pass',
+        },
+        { action: 'accept' },
+      ]) {
+        const status = await page.evaluate(
+          async (body) =>
+            (
+              await fetch('/api/alpha', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  ...body,
+                  key: globalThis.crypto.randomUUID(),
+                }),
+              })
+            ).status,
+          {
+            ...fields,
+            projectId: bad,
+            sha: broken.finalSha,
+            revision: broken.revision,
+          },
+        );
+        assert.equal(status, 409);
+      }
+      assert.equal((await current(bad)).status, 'failed');
+      console.log(
+        clipped
+          ? 'Rejected clipped total and manual override'
+          : 'Rejected hidden total and earlier journey regression',
+        broken.finalSha,
+      );
+      await page.goto('/setup');
+      await button('Start from scratch').click();
+    }
     await field('New project name').fill('discovery');
     await button('Create project').click();
     const interrupted = await configure();

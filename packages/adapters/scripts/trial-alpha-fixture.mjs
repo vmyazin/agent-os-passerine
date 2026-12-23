@@ -104,9 +104,11 @@ function proposal(request) {
           'invoice',
           discovery
             ? 'discovery'
-            : request.brief.includes('regression case')
-              ? 'paid-regression'
-              : 'paid',
+            : request.brief.includes('clipped case')
+              ? 'paid-clipped'
+              : request.brief.includes('regression case')
+                ? 'paid-regression'
+                : 'paid',
         ];
   const plan = {
     version: 'alpha-v1',
@@ -176,6 +178,14 @@ export function alphaFixture(task) {
         '</article>',
         '<p><button class="alpha-paid" onclick="outputs[1].textContent=\'0.00\';outputs[2].textContent=\'Paid\'">Mark paid</button></p></article>',
       );
+      if (change === 'alpha-paid-clipped') {
+        html = html
+          .replace('alpha-paid', 'alpha-paid-clipped')
+          .replace(
+            '<output aria-label="Outstanding"></output>',
+            '25.00<span style="display:block;overflow:hidden;height:0"><output aria-label="Outstanding"></output></span>',
+          );
+      }
       if (change === 'alpha-paid-regression')
         html =
           html
