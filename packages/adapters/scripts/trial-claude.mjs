@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import console from 'node:console';
 import assert from 'node:assert/strict';
-if (process.argv[2] === 'auth') {
+if (process.argv.at(-2) === 'auth' && process.argv.at(-1) === 'status') {
   console.log(
     JSON.stringify({
       loggedIn: true,

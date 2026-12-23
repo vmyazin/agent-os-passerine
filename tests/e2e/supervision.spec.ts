@@ -262,14 +262,20 @@ for (const viewport of [
         page.getByRole('heading', { name: 'Agents and connections' }),
       ).toBeVisible();
       await expect(page.getByText('Project settings')).toHaveCount(0);
-      await page.getByText('Connect another provider').click();
-      const provider = page.getByRole('combobox', { name: 'Provider' });
-      await provider.selectOption('codex');
+      await button('Connect Codex').click();
       await expect(page.getByText('codex login')).toBeVisible();
       await expect(page.getByText('claude auth login')).toHaveCount(0);
-      await provider.selectOption('claude-code');
+      await button('Connect Claude Code').click();
+      await expect(page.getByText('codex login')).toHaveCount(0);
       await expect(page.getByText('claude auth login')).toBeVisible();
       await fits();
+      await button('Check again').click();
+      await expect(
+        page.getByText('Subscription status updated.'),
+      ).toBeVisible();
+      await button('Close').click();
+      await page.getByText('Add another API key').click();
+      const provider = page.getByRole('combobox', { name: 'Provider' });
       await provider.selectOption('deepseek');
       const keyInput = page.getByLabel('DeepSeek API key');
       await keyInput.fill('throwaway-test-key');

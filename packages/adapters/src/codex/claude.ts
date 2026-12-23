@@ -32,7 +32,8 @@ export async function claudeStatus(
   try {
     const status = await execute(
       bin,
-      ['auth', 'status', ...isolated],
+      // Claude only accepts global isolation flags before the subcommand.
+      [...isolated, 'auth', 'status'],
       tmpdir(),
       5000,
       signal,

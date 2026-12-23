@@ -1,3 +1,4 @@
+import { subscriptionEnvironment } from './local-subscriptions';
 import { randomUUID } from 'node:crypto';
 import { planAlpha } from '@agentos/adapters';
 import {
@@ -50,7 +51,7 @@ export async function generateAlpha(
   let update: Partial<AlphaRecord>;
   try {
     const { result, usage } = await planner(
-      process.env.AGENTOS_CODEX_BIN?.trim() ?? '',
+      subscriptionEnvironment(process.env).AGENTOS_CODEX_BIN?.trim() ?? '',
       {
         brief: record.brief,
         answers: record.answers,

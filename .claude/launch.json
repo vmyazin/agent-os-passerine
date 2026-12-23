@@ -2,6 +2,24 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "provider-connect-trial",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "PASSERINE_SUPERVISION_PORT=3395 exec pnpm test:supervision"
+      ],
+      "port": 3395
+    },
+    {
+      "name": "provider-connect",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "PASSERINE_DEV_HOST=127.0.0.1 PASSERINE_DEV_PORT=3394 exec npm run dev"
+      ],
+      "port": 3394
+    },
+    {
       "name": "run-app-acceptance",
       "runtimeExecutable": "sh",
       "runtimeArgs": ["-c", "PASSERINE_ALPHA_PORT=3398 exec pnpm test:alpha"],

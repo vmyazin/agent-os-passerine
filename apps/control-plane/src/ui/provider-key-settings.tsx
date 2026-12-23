@@ -2,7 +2,6 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import type { RunModelOption } from '../application/control-plane-service';
 import { useClientReady } from './use-client-ready';
 import { Button } from './button';
 
@@ -39,9 +38,7 @@ function describe(credential: ProviderCredentialView): string {
  */
 export function ProviderKeySettings({
   credentials,
-  subscriptions,
 }: {
-  readonly subscriptions: readonly RunModelOption[];
   readonly credentials: readonly ProviderCredentialView[];
 }) {
   const router = useRouter();
@@ -101,10 +98,7 @@ export function ProviderKeySettings({
   };
 
   const connected = credentials.filter((key) => key.source !== 'none');
-  const ready = subscriptions.filter((option) => option.available);
-  const missing = subscriptions.filter((option) => !option.available);
   const unused = credentials.filter((key) => key.source === 'none');
-  const selected = missing.find((option) => option.provider === editing);
   const choose = (provider?: string) => {
     setApiKey('');
     setMessage('');
@@ -147,19 +141,7 @@ export function ProviderKeySettings({
     </div>
   );
   return (
-    <section id="connections" aria-labelledby="connections-heading">
-      <h3 id="connections-heading">Connections</h3>
-      {!ready.length && !connected.length && (
-        <p className="settings-preview">
-          Connect a subscription or API key to start runs.
-        </p>
-      )}
-      {ready.map((option) => (
-        <div className="provider-key" key={option.id}>
-          <strong>{option.label}</strong>
-          <span className="connection-ready">Signed in</span>
-        </div>
-      ))}
+    <section aria-label="API keys">
       {connected.map((key) => (
         <div className="provider-key" key={key.provider}>
           <div>
@@ -218,39 +200,30 @@ export function ProviderKeySettings({
           )}
         </div>
       ))}
-      {!!(missing.length || unused.length) && (
+      {unused.length > 0 && (
         <details
           className="connect-provider"
           onToggle={(event) => {
             if (
               !event.currentTarget.open &&
-              (selected || unused.some((key) => key.provider === editing))
+              unused.some((key) => key.provider === editing)
             )
               choose();
           }}
         >
           <summary>
-            {ready.length || connected.length
-              ? 'Connect another provider'
-              : 'Connect a provider'}
+            {connected.length ? 'Add another API key' : 'Add an API key'}
           </summary>
           <label>
             Provider
             <select
               value={
-                selected || unused.some((key) => key.provider === editing)
-                  ? editing
-                  : ''
+                unused.some((key) => key.provider === editing) ? editing : ''
               }
               disabled={!clientReady || pending}
               onChange={(event) => choose(event.target.value)}
             >
               <option value="">Choose a provider</option>
-              {missing.map((option) => (
-                <option key={option.id} value={option.provider}>
-                  {option.label}
-                </option>
-              ))}
               {unused.map((key) => (
                 <option value={key.provider} key={key.provider}>
                   {key.providerLabel} · API key
@@ -258,35 +231,6 @@ export function ProviderKeySettings({
               ))}
             </select>
           </label>
-          {selected && (
-            <div className="subscription-guide">
-              <strong>
-                {
-                  {
-                    missing: 'CLI not configured',
-                    login_required: 'Sign-in required',
-                    credit_check_required: 'Check usage credits',
-                    unavailable: 'CLI unavailable',
-                    ready: 'Signed in',
-                  }[selected.subscriptionStatus!]
-                }
-              </strong>
-              {selected.provider === 'codex' ? (
-                <p>
-                  Set <code>AGENTOS_CODEX_BIN</code> to the absolute path of
-                  Codex and sign in with <code>codex login</code>.
-                </p>
-              ) : (
-                <p>
-                  Set <code>AGENTOS_CLAUDE_BIN</code> to the absolute path of
-                  Claude Code and sign in with <code>claude auth login</code>.
-                  Turn off paid usage credits on your personal account and set{' '}
-                  <code>AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED=true</code>.
-                </p>
-              )}
-              <p>Restart Passerine to check the worker sign-in.</p>
-            </div>
-          )}
           {unused
             .filter((key) => key.provider === editing)
             .map((key) => (

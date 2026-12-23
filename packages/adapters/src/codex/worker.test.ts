@@ -33,7 +33,7 @@ async function fixture(
     claude
       ? `#!/usr/bin/env node
  const fs=require('node:fs'), args=process.argv;
- if (args[2]==='auth' && args[3]==='status') {
+ if (JSON.stringify(args.slice(2))===JSON.stringify(['--safe-mode','--setting-sources','','auth','status'])) {
     console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'max'}));
     process.exit(0);
  }

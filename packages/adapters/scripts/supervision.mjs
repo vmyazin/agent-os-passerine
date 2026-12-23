@@ -12,7 +12,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const { fetch } = globalThis;
-const port = 3283;
+// macOS Remote Management may already own the default port.
+const port = Number(process.env.PASSERINE_SUPERVISION_PORT || 3283);
 const url = 'http://127.0.0.1:' + port;
 const evidence = resolve('../../.turbo/supervision');
 const secret = () => randomBytes(32).toString('hex');
@@ -70,7 +71,8 @@ export async function superviseTrial({
         AGENTOS_E2E_SEED: 'enabled',
         PASSERINE_TRIAL_DIR: root,
         AGENTOS_CLAUDE_BIN: claude,
-        AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED: 'true',
+        AGENTOS_LOCAL_SUBSCRIPTIONS: '1',
+        AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED: '',
         AGENTOS_PUBLIC_URL: url,
         AGENTOS_SESSION_SECRET: secret(),
         GITHUB_ALLOWED_LOGIN: 'operator',
@@ -133,8 +135,23 @@ export async function superviseTrial({
     await page.getByText('Save decisions').click();
     await page.getByText(/Project memory · 1/).waitFor();
     await page.goto('/configuration');
-    await page.locator('#run-model').selectOption('claude-code/subscription');
-    await page.getByText('Save model', { exact: true }).click();
+    // Both binaries are disposable fixtures. Confirming Claude must not
+    // change the selected model until the operator explicitly chooses it.
+    const model = page.locator('#run-model');
+    const previous = await model.inputValue();
+    await page.getByRole('button', { name: 'Finish setup' }).click();
+    const connect = page.getByRole('button', { name: 'Connect Claude Code' });
+    assert.equal(await connect.isDisabled(), true);
+    await page
+      .getByRole('checkbox', { name: /turned off paid usage credits/ })
+      .check();
+    await connect.click();
+    const choose = page.getByRole('button', {
+      name: 'Set Claude Code as default',
+    });
+    await choose.waitFor();
+    assert.equal(await model.inputValue(), previous);
+    await choose.click();
     await page
       .locator('#run-model-message')
       .filter({ hasText: 'Saved' })

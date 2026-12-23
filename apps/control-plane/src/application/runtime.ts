@@ -1,3 +1,4 @@
+import { subscriptionEnvironment } from './local-subscriptions';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 
@@ -607,7 +608,9 @@ function localDirectDispatchFromEnv() {
   // composition, rather than failing the whole control plane at import time.
   let composed: Promise<LocalDirectFeatureWorkflow> | undefined;
   const handlerOnce = () =>
-    (composed ??= createLocalDirectFeatureWorkflowFromEnv(process.env));
+    (composed ??= createLocalDirectFeatureWorkflowFromEnv(
+      subscriptionEnvironment(process.env),
+    ));
 
   // API requests and reconciliation build separate outboxes. Replacing the
   // dispatcher here would lose active references and multiply the worker cap.
@@ -792,6 +795,7 @@ export function controlPlaneService(): ControlPlaneService {
       // Resuming needs to clear the checkpoints that refuse a replay, so a
       // deployment without a database simply cannot offer it.
       workflowCheckpointsFromEnv(),
+      subscriptionEnvironment(process.env),
     );
   }
   return service;

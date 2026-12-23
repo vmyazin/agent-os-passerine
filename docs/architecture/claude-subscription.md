@@ -8,9 +8,11 @@ See [Codex with ChatGPT](codex-subscription.md) for the sandboxed worker. The Cl
 
 1. Use a current, official [Claude Code installation](https://code.claude.com/docs/en/cli-reference). On a dedicated, unmanaged worker account run `claude auth login` and sign in with your personal Claude Pro, Max or Ultra subscription. Check `claude auth status`. Passerine accepts only the first-party Claude sign-in and refuses API keys and unrecognized account types. Do not set up custom credential helpers, managed settings, external tools or hooks on the worker account.
 2. Turn off [paid usage credits](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans) in Claude. The owner must keep them off. Passerine cannot read or override this setting. The [subscription allowance](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) covers print mode when signed in with a supported plan, subject to the provider's current terms.
-3. Set `AGENTOS_CLAUDE_BIN` to the absolute path returned by `command -v claude` in the worker's ignored environment file. Set `AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED=true` only after checking step 2. This records your confirmation and does not modify Claude billing. Restart Passerine.
-4. Open **Settings → Agents and connections** and select **Claude Code · Claude subscription**. A local sign-in probe checks readiness. Remaining quota is unknown. Use an applied local project with the process runtime and local-direct executor. Verify the project and test command before granting a task.
-5. To stop future use, update the selection and any milestone grants. Wait for existing runs to end, remove both variables and restart. When leaving a global subscription for an API model or project defaults, confirm that future runs may incur API charges. Replaying an existing run keeps its recorded model.
+3. In **Settings → Agents and connections**, use **Finish setup** beside Claude Code. Confirm you turned off paid credits and choose **Connect Claude Code**. This confirmation lasts until the local server restarts. Restart and confirm again when switching Claude accounts. Agent OS never changes your billing settings. See [local discovery](codex-subscription.md#local-discovery) for supported installations and how to opt in on a private development worker.
+4. Choose **Set as default** only if you want Claude Code for new runs across projects. Remaining quota is unknown. Use an applied local project with the process runtime and local-direct executor. Verify the project and test command before granting a task.
+5. To stop future use, update the selection and any milestone grants. Wait for existing runs to end, disable discovery, remove any explicit variables and restart. When leaving a global subscription for an API model or project defaults, confirm that future runs may incur API charges. Replaying an existing run keeps its recorded model.
+
+For manual configuration, set `AGENTOS_CLAUDE_BIN` to the absolute path returned by `command -v claude` in the worker's ignored environment file. Set `AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED=true` only after checking step 2, then restart. This persists the confirmation across restarts. An explicit billing setting takes precedence over in-app confirmation.
 
 ## Data and verification
 
@@ -26,4 +28,4 @@ Google [ended personal Gemini CLI access](https://developers.googleblog.com/an-i
 
 ## Offline verification
 
-Run `pnpm --filter @agentos/adapters test src/codex src/trigger/workflow.test.ts` and `pnpm --filter @agentos/control-plane test src/application/control-plane-service.test.ts`. The Claude integration has been exercised with fake CLIs only. The tests use disposable files and make no live model requests.
+Run `pnpm --filter @agentos/adapters test src/codex src/trigger/workflow.test.ts` and `pnpm --filter @agentos/control-plane test src/application/control-plane-service.test.ts`. The sign-in probe has been checked with a local Claude Code client. Execution tests use fake CLIs. The tests use disposable files and make no live model requests.

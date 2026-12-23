@@ -1,4 +1,5 @@
 import { DEFAULT_TIME_ZONE, supportedTimeZones } from '@agentos/core';
+import { localSubscriptionsEnabled } from '../../src/application/local-subscriptions';
 import { controlPlaneService } from '../../src/application/runtime';
 import { requirePageSession } from '../../src/auth/page-session';
 import { PageToolbar } from '../../src/ui/page-toolbar';
@@ -11,6 +12,7 @@ export const dynamic = 'force-dynamic';
 export default async function SettingsPage() {
   const session = await requirePageSession();
   const service = controlPlaneService();
+  const localSetup = localSubscriptionsEnabled(process.env);
   const [preferences, models, credentials] = await Promise.all([
     service.getUserPreferences(session.login),
     service.getRunModelSettings(),
@@ -20,17 +22,16 @@ export default async function SettingsPage() {
     <div className="page-stack settings-page">
       <PageToolbar title="Settings" titleId="settings-title" />
       <section className="settings-panel" aria-labelledby="agents-heading">
-        <h2 id="agents-heading">Agents and connections</h2>
         <RunModelSelector
           options={models.options}
+          localSetup={localSetup}
+          canConfirmCredits={
+            localSetup && !process.env.AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED
+          }
           {...(models.selectedId ? { selectedId: models.selectedId } : {})}
-        />
-        <ProviderKeySettings
-          credentials={credentials}
-          subscriptions={models.options.filter(
-            (option) => option.subscriptionStatus,
-          )}
-        />
+        >
+          <ProviderKeySettings credentials={credentials} />
+        </RunModelSelector>
       </section>
       <TimeZoneSelector
         previewTime={new Date().toISOString()}

@@ -7,11 +7,17 @@ See [other subscription clients](claude-subscription.md) for Claude Code setup a
 ## Enable the worker
 
 1. Use the account that runs the local control plane. Install the [Codex CLI](https://developers.openai.com/codex/cli/), run `codex login` and choose ChatGPT. Check `codex login status`. Passerine requires a recognized ChatGPT login and refuses API-key mode. See [Codex authentication](https://developers.openai.com/codex/auth/).
-2. Put the absolute executable path from `command -v codex` in the worker's ignored environment file as `AGENTOS_CODEX_BIN`. Use a trusted installation. Restart the control plane. The real CLI trial used the native macOS binary at version 0.177.1.
-3. In **Settings**, select **Codex · ChatGPT subscription** and save. Only the sign-in probe runs when opening this page. It cannot measure remaining quota. If the option is disabled, check the executable path and sign-in under the worker account.
+2. Open **Settings → Agents and connections**. The local preview detects Codex and shows **Connected** when the ChatGPT sign-in is ready. If you need to sign in, open **Connect Codex**, copy the command and run it in Terminal. Return to Settings or choose **Check again**. These checks never send a task or measure remaining quota.
+3. Choose **Set as default** beside Codex to use it for new runs across projects. Skip this step to keep each project's existing choice.
 4. For execution, use an applied local project with the process runtime, the local executor settings in `.env.example`, durable PostgreSQL and the normal verification and publication keys. Run `pnpm db:migrate` against the intended database before using the new backlog controls. The memory preview supports editing and inspecting seeded data only.
 
-Selecting a worker authorizes no repository access by itself. Starting a feature sends its task and the inputs the CLI reads to OpenAI and uses the signed-in account's allowance. Use only projects approved for this. The usual specification approval and independent verification still apply. To disable future subscription work, clear the selection, drain existing work, remove the variable and restart.
+Selecting a worker authorizes no repository access by itself. Starting a feature sends its task and the inputs the CLI reads to OpenAI and uses the signed-in account's allowance. Use only projects approved for this. The usual specification approval and independent verification still apply. To disable future subscription work, clear the selection, drain existing work, disable discovery, clear any explicit path and restart.
+
+## Local discovery
+
+The single-owner memory preview started by `npm run dev` checks for Codex and Claude Code in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. It ignores the project's executable search path. Run `AGENTOS_LOCAL_SUBSCRIPTIONS=0 npm run dev` to disable discovery. The preview keeps settings in memory until restart.
+
+For a private local worker running Next.js in development, set `AGENTOS_LOCAL_SUBSCRIPTIONS=1` and use a loopback public URL and listener. Leave discovery off on shared servers. Production ignores the flag. Explicit absolute paths take precedence. For other locations set `AGENTOS_CODEX_BIN` to the result of `command -v codex` in the worker's ignored environment file and restart the control plane. Use a trusted installation.
 
 ## What runs
 

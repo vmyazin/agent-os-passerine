@@ -30,7 +30,7 @@ async function install(
     `#!/usr/bin/env node
   const args=process.argv;
   if(JSON.stringify(process.env).includes('secret-value')||!args.includes('--safe-mode')||args[args.indexOf('--setting-sources')+1]!=='')process.exit(1);
-  if(args[2]==='auth' && args[3]==='status'){
+  if(JSON.stringify(args.slice(2))===JSON.stringify(['--safe-mode','--setting-sources','','auth','status'])){
     console.log(JSON.stringify(${JSON.stringify(account)}));
     process.exit(0);
   }

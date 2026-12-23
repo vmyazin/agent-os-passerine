@@ -4,8 +4,6 @@ import {
   assertContainedRepository,
   runGit,
   codexStatus,
-  claudeStatus,
-  claudeSubscriptionBin,
   BUDGET_OVERRIDE_EVENT,
   RUN_RESUMED_EVENT,
   SECRET_KEY_VARIABLE,
@@ -13,6 +11,8 @@ import {
   providerCredentialPurpose,
   secretKeyFromEnv,
 } from '@agentos/adapters';
+
+import { claudeConnectionStatus } from './local-subscriptions';
 
 import type {
   Approval,
@@ -1189,13 +1189,10 @@ export class ControlPlaneService {
    */
   async getRunModelSettings(): Promise<RunModelSettingsProjection> {
     const settings = await this.repository.getAppSettings();
-    const claude = claudeSubscriptionBin(this.environment);
     const [credentials, codexLogin, claudeLogin] = await Promise.all([
       this.listProviderCredentials(),
       codexStatus(this.environment.AGENTOS_CODEX_BIN?.trim() ?? ''),
-      !claude && this.environment.AGENTOS_CLAUDE_BIN?.trim()
-        ? ('credit_check_required' as const)
-        : claudeStatus(claude ?? ''),
+      claudeConnectionStatus(this.environment),
     ]);
     const configured = new Set(
       credentials
@@ -1269,9 +1266,9 @@ export class ControlPlaneService {
         throw new ServiceError(
           'run_model_unavailable',
           model.providerId === 'codex'
-            ? 'Set AGENTOS_CODEX_BIN and sign in to the Codex CLI with ChatGPT on this worker.'
+            ? 'Check the Codex connection in Settings and sign in with ChatGPT.'
             : model.providerId === 'claude-code'
-              ? 'Set AGENTOS_CLAUDE_BIN, confirm usage credits are off and sign in to Claude Code with a personal subscription.'
+              ? 'Check the Claude Code connection in Settings and confirm paid usage credits are off.'
               : `${findModelProvider(model.providerId)?.label ?? model.providerId} has no API key configured on this deployment`,
           422,
         );
