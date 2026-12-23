@@ -34,6 +34,31 @@ describe('workflow checkpoint store', () => {
     ).rejects.toBeInstanceOf(WorkflowCheckpointConflictError);
   });
 
+  it('keeps subscription sessions exclusive without reserving API spend', async () => {
+    const store = new InMemoryWorkflowCheckpointStore();
+    const request = {
+      subscription: true,
+      reservationKey: 'free',
+      projectId: 'p',
+      runId: 'r',
+      stepKey: 'specification',
+      estimatedMicrodollars: 0,
+      workflowSpentMicrodollars: 0,
+      dailySpentMicrodollars: 0,
+      workflowLimitMicrodollars: 0,
+      dailyLimitMicrodollars: 0,
+      admissionNumerator: 80,
+      admissionDenominator: 100,
+      now,
+      leaseExpiresAt: '2026-08-17T12:21:00.000Z',
+    };
+    await expect(store.admitSession(request)).resolves.toEqual({
+      admitted: true,
+    });
+    await expect(
+      store.admitSession({ ...request, reservationKey: 'second', runId: 'r2' }),
+    ).resolves.toEqual({ admitted: false, reason: 'concurrency' });
+  });
   it('stops admission at 80 percent and enforces one live session per project', async () => {
     const store = new InMemoryWorkflowCheckpointStore();
     const request = {

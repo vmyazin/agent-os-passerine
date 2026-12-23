@@ -186,6 +186,13 @@ export class InMemoryWorkflowCheckpointStore implements WorkflowCheckpointStore 
         readonly reason: 'workflow_budget' | 'daily_budget' | 'concurrency';
       }
   > {
+    if (
+      request.subscription
+        ? request.estimatedMicrodollars !== 0
+        : request.estimatedMicrodollars <= 0
+    )
+      throw new Error('Invalid reservation for billing model');
+
     const existingReservation = this.#reservations.get(request.reservationKey);
     if (existingReservation !== undefined) {
       if (
@@ -213,66 +220,76 @@ export class InMemoryWorkflowCheckpointStore implements WorkflowCheckpointStore 
       });
       return { admitted: true };
     }
-    const workflowReserved = [...this.#reservations.values()]
-      .filter((reservation) => reservation.runId === request.runId)
-      .reduce((sum, reservation) => sum + reservation.estimatedMicrodollars, 0);
-    const dailyReserved = [...this.#reservations.values()]
-      .filter((reservation) => reservation.projectId === request.projectId)
-      .reduce((sum, reservation) => sum + reservation.estimatedMicrodollars, 0);
-    const workflowThreshold = Math.floor(
-      (request.workflowLimitMicrodollars * request.admissionNumerator) /
-        request.admissionDenominator,
-    );
-    const dailyThreshold = Math.floor(
-      (request.dailyLimitMicrodollars * request.admissionNumerator) /
-        request.admissionDenominator,
-    );
-    const deploymentLimit = request.deploymentDailyLimitMicrodollars;
-    const deploymentSpent = request.deploymentSpentMicrodollars;
-    if (
-      deploymentLimit !== undefined &&
-      deploymentSpent !== undefined &&
-      deploymentLimit > 0
-    ) {
-      const deploymentReserved = [...this.#reservations.values()].reduce(
-        (sum, reservation) => sum + reservation.estimatedMicrodollars,
-        0,
-      );
-      const deploymentThreshold = Math.floor(
-        (deploymentLimit * request.admissionNumerator) /
+    if (!request.subscription) {
+      const workflowReserved = [...this.#reservations.values()]
+        .filter((reservation) => reservation.runId === request.runId)
+        .reduce(
+          (sum, reservation) => sum + reservation.estimatedMicrodollars,
+          0,
+        );
+      const dailyReserved = [...this.#reservations.values()]
+        .filter((reservation) => reservation.projectId === request.projectId)
+        .reduce(
+          (sum, reservation) => sum + reservation.estimatedMicrodollars,
+          0,
+        );
+      const workflowThreshold = Math.floor(
+        (request.workflowLimitMicrodollars * request.admissionNumerator) /
           request.admissionDenominator,
       );
+      const dailyThreshold = Math.floor(
+        (request.dailyLimitMicrodollars * request.admissionNumerator) /
+          request.admissionDenominator,
+      );
+      const deploymentLimit = request.deploymentDailyLimitMicrodollars;
+      const deploymentSpent = request.deploymentSpentMicrodollars;
       if (
-        deploymentSpent + deploymentReserved + request.estimatedMicrodollars >=
-          deploymentThreshold ||
-        deploymentSpent + deploymentReserved + request.estimatedMicrodollars >
-          deploymentLimit
+        deploymentLimit !== undefined &&
+        deploymentSpent !== undefined &&
+        deploymentLimit > 0
       ) {
-        return { admitted: false, reason: 'daily_budget' };
+        const deploymentReserved = [...this.#reservations.values()].reduce(
+          (sum, reservation) => sum + reservation.estimatedMicrodollars,
+          0,
+        );
+        const deploymentThreshold = Math.floor(
+          (deploymentLimit * request.admissionNumerator) /
+            request.admissionDenominator,
+        );
+        if (
+          deploymentSpent +
+            deploymentReserved +
+            request.estimatedMicrodollars >=
+            deploymentThreshold ||
+          deploymentSpent + deploymentReserved + request.estimatedMicrodollars >
+            deploymentLimit
+        ) {
+          return { admitted: false, reason: 'daily_budget' };
+        }
       }
+      if (
+        request.workflowSpentMicrodollars +
+          workflowReserved +
+          request.estimatedMicrodollars >=
+          workflowThreshold ||
+        request.workflowSpentMicrodollars +
+          workflowReserved +
+          request.estimatedMicrodollars >
+          request.workflowLimitMicrodollars
+      )
+        return { admitted: false, reason: 'workflow_budget' };
+      if (
+        request.dailySpentMicrodollars +
+          dailyReserved +
+          request.estimatedMicrodollars >=
+          dailyThreshold ||
+        request.dailySpentMicrodollars +
+          dailyReserved +
+          request.estimatedMicrodollars >
+          request.dailyLimitMicrodollars
+      )
+        return { admitted: false, reason: 'daily_budget' };
     }
-    if (
-      request.workflowSpentMicrodollars +
-        workflowReserved +
-        request.estimatedMicrodollars >=
-        workflowThreshold ||
-      request.workflowSpentMicrodollars +
-        workflowReserved +
-        request.estimatedMicrodollars >
-        request.workflowLimitMicrodollars
-    )
-      return { admitted: false, reason: 'workflow_budget' };
-    if (
-      request.dailySpentMicrodollars +
-        dailyReserved +
-        request.estimatedMicrodollars >=
-        dailyThreshold ||
-      request.dailySpentMicrodollars +
-        dailyReserved +
-        request.estimatedMicrodollars >
-        request.dailyLimitMicrodollars
-    )
-      return { admitted: false, reason: 'daily_budget' };
     if (
       this.#sessions.get(request.projectId) !== undefined &&
       (this.#sessions.get(request.projectId)!.runId !== request.runId ||

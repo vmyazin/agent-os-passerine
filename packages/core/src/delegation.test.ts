@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   scopeCheck,
+  withinAllowance,
   validChanges,
   delegatedTask,
   fixedSpecification,
@@ -154,6 +155,8 @@ describe('milestone delegation', () => {
         grant.data.command = 'pnpm test';
         break;
       case 'budget':
+        grant.data.modelId = run.input.modelOverride =
+          'anthropic/claude-haiku-4-5';
         grant.data.perTaskMicrodollars++;
         break;
       case 'revision':
@@ -162,4 +165,31 @@ describe('milestone delegation', () => {
     }
     await expect(check()).rejects.toThrow(/Delegation/);
   });
+});
+
+it('requires the whole approved allowance and safe integers', () => {
+  expect(withinAllowance(3, 5, 15)).toBe(true);
+  expect(withinAllowance(3, 5, 14)).toBe(false);
+  expect(withinAllowance(3, 1, Infinity)).toBe(false);
+});
+it('cannot use a legacy grant for a plan-bound queue', async () => {
+  const { run, grant, check } = fixture();
+  run.input.delegation.backlogId = grant.data.backlogId =
+    'backlog_alpha_legacy';
+  await expect(check()).rejects.toThrow('Delegation changed');
+});
+
+it('includes the approved examples and exclusions in the worker specification', () => {
+  const spec = fixedSpecification({
+    ...task,
+    requirements: ['Leave out billing', 'Calculate $46.50'],
+  });
+  expect(spec.specification.requirements).toEqual([
+    task.description,
+    'Leave out billing',
+    'Calculate $46.50',
+  ]);
+  expect(fixedSpecification(task).specification.requirements).toEqual([
+    task.description,
+  ]);
 });

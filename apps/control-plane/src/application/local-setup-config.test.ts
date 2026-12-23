@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalConfigJson, loadAgentOsConfig } from '@agentos/core';
 
+import { localSetupRequest } from './local-setup';
 import { buildLocalSetupConfig } from './local-setup-config';
 
 const options = {
@@ -24,8 +25,13 @@ describe('local project defaults', () => {
     });
     expect(config.verification?.trustedTestCommands).toEqual(['node --test']);
     expect(config.budgets).toMatchObject({
-      workflowMicrodollars: 100000,
-      dailyMicrodollars: 200000,
+      workflowMicrodollars: 0,
+      dailyMicrodollars: 0,
+      subscription: {
+        tasksPerDay: 10,
+        attemptsPerTask: 2,
+        minutesPerAttempt: 15,
+      },
     });
     expect(config.agents.implementer?.prompt).toContain(
       '"command":"node --test"',
@@ -61,6 +67,12 @@ describe('local project defaults', () => {
       ...options,
       modelId: 'anthropic/claude-sonnet-4-6',
     });
+    expect(config.budgets).toMatchObject({
+      workflowMicrodollars: options.workflowMicrodollars,
+      dailyMicrodollars: options.dailyMicrodollars,
+      minutesPerAttempt: 60,
+    });
+    expect(config.budgets.subscription).toBeUndefined();
     expect(
       Object.values(config.models)[0]?.outputMicrodollarsPerMillionTokens,
     ).toBe(15000000);
@@ -69,3 +81,45 @@ describe('local project defaults', () => {
     ).toThrow();
   });
 });
+
+const limits = { tasksPerDay: 3, attemptsPerTask: 2, minutesPerAttempt: 7 };
+it.each(['codex/chatgpt', 'claude-code/subscription'])(
+  'requires work limits instead of currency for %s',
+  (modelId) => {
+    const base = {
+      action: 'configure',
+      projectId: 'test',
+      allowExecution: true,
+      revision: 'a'.repeat(40),
+      localPath: options.localPath,
+      defaultBranch: 'main',
+      command: 'node --test',
+      modelId,
+    };
+    const configured = { ...base, subscription: limits };
+    expect(localSetupRequest.safeParse(configured).success).toBe(true);
+    expect(
+      localSetupRequest.safeParse({ ...configured, workflowMicrodollars: 5 })
+        .success,
+    ).toBe(false);
+    expect(
+      localSetupRequest.safeParse({
+        ...configured,
+        subscription: { ...limits, attemptsPerTask: 0 },
+      }).success,
+    ).toBe(false);
+    expect(
+      localSetupRequest.safeParse({
+        ...configured,
+        modelId: 'kimi/kimi-k2.7-code',
+      }).success,
+    ).toBe(false);
+    expect(
+      buildLocalSetupConfig({ ...configured, name: 'demo' }).budgets,
+    ).toMatchObject({
+      subscription: limits,
+      workflowMicrodollars: 0,
+      dailyMicrodollars: 0,
+    });
+  },
+);

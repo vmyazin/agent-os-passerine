@@ -1,3 +1,4 @@
+import { subscriptionLimitsSchema } from './subscription-limits.js';
 import { createHash } from 'node:crypto';
 
 import { parse as parseYaml } from 'yaml';
@@ -125,6 +126,8 @@ export const PatchPolicyConfigSchema = z
 
 export const BudgetConfigSchema = z
   .object({
+    subscription: subscriptionLimitsSchema.optional(),
+    minutesPerAttempt: z.number().int().min(1).max(60).optional(),
     workflowMicrodollars: NonNegativeInteger,
     dailyMicrodollars: NonNegativeInteger,
     concurrency: PositiveInteger,

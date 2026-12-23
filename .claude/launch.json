@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "phase-3-alpha-trial",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["test:alpha"],
+      "port": 3293
+    },
+    {
       "name": "delegated-execution-memory",
       "runtimeExecutable": "sh",
       "runtimeArgs": [

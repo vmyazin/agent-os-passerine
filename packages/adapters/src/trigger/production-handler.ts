@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import {
   MODEL_PROVIDERS,
   SUBSCRIPTION_MODELS,
+  defaultSubscriptionLimits,
   isSubscriptionModel,
   type DomainRepository,
   calculateUsageCost,
@@ -1118,6 +1119,9 @@ export async function createProductionFeatureWorkflowFromEnv(
         runtimeAccess,
         clock: () => new Date().toISOString(),
         priceUsage: (usage, model) => priceUsage(config, usage, model),
+        minutesPerAttempt: config.budgets.minutesPerAttempt ?? 60,
+        subscriptionLimits:
+          config.budgets.subscription ?? defaultSubscriptionLimits,
         budgetLimits: budgetLimitsFromConfig(config),
         projectDailyUsageMicrodollars,
         ...(deploymentDailyLimitMicrodollars === undefined

@@ -521,6 +521,9 @@ export interface ProjectDocument {
 }
 
 export interface DomainRepository {
+  listPendingAlphaDecisions(
+    projectId?: ProjectId,
+  ): Promise<readonly import('./alpha-plan.js').AlphaDecision[]>;
   getProjectDocument(
     projectId: ProjectId,
     key: string,

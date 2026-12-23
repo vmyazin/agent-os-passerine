@@ -6,7 +6,13 @@ import {
   createLocalSourceSnapshotIngestor,
   runGit,
 } from '@agentos/adapters';
-import { canonicalConfigHash, canonicalConfigJson } from '@agentos/core';
+import {
+  defaultSubscriptionLimits,
+  isSubscriptionModel,
+  subscriptionLimitsSchema,
+  canonicalConfigHash,
+  canonicalConfigJson,
+} from '@agentos/core';
 
 import {
   type ControlPlaneService,
@@ -26,12 +32,24 @@ const configure = z
     revision: z.string().regex(/^[a-f0-9]{40}$/),
     modelId: z.string().min(1).max(255),
     command: z.enum(['node --test', 'pnpm test', 'npm test']),
-    workflowMicrodollars: z.number().int().positive(),
-    dailyMicrodollars: z.number().int().positive(),
+    workflowMicrodollars: z.number().int().positive().optional(),
+    dailyMicrodollars: z.number().int().positive().optional(),
+    minutesPerAttempt: z.number().int().min(1).max(60).optional(),
+    subscription: subscriptionLimitsSchema.optional(),
     allowExecution: z.literal(true),
   })
   .strict()
-  .refine((input) => input.workflowMicrodollars <= input.dailyMicrodollars);
+  .refine((input) =>
+    isSubscriptionModel(input.modelId)
+      ? !!input.subscription &&
+        input.minutesPerAttempt === undefined &&
+        input.workflowMicrodollars === undefined &&
+        input.dailyMicrodollars === undefined
+      : !input.subscription &&
+        input.workflowMicrodollars !== undefined &&
+        input.dailyMicrodollars !== undefined &&
+        input.workflowMicrodollars <= input.dailyMicrodollars,
+  );
 export const localSetupRequest = z.discriminatedUnion('action', [
   z.object({ action: z.literal('inspect'), projectId }).strict(),
   configure,
@@ -170,6 +188,7 @@ export async function inspectLocalSetup(
     revision,
     ...discovery,
     ...localExecutionReadiness(environment),
+    defaultSubscriptionLimits,
     agents: await service.getRunModelSettings(),
     baseline: 'not run' as const,
   };

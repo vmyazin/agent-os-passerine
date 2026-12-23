@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { URL } from 'node:url';
 import console from 'node:console';
 if (process.argv[2] === 'login') {
@@ -17,6 +18,17 @@ function reply(result) {
     JSON.stringify({ result }),
   );
   console.log(JSON.stringify({ type: 'turn.completed', usage }));
+}
+if (
+  task.version === 'alpha-proposal-v1' ||
+  task.requiredText?.startsWith('alpha-')
+) {
+  const { alphaFixture } = await import('./trial-alpha-fixture.mjs');
+  // Handshake with the browser so a fast fixture cannot skip the planning UI.
+  const marker = new URL('./hold-planning', import.meta.url);
+  for (let i = 0; i < 400 && existsSync(marker); i++) await delay(50);
+  reply(alphaFixture(task));
+  process.exit(0);
 }
 const rounded = task.feature?.description?.includes('rounded');
 const required = rounded ? 'border-radius:24px' : 'padding:32px';

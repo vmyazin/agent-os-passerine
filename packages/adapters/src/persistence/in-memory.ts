@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 
 import {
+  alphaCurrentKey,
+  alphaDecision,
   isSubscriptionModel,
   ARTIFACT_CAPABILITY_MAX_CALLS,
   ARTIFACT_CAPABILITY_MAX_CUMULATIVE_BYTES,
@@ -265,6 +267,16 @@ export class InMemoryDomainRepository implements DomainRepository {
   readonly #userPreferences = new Map<string, UserPreferences>();
   // One installation, one row; there is nothing to key it by.
   readonly #documents = new Map<string, ProjectDocument>();
+  async listPendingAlphaDecisions(projectId?: ProjectId) {
+    const result = [];
+    for (const [key, doc] of this.#documents) {
+      const [id, name] = JSON.parse(key) as [string, string];
+      if (name !== alphaCurrentKey || (projectId && id !== projectId)) continue;
+      const row = alphaDecision(doc.data);
+      if (row && row.projectId === id) result.push(row);
+    }
+    return result;
+  }
   async getProjectDocument(projectId: ProjectId, key: string) {
     const found = this.#documents.get(JSON.stringify([projectId, key]));
     return found && copy(found);

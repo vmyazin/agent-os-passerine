@@ -65,6 +65,8 @@ test('control plane renders its accessible dashboard', async ({ page }) => {
       .getByRole('button', { name: 'Sign Out' }),
   ).toBeVisible();
   await expect(page.getByRole('link', { name: 'Projects, 1' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Setup' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Add project' })).toHaveCount(0);
 });
 
 test('operator timezone persists and formats absolute UI times', async ({
@@ -174,7 +176,8 @@ test('operator can keyboard-import a local project and browse commits', async ({
   }
 
   await page.goto('/projects');
-  const trigger = page.getByRole('button', { name: 'Import project' });
+  await page.getByRole('link', { name: 'Add project' }).click();
+  const trigger = page.getByRole('button', { name: 'Import existing project' });
   await trigger.click();
   const dialog = page.getByRole('dialog', {
     name: 'Import an existing project',
@@ -262,7 +265,8 @@ test('operator can enter a repository path with the folder picker or manually', 
     });
   });
   await page.goto('/projects');
-  await page.getByRole('button', { name: 'Import project' }).click();
+  await page.getByRole('link', { name: 'Add project' }).click();
+  await page.getByRole('button', { name: 'Import existing project' }).click();
   await page.getByRole('radio', { name: 'Local repository' }).click();
 
   const path = page.getByLabel('Repository path', { exact: true });

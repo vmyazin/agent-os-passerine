@@ -1,0 +1,417 @@
+import { expect, it } from 'vitest';
+import { InMemoryDomainRepository } from '@agentos/adapters';
+import { isoTimestamp, persistenceId } from '@agentos/core';
+import { readAlpha, saveBrief } from './alpha-plans';
+
+async function fixture() {
+  const repo = new InMemoryDomainRepository();
+  const at = isoTimestamp('2026-12-22T00:00:00.000Z');
+  const id = persistenceId('project', 'alpha');
+  await repo.createProject({
+    id,
+    name: 'Test project',
+    createdAt: at,
+    updatedAt: at,
+  });
+  return { repo, id };
+}
+it('keeps one authoritative draft across racing edits, restarts and key replays', async () => {
+  const { repo, id } = await fixture();
+  const save = (brief: string, key: string) =>
+    saveBrief(repo, id, { revision: 0, key, brief });
+  const results = await Promise.allSettled([
+    save('Invoice', 'a'),
+    save('Estimate', 'b'),
+  ]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  const current = await readAlpha(repo, id);
+  expect(current?.revision).toBe(1);
+  const key = current?.brief === 'Invoice' ? 'a' : 'b';
+  expect(await save(current!.brief, key)).toEqual(current);
+  await expect(save('Something else', key)).rejects.toMatchObject({
+    status: 409,
+  });
+  await expect(save('Something else', 'c')).rejects.toMatchObject({
+    status: 409,
+  });
+  expect(await readAlpha(repo, id)).toEqual(current);
+});
+
+import { generateAlpha, answerAlpha } from './alpha-planning';
+import { vi } from 'vitest';
+const source = {
+  configId: 'x',
+  configSha: 'a'.repeat(40),
+  sha: 'a'.repeat(40),
+  branch: 'main',
+  memoryRevision: 0,
+  memory: '',
+  command: 'node --test' as const,
+  modelId: 'codex/chatgpt' as const,
+  subscription: { tasksPerDay: 10, attemptsPerTask: 2, minutesPerAttempt: 15 },
+  perTaskMicrodollars: 1,
+  dailyMicrodollars: 10,
+  available: 3,
+  parentRunId: null,
+  parentBranch: null,
+};
+it('reserves one call, surfaces one decision and fences stale answers', async () => {
+  const { repo, id } = await fixture();
+  const planner = vi.fn(async () => ({
+    result: {
+      kind: 'question' as const,
+      question: { question: 'Tax?', impact: 'Totals', suggestion: 'None' },
+    },
+    usage: { inputTokens: 10, outputTokens: 1 },
+  }));
+  const context = async () => ({ source, html: '', prior: null });
+  await saveBrief(repo, id, { revision: 0, key: 'start', brief: 'Invoice' });
+  expect(planner).not.toHaveBeenCalled();
+  const generate = () =>
+    generateAlpha(repo, id, { revision: 1, key: 'gen' }, context, planner);
+  const question = await generate();
+  await generate();
+  expect(planner).toHaveBeenCalledTimes(1);
+  expect(await repo.listPendingAlphaDecisions()).toEqual([
+    { projectId: id, message: 'Tax?', revision: question.revision },
+  ]);
+  await answerAlpha(repo, id, {
+    revision: question.revision,
+    key: 'reply',
+    answer: 'no',
+  });
+  await expect(
+    answerAlpha(repo, id, {
+      revision: question.revision,
+      key: 'stale',
+      answer: 'yes',
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(await repo.listPendingAlphaDecisions()).toEqual([]);
+  const failed = await generateAlpha(
+    repo,
+    id,
+    { revision: question.revision + 1, key: 'retry' },
+    context,
+    async () => {
+      throw new Error('quota: private diagnostic');
+    },
+  );
+  expect(failed.message).toContain('quota');
+  expect(failed.message).not.toContain('diagnostic');
+  expect(failed.status).toBe('draft');
+  expect(failed.calls).toBe(2);
+});
+
+import { ControlPlaneService } from './control-plane-service';
+import { approveAlpha, recoverActivation } from './alpha-activation';
+import { alphaChange } from './alpha-plans';
+import { alphaBacklogId, delegationKey, parseAlphaPlan } from '@agentos/core';
+const demoPlan = parseAlphaPlan(
+  {
+    version: 'alpha-v1',
+    summary: 'Task list',
+    assumptions: [],
+    exclusions: [],
+    journeys: [
+      {
+        id: 'save',
+        outcome: 'Save a task',
+        sample: 'One task',
+        steps: [{ action: 'expect', label: 'Count', value: '1' }],
+        manual: null,
+      },
+    ],
+    milestones: [{ id: 'tasks', title: 'Tasks', journeyIds: ['save'] }],
+    tasks: ['Add', 'Edit'].map((title) => ({
+      id: title,
+      title,
+      description: 'Implement ' + title,
+      after: [],
+      milestoneId: 'tasks',
+      journeyIds: ['save'],
+      path: 'index.html',
+      contains: title,
+    })),
+  },
+  3,
+);
+
+async function proposal(plan = demoPlan, dailyMicrodollars = 10) {
+  const { repo, id } = await fixture();
+  const service = new ControlPlaneService(
+    repo,
+    () => isoTimestamp(new Date().toISOString()),
+    (kind, key) => persistenceId(kind, kind + '-' + key),
+  );
+  await saveBrief(repo, id, { key: 'save', revision: 0, brief: 'Task list' });
+  const { record } = await alphaChange(
+    repo,
+    id,
+    'propose',
+    { revision: 1, key: 'propose' },
+    (draft, nextId) => ({
+      ...draft!,
+      status: 'proposal',
+      proposalId: nextId,
+      plan,
+      source: { ...source, dailyMicrodollars },
+      expiresAt: new Date(Date.now() + 100000).toISOString(),
+      totalMicrodollars: Math.min(dailyMicrodollars, plan.tasks.length),
+    }),
+  );
+  const input = { key: 'approve', revision: 2, proposalId: record.id };
+  const approve = () =>
+    approveAlpha(repo, service, id, input, async () => ({
+      ...source,
+      dailyMicrodollars,
+    }));
+  return { repo, id, service, approve, record };
+}
+it.each(['binding', 'queue', 'item', 'grant', 'activation'] as const)(
+  'recovers once after a crash at %s',
+  async (point) => {
+    const { repo, id, service, approve, record } = await proposal();
+    const queue = alphaBacklogId(record.id);
+    const save = repo.saveProjectDocument.bind(repo);
+    if (point === 'binding' || point === 'grant')
+      vi.spyOn(repo, 'saveProjectDocument').mockImplementation(
+        async (...args) => {
+          if (
+            args[1] ===
+            (point === 'grant' ? delegationKey(queue) : 'alpha:queue:' + queue)
+          )
+            throw new Error('interrupted');
+          return save(...args);
+        },
+      );
+    if (point === 'queue')
+      vi.spyOn(repo, 'createBacklog').mockRejectedValueOnce(
+        new Error('interrupted'),
+      );
+    if (point === 'item')
+      vi.spyOn(repo, 'createBacklogItemIdempotently').mockRejectedValueOnce(
+        new Error('interrupted'),
+      );
+    if (point === 'activation')
+      vi.spyOn(repo, 'commitBacklog').mockRejectedValueOnce(
+        new Error('interrupted'),
+      );
+    await expect(approve()).rejects.toThrow('interrupted');
+    vi.restoreAllMocks();
+    await expect(
+      service.setBacklogStatus(queue, 'active'),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(service.deleteBacklog(queue)).rejects.toMatchObject({
+      status: 409,
+    });
+    await recoverActivation(repo, service, id);
+    await approve();
+    const rows = await service.listBacklogs(id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'active', id: queue });
+    expect(rows[0]?.items).toHaveLength(2);
+    expect(
+      (await repo.getProjectDocument(id, delegationKey(queue)))?.revision,
+    ).toBe(1);
+    expect((await readAlpha(repo, id))?.status).toBe('running');
+  },
+);
+it('returns a scoped start only for the first approval', async () => {
+  const { approve, record } = await proposal();
+  expect(await approve()).toBe(alphaBacklogId(record.id));
+  expect(await approve()).toBeNull();
+});
+it('rejects a double approval from a stale tab', async () => {
+  const { repo, id, service, record, approve } = await proposal();
+  const results = await Promise.allSettled([
+    approve(),
+    approveAlpha(
+      repo,
+      service,
+      id,
+      { revision: 2, key: 'second', proposalId: record.id },
+      async () => source,
+    ),
+  ]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  expect(await service.listBacklogs(id)).toHaveLength(1);
+});
+
+import { reviseAlpha, declineAlpha } from './alpha-revisions';
+import { pauseAlpha } from './alpha-activation';
+it('requires explicit withdrawal and never reauthorizes a declined change', async () => {
+  const { repo, id, approve } = await proposal();
+  await approve();
+  const original = (await readAlpha(repo, id))!;
+  const reason = 'Change tax';
+  await expect(
+    reviseAlpha(repo, id, {
+      key: 'invalid',
+      revision: original.revision,
+      reason,
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  await pauseAlpha(repo, id, { key: 'stop', revision: original.revision });
+  const paused = (await readAlpha(repo, id))!;
+  const next = await reviseAlpha(repo, id, {
+    key: 'revise',
+    revision: paused.revision,
+    reason,
+  });
+  expect(next.record.replaces).toBe(paused.id);
+  expect(next.record.approvedId).toBeNull();
+  await declineAlpha(repo, id, {
+    key: 'decline',
+    revision: next.record.revision,
+  });
+  const restored = await readAlpha(repo, id);
+  expect(restored).toMatchObject({
+    status: 'paused',
+    plan: original.plan,
+    backlogId: original.backlogId,
+  });
+  expect(
+    (await repo.getBacklog(persistenceId('backlog', original.backlogId!)))
+      ?.status,
+  ).toBe('paused');
+});
+
+import {
+  delegatedTask,
+  fixedSpecification,
+  type WorkflowRun,
+} from '@agentos/core';
+import { buildLocalSetupConfig } from './local-setup-config';
+
+it('rechecks the alpha grant at use time and passes only linked examples to the worker', async () => {
+  const { repo, id, approve, record } = await proposal();
+  await approve();
+  const backlogId = persistenceId('backlog', alphaBacklogId(record.id));
+  const queue = (await repo.getBacklog(backlogId))!;
+  const [item, second] = await repo.listBacklogItems(backlogId);
+  const configRevisionId = persistenceId('configRevision', source.configId);
+  const now = isoTimestamp(new Date().toISOString());
+  const config = buildLocalSetupConfig({
+    name: 'tasks',
+    localPath: '/tmp/tasks',
+    defaultBranch: 'main',
+    modelId: source.modelId,
+    command: source.command,
+    workflowMicrodollars: 1000000,
+    dailyMicrodollars: 10000000,
+  });
+  const revision = {
+    id: configRevisionId,
+    projectId: id,
+    repositorySha: source.sha,
+    config: JSON.parse(JSON.stringify(config)),
+    createdAt: now,
+    revision: 1,
+    configDigest: 'config',
+    modelDigest: 'model',
+    promptDigest: 'prompt',
+    environmentDigest: 'environment',
+    policyDigest: 'policy',
+  };
+  vi.spyOn(repo, 'getLatestConfigRevision').mockResolvedValue(revision);
+  const run: WorkflowRun = {
+    id: persistenceId('run', 'first'),
+    projectId: id,
+    pipeline: 'feature',
+    status: 'running',
+    configRevisionId,
+    createdAt: now,
+    updatedAt: now,
+    input: {
+      title: item!.title,
+      description: item!.description,
+      modelOverride: source.modelId,
+      delegation: { backlogId, revision: 1, itemId: item!.id },
+    },
+  };
+  const running = {
+    ...item!,
+    status: 'running' as const,
+    runId: run.id,
+    attempts: [run.id],
+  };
+  await repo.commitBacklog({
+    id: backlogId,
+    revision: queue.revision!,
+    updatedAt: now,
+    status: 'active',
+    changes: [running],
+  });
+  const check = () => delegatedTask(repo, run, now);
+  const first = await check();
+  expect(fixedSpecification(first!.task).specification.requirements).toContain(
+    'expect Count = 1',
+  );
+  expect(
+    fixedSpecification(first!.task).specification.requirements.join(' '),
+  ).toContain('blocks form submission');
+  await expect(delegatedTask(repo, run, record.expiresAt!)).rejects.toThrow(
+    /expired/,
+  );
+  vi.spyOn(repo, 'getAppSettings').mockResolvedValueOnce({
+    updatedAt: now,
+    runModelId: 'other',
+  });
+  await expect(check()).rejects.toThrow(/changed/);
+  vi.spyOn(repo, 'getLatestConfigRevision').mockResolvedValueOnce({
+    ...revision,
+    repositorySha: 'b'.repeat(40),
+  });
+  await expect(check()).rejects.toThrow(/changed/);
+  vi.spyOn(repo, 'listBacklogItems').mockResolvedValueOnce([
+    { ...running, attempts: ['old', run.id] },
+    second!,
+  ]);
+  await expect(check()).rejects.toThrow(/changed/);
+  expect(await check()).toBeDefined();
+  const active = (await readAlpha(repo, id))!;
+  await pauseAlpha(repo, id, { key: 'revoke', revision: active.revision });
+  await expect(check()).rejects.toThrow(/changed/);
+});
+
+it('refuses to promote a stranded planning reservation after its source changes', async () => {
+  const { repo, id } = await fixture();
+  await saveBrief(repo, id, { key: 'd', brief: 'Quotes', revision: 0 });
+  const save = repo.saveProjectDocument.bind(repo);
+  const spy = vi
+    .spyOn(repo, 'saveProjectDocument')
+    .mockImplementation(async (...args) => {
+      if (args[1] === 'alpha:current') throw new Error('interrupted');
+      return save(...args);
+    });
+  const planner = vi.fn(async () => {
+    throw new Error('Unexpected call');
+  });
+  const generate = (sha: string) =>
+    generateAlpha(
+      repo,
+      id,
+      { key: 'g', revision: 1 },
+      async () => ({ source: { ...source, sha }, html: '', prior: null }),
+      planner,
+    );
+  await expect(generate(source.sha)).rejects.toThrow('interrupted');
+  spy.mockRestore();
+  await expect(generate('b'.repeat(40))).rejects.toMatchObject({ status: 409 });
+  expect(planner).not.toHaveBeenCalled();
+  expect((await readAlpha(repo, id))?.status).toBe('draft');
+});
+
+it('accepts three subscription tasks even when legacy dollar policy fits only two', async () => {
+  const plan = {
+    ...demoPlan,
+    tasks: [
+      ...demoPlan.tasks,
+      { ...demoPlan.tasks[0]!, id: 'Third', title: 'Third' },
+    ],
+  };
+  const { approve, repo, id } = await proposal(plan, 2);
+  await approve();
+  expect((await readAlpha(repo, id))?.status).toBe('running');
+});

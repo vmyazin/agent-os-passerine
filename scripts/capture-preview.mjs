@@ -1,14 +1,11 @@
 // Only return pixels and a small set of visible control labels. Delivery
 // scripts never execute in the control plane's authenticated browser.
-import { chromium } from '@playwright/test';
+import { launchPreview, isolatedPage } from './preview-context.mjs';
 let request = '';
 process.stdin.setEncoding('utf8');
 for await (const chunk of process.stdin) request += chunk;
 const { html, viewport, actions } = JSON.parse(request);
-const browser = await chromium.launch({
-  chromiumSandbox: true,
-  args: ['--disable-background-networking', '--disable-webrtc'],
-});
+const browser = await launchPreview();
 try {
   const output = {};
   for (const [name, size] of Object.entries({
@@ -16,29 +13,7 @@ try {
     mobile: { width: 390, height: 844 },
   })) {
     if (viewport && viewport !== name) continue;
-    const context = await browser.newContext({
-      viewport: size,
-      offline: true,
-      serviceWorkers: 'block',
-      acceptDownloads: false,
-    });
-    await context.route('**/*', (route) => route.abort());
-    const page = await context.newPage();
-    await page.setContent(
-      '<style>body{margin:0}iframe{border:0;width:100%;height:100%;display:block}</style><iframe sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>',
-    );
-    const content =
-      "<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'\">" +
-      html;
-    await page.locator('iframe').evaluate(
-      (frame, src) =>
-        new Promise((resolve) => {
-          frame.onload = () => resolve();
-          frame.srcdoc = src;
-        }),
-      content,
-    );
-    const frame = page.frameLocator('iframe');
+    const { context, page, frame } = await isolatedPage(browser, html, size);
     for (const action of actions) {
       if (action.key) await page.keyboard.press(action.key);
       else if (action.text) await page.keyboard.insertText(action.text);

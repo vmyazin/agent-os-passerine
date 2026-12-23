@@ -1,6 +1,6 @@
 # Agent OS Passerine
 
-Passerine lets one operator delegate feature work across Git projects, answer questions and review tested revisions from **Home**. Today you supply the tasks and expected outcomes. Turning a product brief into a complete alpha is [planned for Phase 3](docs/roadmap.md).
+Passerine lets one operator delegate feature work across Git projects, answer questions and review tested revisions from **Home**. Start with a brief for a small offline app, or write the tasks yourself. Review the proposed outcomes and limits once, then check the results against the delivered commit.
 
 ## Try Home without credentials
 
@@ -30,11 +30,19 @@ This runs a temporary server on port 3283, a private PostgreSQL cluster and a re
 
 For concurrent delivery, failure recovery and repeated feedback after a merge, run `node scripts/phase-one-trial.mjs --fixture`. See the [trial record](docs/codex/phase-one-trial.md) for the separate six-task ChatGPT exercise.
 
+## Try brief-to-alpha delivery
+
+With the same local prerequisites, run `pnpm test:alpha`. The browser starts an invoice tracker from a brief, then adds an unfinished filter to an existing task list. It also tries an incorrect total hidden behind a passing text check. Inspect `.turbo/alpha/proposal.png`, `checks.png` and `existing.png`. The trial uses port 3293, disposable Git repositories, PostgreSQL and synthetic clients. See the [trial results](docs/codex/phase-three-trial.md) for the separate subscription evaluation.
+
+In a configured local project, select **Start from a brief**. Save the outline for free. Each proposal request needs consent to share the listed inputs with Codex through ChatGPT. Review the examples, exclusions, tasks, permitted file and execution limits before **Approve and start**. Approval starts the first task immediately. Follow the current step on the project page or Home. Return to Home for questions, screenshots, failed checks and hands-on testing. Acceptance leaves merging and deployment to you.
+
+[Brief-to-alpha delivery](docs/architecture/brief-to-alpha.md) currently targets a self-contained root `index.html`. Use the manual workflow for other providers, frameworks or multi-file changes.
+
 ## Run your own projects
 
 1. Follow [local setup](docs/architecture/local-setup.md). Use a private machine and a Neon-compatible database. The normal runtime uses the Neon HTTP driver. The disposable trial supplies its own local transport.
 2. Create a private `.env.local` in the repository root using [.env.example](.env.example) as a reference. Set `AGENTOS_PUBLIC_URL=http://127.0.0.1:3010`, a random session secret of at least 32 bytes, `AGENTOS_REPOSITORY=neon` and `DATABASE_URL`. Set absolute workspace and persistent state directories, the trusted command map, registry hosts, ownership secret, runtime handle key and separate signing keys for artifacts, publication and test reports. Empty key lists are placeholders. For the starter repository, authorize `node --test` as shown in the setup guide.
-3. Choose [Codex with ChatGPT](docs/architecture/codex-subscription.md), [Claude Code](docs/architecture/claude-subscription.md) or a configured metered API model. Confirm paid usage credits are disabled before enabling Claude Code. Subscription failures stop the run. Switching a global subscription selection to a metered model or project defaults requires confirmation. Google subscription execution remains unavailable.
+3. Choose [Codex with ChatGPT](docs/architecture/codex-subscription.md), [Claude Code](docs/architecture/claude-subscription.md) or a configured metered API model. Confirm paid usage credits are disabled before enabling Claude Code. For subscriptions, **Advanced limits** defaults to 10 distinct tasks per project per UTC day, 2 attempts per task and 15 minutes per attempt. Delegating a plan authorizes one attempt per task. API models use per-task and daily dollar caps. Subscription failures stop the run. Switching a global subscription selection to a metered model or project defaults requires confirmation. Google subscription execution remains unavailable.
 4. Back up the intended database and verify the URL. Link the file once if the app has no existing environment file. The migration command explicitly loads the root file. Next.js reads the app link.
 
 ```sh
@@ -44,7 +52,7 @@ node --env-file=.env.local node_modules/drizzle-kit/bin.cjs migrate
 pnpm --filter @agentos/control-plane dev --hostname 127.0.0.1 --port 3010
 ```
 
-Open [local sign-in](http://127.0.0.1:3010/auth/local?returnTo=/setup). In **Setup**, create a project or select a committed local repository. Enter the path manually or use the folder picker on macOS. [Import](docs/architecture/project-sources.md) grants inspection only. Review the source, test command, agent and budget before **Run baseline and configure**. The baseline requires macOS sandbox-exec or Linux Bubblewrap. Start a feature or backlog separately. Local publication creates a branch without pushing. GitHub draft pull requests require separate GitHub App configuration. You decide when to merge and deploy.
+Open [local sign-in](http://127.0.0.1:3010/auth/local?returnTo=/projects). Select **+ Add project** on Projects or the empty homepage. Choose **Start from scratch** to create a local project or **Import existing project** to inspect a repository. Enter the path manually or use the folder picker on macOS. [Import](docs/architecture/project-sources.md) grants inspection only. For an imported local project, choose **Configure local execution** on its project page. Review the source, test command, agent and execution limits before **Run baseline and configure**. The baseline requires macOS sandbox-exec or Linux Bubblewrap. Start a feature or backlog separately. Local publication creates a branch without pushing. GitHub draft pull requests require separate GitHub App configuration. You decide when to merge and deploy.
 
 ## Supervise work
 

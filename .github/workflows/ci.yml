@@ -74,6 +74,8 @@ jobs:
       - run: pnpm test:e2e
       - run: node scripts/phase-one-trial.mjs --fixture
       - run: pnpm test:supervision
+      # Uses disposable Git, PostgreSQL and synthetic clients only.
+      - run: pnpm test:alpha
 
   persistence-integration:
     runs-on: ubuntu-latest

@@ -1,3 +1,10 @@
+import { readEvidence } from '../../../src/application/alpha-verification';
+import { alphaRevision } from '../../../src/application/alpha-plans';
+import { isAlphaBacklog } from '@agentos/core';
+import { projectProgress } from '../../../src/ui/alpha-progress-model';
+import { AlphaPanel } from '../../../src/ui/alpha-plan';
+import { readAlpha, alphaProject } from '../../../src/application/alpha-plans';
+import { localExecutionReadiness } from '../../../src/application/setup-readiness';
 // app/projects/[id]/page.tsx
 import { projectBrief } from '../../../src/application/supervision';
 import { repositoryFromEnv } from '../../../src/persistence/repository-factory';
@@ -53,11 +60,41 @@ export default async function ProjectDetailPage({
     controlPlaneService().listBacklogs(project.id),
     loadUserTimeZone(session.login),
   ]);
-  const [brief, models, waitingRunIds] = await Promise.all([
+  const [brief, models, waitingRunIds, alpha] = await Promise.all([
     projectBrief(repositoryFromEnv(), project.id, backlogs),
     controlPlaneService().getRunModelSettings(),
     controlPlaneService().waitingRunIds(project.id),
+    readAlpha(repositoryFromEnv(), alphaProject(project.id)),
   ]);
+  const subscription = (
+    models.selectedId
+      ? models.options.find((m) => m.id === models.selectedId)
+          ?.subscriptionStatus !== undefined
+      : brief.config?.subscriptionModel
+  )
+    ? brief.config?.subscription
+    : undefined;
+  const evidence = alpha
+    ? await readEvidence(repositoryFromEnv(), alphaProject(project.id), alpha)
+    : null;
+  const prior = alpha?.replaces
+    ? await alphaRevision(
+        repositoryFromEnv(),
+        alphaProject(project.id),
+        alpha.replaces,
+      )
+    : null;
+  const chain = alpha?.finalRunId
+    ? (await controlPlaneService().getRun(alpha.finalRunId)).chain
+    : undefined;
+  const progress = alpha
+    ? await projectProgress(
+        controlPlaneService(),
+        alpha,
+        backlogs,
+        project.recentRuns,
+      )
+    : null;
   const setup = '/setup?projectId=' + encodeURIComponent(project.id);
   const runCountLabel =
     project.runCount === 1 ? '1 run' : `${project.runCount} runs`;
@@ -77,6 +114,27 @@ export default async function ProjectDetailPage({
         title={project.name}
         titleId="project-detail-title"
       />
+      <AlphaPanel
+        progress={progress}
+        timeZone={timeZone}
+        projectId={project.id}
+        record={alpha}
+        evidence={evidence}
+        prior={prior}
+        previous={
+          chain
+            ? { runId: chain.baseRunId, sha: chain.baseCommitSha }
+            : undefined
+        }
+        available={
+          !!brief.config &&
+          !localExecutionReadiness(process.env).preview &&
+          models.options.some((m) => m.id === 'codex/chatgpt' && m.available) &&
+          (models.selectedId
+            ? models.selectedId === 'codex/chatgpt'
+            : brief.config.codex)
+        }
+      />
       <Decisions
         projectId={project.id}
         revision={brief.memoryRevision}
@@ -92,6 +150,7 @@ export default async function ProjectDetailPage({
           )}
         </div>
         <StartRunForm
+          label={progress?.active ? 'Start a separate run' : 'Start a run'}
           configured={project.latestRevision !== undefined}
           projectId={project.id}
           {...(project.drifted === true &&
@@ -104,12 +163,12 @@ export default async function ProjectDetailPage({
                 },
               }
             : {})}
-          {...(project.workflowBudgetMicrodollars === undefined
+          {...(subscription || project.workflowBudgetMicrodollars === undefined
             ? {}
             : {
                 workflowBudgetMicrodollars: project.workflowBudgetMicrodollars,
               })}
-          {...(project.dailyBudgetMicrodollars === undefined
+          {...(subscription || project.dailyBudgetMicrodollars === undefined
             ? {}
             : { dailyBudgetMicrodollars: project.dailyBudgetMicrodollars })}
         />
@@ -133,19 +192,32 @@ export default async function ProjectDetailPage({
               : `r${project.latestRevision}`
           }
         />
-        <MetricCard
-          detail={
-            project.dailyBudgetMicrodollars === undefined
-              ? 'Not configured'
-              : `${formatBudgetMicrodollars(project.dailyBudgetMicrodollars)} daily cap`
-          }
-          label="Budget"
-          value={
-            project.workflowBudgetMicrodollars === undefined
-              ? '—'
-              : formatBudgetMicrodollars(project.workflowBudgetMicrodollars)
-          }
-        />
+        {subscription ? (
+          <MetricCard
+            label="Subscription"
+            value={subscription.tasksPerDay + ' tasks/day'}
+            detail={
+              subscription.attemptsPerTask +
+              ' attempts per task · ' +
+              subscription.minutesPerAttempt +
+              ' min each'
+            }
+          />
+        ) : (
+          <MetricCard
+            detail={
+              project.dailyBudgetMicrodollars === undefined
+                ? 'Not configured'
+                : `${formatBudgetMicrodollars(project.dailyBudgetMicrodollars)} daily cap`
+            }
+            label="Budget"
+            value={
+              project.workflowBudgetMicrodollars === undefined
+                ? '—'
+                : formatBudgetMicrodollars(project.workflowBudgetMicrodollars)
+            }
+          />
+        )}
       </section>
       <section aria-labelledby="project-provenance">
         <div className="section-heading">
@@ -226,6 +298,7 @@ export default async function ProjectDetailPage({
           </EmptyState>
         ) : (
           backlogs.map((backlog) => {
+            const planned = isAlphaBacklog(backlog.id);
             const view = backlogView(backlog, { waitingRunIds });
             return (
               <article className="backlog" key={backlog.id} id={backlog.id}>
@@ -237,38 +310,48 @@ export default async function ProjectDetailPage({
                     >
                       {backlog.status}
                     </span>
-                    {!backlog.items.some(
-                      (item) => item.status === 'failed',
-                    ) && (
-                      <BacklogStatusAction
-                        backlogId={backlog.id}
-                        status={backlog.status}
-                      />
-                    )}
-                    <DeleteBacklogAction
-                      backlogId={backlog.id}
-                      deletable={backlog.items.every(
-                        (item) =>
-                          item.runId === undefined &&
-                          !item.attempts.length &&
-                          item.status !== 'running',
-                      )}
-                    />
+                    {planned ? (
+                      <a href="#alpha">Alpha plan</a>
+                    ) : (
+                      <>
+                        {!backlog.items.some(
+                          (item) => item.status === 'failed',
+                        ) && (
+                          <BacklogStatusAction
+                            backlogId={backlog.id}
+                            status={backlog.status}
+                          />
+                        )}
+                        <DeleteBacklogAction
+                          backlogId={backlog.id}
+                          deletable={backlog.items.every(
+                            (item) =>
+                              item.runId === undefined &&
+                              !item.attempts.length &&
+                              item.status !== 'running',
+                          )}
+                        />
+                      </>
+                    )}{' '}
                   </span>
                 </div>
                 <p className="backlog-progress">{view.progress}</p>
                 {view.paused === undefined ? null : (
                   <p className="backlog-paused">
                     {view.paused.sentence}{' '}
-                    {view.paused.action ??
-                      'Nothing else starts until you resume it, and the work already published stays where it is.'}
+                    {planned
+                      ? 'Use the alpha plan to review completed work and request changes.'
+                      : (view.paused.action ??
+                        'Nothing else starts until you resume it, and the work already published stays where it is.')}
                   </p>
                 )}
-                <MilestoneScope
-                  queue={backlog}
-                  brief={brief}
-                  agents={models.options}
-                />
+                {!planned && (
+                  <MilestoneScope
+                    queue={backlog}
+                    brief={brief}
+                    agents={models.options}
+                  />
+                )}
                 <ol className="backlog-items">
                   {view.items.map((item, index) => (
                     <li key={item.id}>
@@ -290,14 +373,16 @@ export default async function ProjectDetailPage({
                         ) : null}
                         {item.state}
                       </span>
-                      <BacklogItemActions
-                        backlogId={backlog.id}
-                        revision={backlog.revision}
-                        item={backlog.items[index]!}
-                        up={backlog.items[index - 1]?.status === 'pending'}
-                        down={backlog.items[index + 1]?.status === 'pending'}
-                        canRecover={backlog.status === 'paused'}
-                      />
+                      {!planned && (
+                        <BacklogItemActions
+                          backlogId={backlog.id}
+                          revision={backlog.revision}
+                          item={backlog.items[index]!}
+                          up={backlog.items[index - 1]?.status === 'pending'}
+                          down={backlog.items[index + 1]?.status === 'pending'}
+                          canRecover={backlog.status === 'paused'}
+                        />
+                      )}
                     </li>
                   ))}
                 </ol>

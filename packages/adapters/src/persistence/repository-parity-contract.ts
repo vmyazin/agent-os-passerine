@@ -1279,6 +1279,34 @@ export function repositoryParityContract(
       ).rejects.toMatchObject({ name: 'StaleConfigurationError' });
     });
 
+    it('admits only one alpha approval and preserves a losing immutable snapshot', async () => {
+      const repo = await createRepository();
+      const { projectId: a } = await seed(repo, implementation + '-alpha-a');
+      const { projectId: b } = await seed(repo, implementation + '-alpha-b');
+      const key = 'alpha:current';
+      await repo.saveProjectDocument(a, key, 0, { status: 'proposal' });
+      const writes = await Promise.all(
+        ['left', 'right'].map(async (id) => {
+          await repo.saveProjectDocument(a, 'alpha:revision:' + id, 0, { id });
+          return repo.saveProjectDocument(a, key, 1, {
+            status: 'activating',
+            id,
+          });
+        }),
+      );
+      expect(writes.filter(Boolean)).toHaveLength(1);
+      expect(await repo.getProjectDocument(b, key)).toBeUndefined();
+      expect(await repo.getProjectDocument(a, key)).toEqual({
+        revision: 2,
+        data: { status: 'activating', id: writes[0] ? 'left' : 'right' },
+      });
+      expect(
+        await repo.saveProjectDocument(a, 'alpha:revision:left', 0, {
+          id: 'change',
+        }),
+      ).toBe(false);
+      expect(await repo.listPendingAlphaDecisions(b)).toEqual([]);
+    });
     it('fences stale project decisions and keeps identical keys independent', async () => {
       const repo = await createRepository();
       const { projectId: a } = await seed(repo, implementation + '-decision-a');

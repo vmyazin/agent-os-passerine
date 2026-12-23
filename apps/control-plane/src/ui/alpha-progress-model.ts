@@ -1,0 +1,201 @@
+import type { AlphaRecord } from '@agentos/core';
+import type {
+  BacklogProjection,
+  RunProjection,
+  ControlPlaneService,
+} from '../application/control-plane-service';
+
+type Queue = {
+  status: BacklogProjection['status'];
+  items: readonly Pick<
+    BacklogProjection['items'][number],
+    'status' | 'runId' | 'title' | 'ordinal'
+  >[];
+};
+type Run = {
+  status: RunProjection['status'];
+  steps: readonly {
+    status: string;
+    stepKey: string;
+    progress: readonly { message: string }[];
+  }[];
+};
+export type AlphaProgressState = {
+  stage: number;
+  title: string;
+  detail: string;
+  active: boolean;
+  attention: boolean;
+  since: string;
+  runId: string | undefined;
+};
+
+export function alphaProgress(
+  record: Pick<AlphaRecord, 'status' | 'brief' | 'message' | 'updatedAt'>,
+  queue?: Queue,
+  run?: Run,
+  now = Date.now(),
+): AlphaProgressState {
+  const item = queue?.items.find((t) => t.status !== 'succeeded');
+  const runId = item?.runId ?? queue?.items.at(-1)?.runId;
+  const state = (
+    stage: number,
+    title: string,
+    detail: string,
+    mode: 'working' | 'attention' | 'idle' = 'working',
+  ): AlphaProgressState => ({
+    stage,
+    title,
+    detail,
+    active: mode === 'working',
+    attention: mode === 'attention',
+    since: record.updatedAt,
+    runId,
+  });
+  switch (record.status) {
+    case 'discarded':
+    case 'draft':
+      return record.message
+        ? state(0, 'Planning needs attention', record.message, 'attention')
+        : state(
+            0,
+            'Brief saved',
+            'Generate a proposal when you’re ready.',
+            'idle',
+          );
+    case 'planning':
+      return now - Date.parse(record.updatedAt) > 150000
+        ? state(
+            0,
+            'Planning was interrupted',
+            'Review the brief before retrying.',
+            'attention',
+          )
+        : state(
+            0,
+            'Codex is preparing a proposal',
+            'Reviewing the brief and project files.',
+          );
+    case 'question':
+      return state(
+        0,
+        'Codex has a question',
+        'Answer it to continue planning.',
+        'attention',
+      );
+    case 'proposal':
+      return state(
+        1,
+        'Proposal ready',
+        'Review the scope and approve it to start work.',
+        'attention',
+      );
+    case 'activating':
+    case 'authorized':
+      return state(1, 'Plan approved', 'Preparing the task queue.');
+    case 'paused':
+      return state(
+        2,
+        'Delivery paused',
+        record.message ?? 'Review the remaining tasks.',
+        'attention',
+      );
+    case 'verifying':
+      return state(
+        3,
+        'Checking the finished build',
+        'Running the baseline and checking the planned journeys.',
+      );
+    case 'failed':
+      return state(
+        3,
+        'Checks need attention',
+        record.message ?? 'Review the results before retrying.',
+        'attention',
+      );
+    case 'manual':
+      return state(
+        3,
+        'Your test is needed',
+        'Try the remaining journeys and record the results.',
+        'attention',
+      );
+    case 'ready':
+      return state(
+        4,
+        'Ready for review',
+        'Check the result and accept it or request changes.',
+        'attention',
+      );
+    case 'accepted':
+      return state(4, 'Alpha accepted', 'Review complete.', 'idle');
+    case 'running':
+      break;
+  }
+  if (
+    queue?.status === 'paused' ||
+    item?.status === 'failed' ||
+    run?.status === 'failed' ||
+    run?.status === 'cancelled'
+  )
+    return state(
+      2,
+      'Work stopped',
+      'Review the task before continuing.',
+      'attention',
+    );
+  if (!queue)
+    return state(
+      2,
+      'Starting the first task',
+      'Waiting for the approved queue.',
+    );
+  if (
+    !item ||
+    queue.status === 'completed' ||
+    (run?.status === 'succeeded' && item.ordinal === queue.items.length)
+  )
+    return state(
+      3,
+      'Waiting for final checks',
+      'All tasks finished. The next check will verify the build.',
+    );
+  const task = `Task ${item.ordinal} of ${queue.items.length} · ${item.title}`;
+  if (run?.status === 'succeeded')
+    return state(2, 'Waiting for the next task', task + ' · Completed');
+  if (run?.status === 'waiting')
+    return state(2, 'Run needs a response', task, 'attention');
+  if (!run) return state(2, 'Starting task ' + item.ordinal, task);
+  const step =
+    run.steps.find((s) => s.status === 'running') ?? run.steps.at(-1);
+  if (run.status === 'pending' || !step)
+    return state(2, 'Preparing the workspace', task);
+  const note = step.progress.at(-1)?.message;
+  const detail = note ? task + ' · ' + note : task;
+  if (step.status === 'succeeded')
+    return state(2, 'Finishing the task', detail);
+  if (step.stepKey.startsWith('verification'))
+    return state(2, 'Running task checks', detail);
+  if (step.stepKey.startsWith('review'))
+    return state(2, 'Reviewing changes', detail);
+  return state(2, 'Codex is building', detail);
+}
+
+// A busy project can have a run outside the page's recent window. Resolve the
+// exact queue item rather than substituting a newer unrelated run.
+export async function projectProgress(
+  service: ControlPlaneService,
+  record: AlphaRecord,
+  queues: readonly BacklogProjection[],
+  runs: readonly RunProjection[],
+) {
+  const queue = queues.find(
+    (q) => q.id === record.backlogId && q.projectId === record.projectId,
+  );
+  const id = queue?.items.find((t) => t.status !== 'succeeded')?.runId;
+  const run =
+    record.status === 'running' && id
+      ? (runs.find((r) => r.id === id) ?? (await service.getRun(id)))
+      : undefined;
+  return alphaProgress(record, queue, run);
+}

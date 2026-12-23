@@ -1,4 +1,5 @@
 import { requirePageSession } from '../../src/auth/page-session';
+import { isLocalDirectoryPickerAvailable } from '../../src/local-system/directory-picker';
 import { SetupWizard } from '../../src/ui/setup-wizard';
 
 export const dynamic = 'force-dynamic';
@@ -14,5 +15,12 @@ export default async function SetupPage({
   await requirePageSession();
   const { projectId, advanced } = await searchParams;
   const id = typeof projectId === 'string' ? projectId : '';
-  return <SetupWizard key={id} projectId={id} advanced={advanced === '1'} />;
+  return (
+    <SetupWizard
+      key={id}
+      localPickerAvailable={isLocalDirectoryPickerAvailable()}
+      projectId={id}
+      advanced={advanced === '1'}
+    />
+  );
 }

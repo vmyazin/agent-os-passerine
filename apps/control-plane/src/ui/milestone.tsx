@@ -1,18 +1,11 @@
 'use client';
-import { useSyncExternalStore, useState } from 'react';
+import { useState } from 'react';
+import { useClientReady } from './use-client-ready';
 import type { BacklogProjection } from '../application/control-plane-service';
 import type { projectBrief } from '../application/supervision';
 import { Button } from './button';
 import type { RunModelOptionView } from './run-model-selector';
 
-const subscribe = () => () => {};
-function useClientReady() {
-  return useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  );
-}
 type Brief = Awaited<ReturnType<typeof projectBrief>>;
 export async function supervise(body: object) {
   const response = await fetch('/api/supervision', {
@@ -98,6 +91,8 @@ export function MilestoneScope({
   const [message, setMessage] = useState('');
   const grant = link?.grant;
   const [selected, setSelected] = useState('');
+  const subscription =
+    agents.find((a) => a.id === selected)?.subscriptionStatus !== undefined;
   const editable =
     queue.status === 'paused' &&
     queue.items.every((item) => item.status === 'pending');
@@ -172,7 +167,13 @@ export function MilestoneScope({
               configId: config.id,
               memoryRevision: brief.memoryRevision,
               command: form.get('command'),
-              perTaskMicrodollars: Math.round(Number(form.get('limit')) * 1e6),
+              ...(!subscription
+                ? {
+                    perTaskMicrodollars: Math.round(
+                      Number(form.get('limit')) * 1e6,
+                    ),
+                  }
+                : {}),
               expiresAt: new Date(
                 Date.now() + Number(form.get('hours')) * 3600000,
               ).toISOString(),
@@ -222,10 +223,8 @@ export function MilestoneScope({
           </label>
           {selected && (
             <p>
-              {agents
-                .find((agent) => agent.id === selected)
-                ?.model.endsWith('-default')
-                ? 'Uses subscription quota.'
+              {subscription
+                ? `Uses subscription quota. ${config.subscription.tasksPerDay} tasks per UTC day, ${config.subscription.minutesPerAttempt} minutes per attempt. No automatic paid fallback.`
                 : 'Uses metered API billing for each task.'}
             </p>
           )}
@@ -237,18 +236,20 @@ export function MilestoneScope({
               ))}
             </select>
           </label>
-          <label>
-            Budget per task ($)
-            <input
-              type="number"
-              name="limit"
-              min="0.01"
-              step="0.01"
-              max={config.limit / 1e6}
-              defaultValue={config.limit / 1e6}
-              required
-            />
-          </label>
+          {selected && !subscription && (
+            <label>
+              Budget per task ($)
+              <input
+                type="number"
+                name="limit"
+                min="0.01"
+                step="0.01"
+                max={config.limit / 1e6}
+                defaultValue={config.limit / 1e6}
+                required
+              />
+            </label>
+          )}
           <label>
             Expires in hours
             <input

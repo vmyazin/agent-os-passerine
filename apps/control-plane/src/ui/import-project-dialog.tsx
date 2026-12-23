@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type ReactElement } from 'react';
 
 import {
   Dialog,
@@ -32,9 +32,11 @@ async function apiError(response: Response, fallback: string): Promise<string> {
 }
 
 export function ImportProjectDialog({
+  trigger,
   triggerLabel = 'Import project',
   localPickerAvailable = false,
 }: {
+  readonly trigger?: ReactElement;
   readonly triggerLabel?: string;
   readonly localPickerAvailable?: boolean;
 }) {
@@ -165,15 +167,15 @@ export function ImportProjectDialog({
   return (
     <Dialog onOpenChange={setOpen} open={open}>
       <DialogTrigger asChild>
-        <Button>{triggerLabel}</Button>
+        {trigger ?? <Button>{triggerLabel}</Button>}
       </DialogTrigger>
       <DialogContent aria-describedby="import-project-description">
         <div className="dialog-heading">
           <div>
             <DialogTitle>Import an existing project</DialogTitle>
             <DialogDescription id="import-project-description">
-              Inspect a GitHub repository or an exact local Git working tree
-              before adding it to the project directory.
+              Inspect a repository before adding it. Importing lets Passerine
+              read the repository. No scripts run.
             </DialogDescription>
           </div>
           <DialogClose

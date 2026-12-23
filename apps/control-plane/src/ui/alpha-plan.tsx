@@ -1,0 +1,434 @@
+'use client';
+import { useState, useSyncExternalStore } from 'react';
+import {
+  AlphaProgress,
+  notifyAlphaChange,
+  useProgressRefresh,
+} from './alpha-progress';
+import type { AlphaProgressState } from './alpha-progress-model';
+import { AlphaReview } from './alpha-review';
+import type { AlphaEvidence, AlphaRecord, AlphaPlan } from '@agentos/core';
+import { Button } from './button';
+
+const subscribe = () => () => {};
+export function PlanDetails({ plan }: { plan: AlphaPlan }) {
+  return (
+    <div className="alpha-details">
+      <h3>{plan.summary}</h3>
+      <div className="alpha-columns">
+        <div>
+          <strong>Assumptions</strong>
+          <p>{plan.assumptions.join(' · ') || 'None'}</p>
+        </div>
+        <div>
+          <strong>Out of scope</strong>
+          <p>{plan.exclusions.join(' · ') || 'None'}</p>
+        </div>
+      </div>
+      {plan.milestones.map((m, i) => (
+        <div key={m.id} className="alpha-mile">
+          <p className="eyebrow">Milestone {i + 1}</p>
+          <h3>{m.title}</h3>
+          {plan.journeys
+            .filter((j) => m.journeyIds.includes(j.id))
+            .map((j) => (
+              <div key={j.id}>
+                <strong>{j.outcome}</strong>
+                <p>Try it with {j.sample}</p>
+                {j.manual ? (
+                  <p>
+                    Manual check · {j.manual.procedure} → {j.manual.expected}
+                  </p>
+                ) : (
+                  <ol>
+                    {j.steps.map((s, n) => (
+                      <li key={n}>
+                        {s.action === 'click'
+                          ? 'Click ' + s.label
+                          : s.action === 'expect'
+                            ? 'Expect ' + s.label + ' to show “' + s.value + '”'
+                            : 'Enter “' + s.value + '” in ' + s.label}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            ))}
+        </div>
+      ))}
+      <details>
+        <summary>
+          Inspect {plan.tasks.length} ordered{' '}
+          {plan.tasks.length === 1 ? 'task' : 'tasks'} and file permissions
+        </summary>
+        {plan.tasks.map((t, i) => (
+          <div key={t.id}>
+            <strong>
+              {i + 1}. {t.title}
+            </strong>
+            <p>{t.description}</p>
+            <p>
+              <code>{t.path}</code> must contain <code>{t.contains}</code> ·{' '}
+              {t.after.length
+                ? 'After ' +
+                  t.after
+                    .map((id) => plan.tasks.find((a) => a.id === id)?.title)
+                    .join(', ')
+                : 'No prerequisites'}
+            </p>
+          </div>
+        ))}
+      </details>
+    </div>
+  );
+}
+const pendingActions = {
+  save: [
+    'Saving your brief',
+    'Your draft will be available on the homepage.',
+    0,
+  ],
+  generate: [
+    'Preparing your proposal',
+    'Checking the project and requesting a plan from Codex.',
+    0,
+  ],
+  answer: [
+    'Saving your answer',
+    'You can request the updated proposal next.',
+    0,
+  ],
+  approve: [
+    'Starting delivery',
+    'Checking the approved plan and preparing the first task.',
+    1,
+  ],
+  pause: ['Pausing delivery', 'Withdrawing permission for new tasks.', 2],
+  discard: ['Discarding draft', 'Updating your project.', 0],
+  decline: ['Restoring the previous plan', 'Declining the proposed change.', 1],
+} as const;
+export function AlphaPanel({
+  progress,
+  projectId,
+  record,
+  evidence,
+  prior,
+  previous,
+  available,
+  timeZone,
+}: {
+  projectId: string;
+  progress: AlphaProgressState | null;
+  record: AlphaRecord | null;
+  evidence: AlphaEvidence | null;
+  prior: AlphaRecord | null;
+  previous?: { runId: string; sha: string } | undefined;
+  available: boolean;
+  timeZone: string;
+}) {
+  const ready = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
+  const current = record?.status === 'discarded' ? null : record;
+  const [open, setOpen] = useState(!!current);
+  const [brief, setBrief] = useState(current?.brief ?? '');
+  const [answer, setAnswer] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState<AlphaProgressState | null>(null);
+  useProgressRefresh(
+    !busy &&
+      !!current &&
+      ['planning', 'running', 'activating', 'authorized', 'verifying'].includes(
+        current.status,
+      ),
+  );
+  const [error, setError] = useState('');
+  const changed = brief.trim() !== current?.brief;
+  const display = busy ?? (current && !changed ? progress : null);
+  async function send(action: keyof typeof pendingActions, extra: object = {}) {
+    if (busy) return;
+    const [title, detail, stage] = pendingActions[action];
+    setBusy({
+      title,
+      detail,
+      stage,
+      since: new Date().toISOString(),
+      active: true,
+      attention: false,
+      runId: undefined,
+    });
+    document.getElementById('alpha')?.scrollIntoView({ block: 'start' });
+    notifyAlphaChange();
+    setError('');
+    try {
+      const response = await fetch('/api/alpha', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          revision: record?.revision ?? 0,
+          key: crypto.randomUUID(),
+          action,
+          ...extra,
+        }),
+      });
+      if (!response.ok)
+        throw new Error(
+          (await response.json()).error?.message ?? 'The action was refused.',
+        );
+      notifyAlphaChange();
+      location.reload();
+    } catch (e) {
+      setBusy(null);
+      setError(
+        e instanceof Error ? e.message : 'Refresh to check this request.',
+      );
+    }
+  }
+  const status = current?.status;
+  const editable =
+    !status || ['draft', 'question', 'proposal'].includes(status);
+  const planDocument = (
+    <div className="alpha-details">
+      {current?.reason && (
+        <p>
+          <strong>Change requested</strong> · {current.reason}
+        </p>
+      )}
+      {current?.replaces && prior?.plan && editable && (
+        <>
+          <details>
+            <summary>Compare previous scope and checks</summary>
+            <PlanDetails plan={prior.plan} />
+            <p>
+              Previous agent · {prior.source?.modelId} · {prior.source?.command}
+            </p>
+            {prior.backlogId && (
+              <a href={'#' + prior.backlogId}>Review preserved work</a>
+            )}
+          </details>
+          <Button variant="secondary" onClick={() => send('decline')}>
+            Decline scope change
+          </Button>
+        </>
+      )}
+      {editable ? (
+        <>
+          <label>
+            Project brief
+            <textarea
+              value={brief}
+              rows={4}
+              maxLength={4000}
+              placeholder="Who is this for? What should they be able to do? What can wait?"
+              onChange={(e) => {
+                setBrief(e.target.value);
+                setConsent(false);
+              }}
+            />
+          </label>
+          {changed && (
+            <Button
+              disabled={!brief.trim()}
+              onClick={() => send('save', { brief })}
+            >
+              Save draft
+            </Button>
+          )}
+        </>
+      ) : (
+        <p>{current?.brief}</p>
+      )}
+      {current?.answers.map((a, i) => (
+        <p key={i}>
+          <strong>{a.question}</strong> {a.answer}
+        </p>
+      ))}
+
+      {status === 'question' && current?.question && !changed && (
+        <>
+          <label>
+            {current.question.question}
+            <textarea
+              value={answer}
+              onChange={(e) => setAnswer(e.target.value)}
+              maxLength={1000}
+            />
+          </label>
+          <p>
+            {current.question.impact} Suggested answer ·{' '}
+            {current.question.suggestion}
+          </p>
+          <Button
+            disabled={!answer.trim()}
+            onClick={() => send('answer', { answer })}
+          >
+            Save answer
+          </Button>
+        </>
+      )}
+      {(status === 'draft' || (status === 'planning' && !progress?.active)) &&
+        !changed && (
+          <>
+            {!available ? (
+              <p>
+                Configure local execution and select a signed-in Codex
+                subscription to generate a proposal.
+              </p>
+            ) : null}
+            {status === 'planning' && (
+              <p>Retrying uses another subscription call.</p>
+            )}
+            <label>
+              <input
+                type="checkbox"
+                checked={consent}
+                disabled={!available}
+                onChange={(e) => setConsent(e.target.checked)}
+              />{' '}
+              Allow one read-only Codex call using my ChatGPT subscription.
+              Share this brief, answers, project memory, the committed
+              index.html, approved test command and any previous scope and
+              change request. Remaining quota is unknown. No paid fallback.
+            </label>
+            <Button
+              disabled={!available || !consent}
+              onClick={() => send('generate', { consent })}
+            >
+              {status === 'planning'
+                ? 'Retry interrupted request'
+                : 'Generate proposal'}
+            </Button>
+          </>
+        )}
+      {current?.calls ? (
+        <small>
+          {current.calls} planning request{current.calls === 1 ? '' : 's'} ·{' '}
+          {current.usage
+            ? 'Last reported usage ' +
+              current.usage.inputTokens +
+              ' input and ' +
+              current.usage.outputTokens +
+              ' output tokens'
+            : 'Usage unknown'}
+        </small>
+      ) : null}
+      {!changed && current?.plan && current.source && (
+        <>
+          <PlanDetails plan={current.plan} />
+          <p>
+            Codex · ChatGPT subscription · quota unknown · baseline passed ·{' '}
+            {current.source.command} · one attempt per task
+          </p>
+          <p>
+            {current.source.parentBranch ?? current.source.branch} ·{' '}
+            <code>{current.source.sha}</code>
+          </p>
+          <p>
+            One attempt per task ·{' '}
+            {current.source.subscription && (
+              <>
+                {' '}
+                {current.source.subscription.tasksPerDay} tasks per UTC day ·{' '}
+                {current.source.subscription.minutesPerAttempt} minutes per
+                attempt ·{' '}
+              </>
+            )}{' '}
+            expires{' '}
+            {current.expiresAt &&
+              new Intl.DateTimeFormat('en', {
+                timeZone,
+                dateStyle: 'medium',
+                timeStyle: 'long',
+              }).format(new Date(current.expiresAt))}
+          </p>
+        </>
+      )}
+    </div>
+  );
+  if (!open)
+    return (
+      <Button disabled={!ready} onClick={() => setOpen(true)}>
+        Start from a brief
+      </Button>
+    );
+  return (
+    <section
+      className="owner-panel alpha-plan"
+      id="alpha"
+      aria-label="Alpha plan"
+    >
+      <div className="section-heading">
+        <h2>Alpha plan</h2>
+        {!display && <small>{status ?? 'New brief'}</small>}
+      </div>
+      {display && <AlphaProgress progress={display} />}
+      {error && <p role="alert">{error}</p>}
+      <div
+        className="alpha-details"
+        inert={!ready || !!busy}
+        aria-busy={!!busy}
+      >
+        {current?.message && current.message !== display?.detail && (
+          <p role="status">{current.message}</p>
+        )}
+        {current?.backlogId ? (
+          <details>
+            <summary>Approved plan and requirements</summary>
+            {planDocument}
+          </details>
+        ) : (
+          planDocument
+        )}
+        {current?.status === 'proposal' && !changed && (
+          <>
+            <p>
+              Approve this exact scope to start the ordered backlog. Changed
+              permissions or a failed attempt will stop automatic work. Merging
+              stays with you.
+            </p>
+            <Button
+              disabled={!available}
+              onClick={() =>
+                send('approve', { proposalId: current.proposalId })
+              }
+            >
+              {current.replaces
+                ? 'Approve change and start'
+                : 'Approve and start'}
+            </Button>
+            <Button variant="secondary" onClick={() => send('save', { brief })}>
+              Return to draft
+            </Button>
+          </>
+        )}
+        {current?.backlogId && (
+          <a href={'#' + current.backlogId}>View backlog</a>
+        )}
+        {current &&
+          ['running', 'activating', 'authorized'].includes(current.status) && (
+            <Button variant="secondary" onClick={() => send('pause')}>
+              Pause and withdraw approval
+            </Button>
+          )}
+        {editable && current && !current.replaces && (
+          <Button variant="quiet" onClick={() => send('discard')}>
+            Discard draft
+          </Button>
+        )}
+        {current &&
+          !['activating', 'authorized', 'running', 'verifying'].includes(
+            current.status,
+          ) && (
+            <AlphaReview
+              record={current}
+              evidence={evidence}
+              previous={previous}
+            />
+          )}
+      </div>
+    </section>
+  );
+}

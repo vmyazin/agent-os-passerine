@@ -8,15 +8,25 @@ import { StartRunForm } from './start-run-form';
 describe('local setup entry points', () => {
   it('opens on the repository picker with advanced setup collapsed', () => {
     const html = renderToStaticMarkup(<SetupWizard />);
-    expect(html).toContain('Existing Git directory');
-    expect(html).toContain('New project name');
+    expect(html).toContain('Start from scratch');
+    expect(html).toContain('Import existing project');
+    expect(html).toContain('Advanced setup');
+    expect(html.match(/<button[^>]+disabled/g)).toHaveLength(2);
+    expect(html).not.toContain('New project name');
+    expect(html).not.toContain('Repository path');
     expect(html).not.toContain('Start goal run');
     expect(html).not.toContain('Configuration YAML');
   });
   it('shows the unavailable global agent, required sign-in and unrun baseline instead of a paid replacement', () => {
     const html = renderToStaticMarkup(
       <LocalSetupApproval
+        onConfigured={() => {}}
         review={{
+          defaultSubscriptionLimits: {
+            tasksPerDay: 10,
+            attemptsPerTask: 2,
+            minutesPerAttempt: 15,
+          },
           name: 'demo',
           projectId: 'demo',
           localPath: '/work/demo',
@@ -38,6 +48,7 @@ describe('local setup entry points', () => {
                 provider: 'codex',
                 providerLabel: 'OpenAI',
                 model: 'codex-default',
+                subscriptionStatus: 'login_required',
                 available: false,
               },
               {
@@ -54,6 +65,8 @@ describe('local setup entry points', () => {
       />,
     );
     expect(html).toContain('No agent available');
+    expect(html).toContain('Advanced limits');
+    expect(html).not.toContain('Budget per task');
     expect(html).toContain('Preview only');
     expect(html).toContain('DATABASE_URL');
     expect(html).toContain('Sign in');

@@ -14,7 +14,6 @@ import {
 } from './active-run-count-client';
 import {
   ActivityIcon,
-  CirclePlusIcon,
   FileTextIcon,
   FolderGit2Icon,
   InboxIcon,
@@ -36,10 +35,10 @@ const NAV_ITEMS = [
   { href: '/runs', label: 'Runs', icon: ActivityIcon },
   { href: '/inbox', label: 'Inbox', icon: InboxIcon },
   { href: '/configuration', label: 'Configuration', icon: FileTextIcon },
-  { href: '/setup', label: 'Setup', icon: CirclePlusIcon },
 ] as const;
 
 function isNavItemActive(pathname: string, href: string): boolean {
+  if (pathname === '/setup') return href === '/projects';
   if (href === '/') {
     return pathname === '/';
   }

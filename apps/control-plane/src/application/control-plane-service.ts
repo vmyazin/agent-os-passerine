@@ -61,6 +61,7 @@ import {
   canonicalPublicationPolicyDigest,
   loadAgentOsConfig,
   normalizePublicationPolicySnapshot,
+  isSubscriptionModel,
   parseAgentOsConfig,
   persistenceId,
   resolveProjectVerificationPolicy,
@@ -68,6 +69,9 @@ import {
   changeBacklogItem,
   delegationKey,
   delegationSchema,
+  alphaBacklogId,
+  isAlphaBacklog,
+  alphaCurrentKey,
   delegatedTask,
   asObject,
   isValidTimeZone,
@@ -535,6 +539,7 @@ export interface RunNotificationProjection {
 }
 
 export interface InboxDigest {
+  readonly alphaDecisions?: readonly import('@agentos/core').AlphaDecision[];
   readonly approvals: readonly InboxApprovalItem[];
   readonly messages: readonly (InboxProjection & {
     readonly projectName?: string;
@@ -1079,6 +1084,14 @@ function provenance(run: WorkflowRun): PersistenceDigests {
   };
 }
 
+function requireManualQueue(id: string) {
+  if (isAlphaBacklog(id))
+    throw new ServiceError(
+      'alpha_bound',
+      'Use the approved alpha plan to change this work.',
+      409,
+    );
+}
 export class ControlPlaneService {
   constructor(
     private readonly repository: DomainRepository,
@@ -2490,6 +2503,7 @@ export class ControlPlaneService {
       checks: readonly { itemId: string; path: string; contains: string }[];
     } | null,
   ) {
+    requireManualQueue(id);
     const key = persistenceId('backlog', id);
     const queue = await this.repository.getBacklog(key);
     const invalid = () =>
@@ -2533,7 +2547,10 @@ export class ControlPlaneService {
       if (
         !applied.project.localPath ||
         !applied.verification?.trustedTestCommands?.includes(options.command) ||
-        options.perTaskMicrodollars > applied.budgets.workflowMicrodollars ||
+        (!isSubscriptionModel(options.modelId) &&
+          (options.perTaskMicrodollars <= 0 ||
+            options.perTaskMicrodollars >
+              applied.budgets.workflowMicrodollars)) ||
         Date.parse(options.expiresAt) <= Date.parse(this.clock()) ||
         Date.parse(options.expiresAt) > Date.parse(this.clock()) + 7 * 86400000
       )
@@ -2546,7 +2563,9 @@ export class ControlPlaneService {
         repositorySha: config.repositorySha,
         modelId: options.modelId,
         command: options.command,
-        perTaskMicrodollars: options.perTaskMicrodollars,
+        perTaskMicrodollars: isSubscriptionModel(options.modelId)
+          ? 0
+          : options.perTaskMicrodollars,
         expiresAt: options.expiresAt,
         memoryRevision: options.memoryRevision,
         tasks: items.map((item, i) => ({
@@ -2583,17 +2602,20 @@ export class ControlPlaneService {
       }[];
     },
     origin?: { runId: string; sha: string; text: string },
+    alphaProposal?: string,
   ): Promise<BacklogProjection> {
     const projectId = persistenceId('project', input.projectId);
     if ((await this.repository.getProject(projectId)) === undefined)
       throw new ServiceError('project_not_found', 'project not found', 404);
     const now = this.clock();
-    const id = this.generateId(
-      'backlog',
-      origin
-        ? `feedback:${origin.runId}:${idempotencyKey}`
-        : `backlog:${idempotencyKey}`,
-    );
+    const id = alphaProposal
+      ? persistenceId('backlog', alphaBacklogId(alphaProposal))
+      : this.generateId(
+          'backlog',
+          origin
+            ? `feedback:${origin.runId}:${idempotencyKey}`
+            : `backlog:${idempotencyKey}`,
+        );
     // A recovery after an interrupted write must never expose an unbound
     // task that could run against the project default instead of its source.
     if (origin) {
@@ -2665,6 +2687,7 @@ export class ControlPlaneService {
     revision: number,
     action: BacklogAction,
   ): Promise<BacklogProjection> {
+    requireManualQueue(id);
     const key = persistenceId('backlog', id);
     const backlog = await this.repository.getBacklog(key);
     if (!backlog) throw new ServiceError('not_found', 'Backlog not found', 404);
@@ -2714,6 +2737,7 @@ export class ControlPlaneService {
     id: string,
     status: 'active' | 'paused',
   ): Promise<BacklogProjection> {
+    requireManualQueue(id);
     const updated = await this.repository.updateBacklogStatus({
       id: persistenceId('backlog', id),
       // Resuming a completed backlog would re-open work that is done, so
@@ -2737,6 +2761,7 @@ export class ControlPlaneService {
    * history is not a record of what was done.
    */
   async deleteBacklog(id: string): Promise<void> {
+    requireManualQueue(id);
     const deleted = await this.repository.deleteBacklog(
       persistenceId('backlog', id),
     );
@@ -2787,13 +2812,35 @@ export class ControlPlaneService {
    * concurrently: the dispatch key is deterministic and the attach is a CAS,
    * so a second pass over the same state creates nothing.
    */
-  async advanceBacklogs(projectId: string): Promise<void> {
-    const backlogs = await this.repository.listBacklogs(
-      persistenceId('project', projectId),
-      { limit: 100 },
-    );
+  async advanceBacklogs(
+    projectId: string,
+    onlyBacklogId?: string,
+  ): Promise<void> {
+    const project = persistenceId('project', projectId);
+    // An approval may only wake its own queue, even beyond the first page.
+    const backlogs =
+      onlyBacklogId === undefined
+        ? await this.repository.listBacklogs(project, { limit: 100 })
+        : [
+            await this.repository.getBacklog(
+              persistenceId('backlog', onlyBacklogId),
+            ),
+          ];
     for (const backlog of backlogs) {
+      if (!backlog || backlog.projectId !== project) continue;
       if (backlog.status === 'completed') continue;
+      if (isAlphaBacklog(backlog.id) && backlog.status === 'active') {
+        const alpha = asObject(
+          (
+            await this.repository.getProjectDocument(
+              backlog.projectId,
+              alphaCurrentKey,
+            )
+          )?.data,
+        );
+        if (alpha?.backlogId !== backlog.id || alpha.status !== 'running')
+          continue;
+      }
       const items = await this.repository.listBacklogItems(backlog.id, {
         limit: 100,
       });
@@ -2937,9 +2984,23 @@ export class ControlPlaneService {
               409,
             );
         }
-        const base =
-          baseRunId ?? (typeof parent === 'string' ? parent : undefined);
         const grant = doc?.data ? delegationSchema.parse(doc.data) : undefined;
+        if (
+          isAlphaBacklog(backlog.id) &&
+          grant?.version !== 'alpha-delegation-v1'
+        )
+          throw new ServiceError(
+            'alpha_unbound',
+            'Missing approved plan.',
+            409,
+          );
+        const base =
+          baseRunId ??
+          (grant?.version === 'alpha-delegation-v1'
+            ? grant.parent?.runId
+            : typeof parent === 'string'
+              ? parent
+              : undefined);
         const revision = await this.repository.getLatestConfigRevision(
           backlog.projectId,
         );
@@ -2972,6 +3033,7 @@ export class ControlPlaneService {
                 modelId: grant.modelId,
               }
             : undefined,
+          item.id,
         );
       }
     } catch (error) {
@@ -3025,6 +3087,7 @@ export class ControlPlaneService {
       itemId: string;
       modelId: string;
     },
+    backlogTaskId?: string,
   ): Promise<RunProjection> {
     const id = this.generateId('run', `${pipeline}:${idempotencyKey}`);
     const requestInput = JSON.parse(canonicalJsonValue(input)) as
@@ -3086,6 +3149,7 @@ export class ControlPlaneService {
       ? record(original.input)?.projectMemory
       : asObject(memory?.data)?.text;
     const runInput = {
+      ...(backlogTaskId ? { backlogTaskId } : {}),
       ...(typeof notes === 'string' && notes ? { projectMemory: notes } : {}),
       ...(grant
         ? {
@@ -3443,7 +3507,11 @@ export class ControlPlaneService {
     const { approvals, messages } = await this.repository.listPendingInbox(
       this.clock(),
     );
-    return approvals.length + messages.length;
+    return (
+      approvals.length +
+      messages.length +
+      (await this.repository.listPendingAlphaDecisions()).length
+    );
   }
 
   async waitingRunIds(projectId?: string): Promise<ReadonlySet<string>> {
@@ -3465,6 +3533,12 @@ export class ControlPlaneService {
     }
   }
 
+  private async alphaAttention(projectId?: string) {
+    const alphaDecisions = await this.repository.listPendingAlphaDecisions(
+      projectId === undefined ? undefined : persistenceId('project', projectId),
+    );
+    return alphaDecisions.length ? { alphaDecisions } : {};
+  }
   /** Recent history plus every actionable decision, even for older runs. */
   async inboxDigest(
     limit = 50,
@@ -3604,6 +3678,7 @@ export class ControlPlaneService {
     const byNewest = (a: { createdAt: string }, b: { createdAt: string }) =>
       b.createdAt.localeCompare(a.createdAt);
     return {
+      ...(await this.alphaAttention(projectId)),
       approvals: [...approvals].sort(byNewest),
       messages: withPending(
         pages.flatMap((page) => page.messages),

@@ -1,3 +1,10 @@
+import { alphaProject, readAlpha } from '../src/application/alpha-plans';
+import { readEvidence } from '../src/application/alpha-verification';
+import { repositoryFromEnv } from '../src/persistence/repository-factory';
+import { projectProgress } from '../src/ui/alpha-progress-model';
+import { AddProjectLink } from '../src/ui/add-project-link';
+import { AlphaProgress } from '../src/ui/alpha-progress';
+import { AlphaReview } from '../src/ui/alpha-review';
 import { controlPlaneService } from '../src/application/runtime';
 import { requirePageSession } from '../src/auth/page-session';
 import { EmptyState, MetricCard, RunStatusBadge } from '../src/ui/components';
@@ -25,8 +32,53 @@ export default async function HomePage() {
   ]);
   const names = new Map(projects.map((p) => [p.id, p.name]));
   const milestones = [];
+  const alphas = [];
+  const activity = [];
   for (const project of projects) {
-    const queues = await service.listBacklogs(project.id);
+    const id = alphaProject(project.id);
+    const [queues, record] = await Promise.all([
+      service.listBacklogs(project.id),
+      readAlpha(repositoryFromEnv(), id),
+    ]);
+    if (
+      record &&
+      ![
+        'accepted',
+        'discarded',
+        'ready',
+        'manual',
+        'failed',
+        'paused',
+      ].includes(record.status)
+    ) {
+      activity.push({
+        id: project.id,
+        name: project.name,
+        progress: await projectProgress(service, record, queues, runs),
+      });
+    } else if (record?.backlogId && record.status !== 'accepted') {
+      const evidence = await readEvidence(repositoryFromEnv(), id, record);
+      const chain = record.finalRunId
+        ? (await service.getRun(record.finalRunId)).chain
+        : undefined;
+      const previous = chain
+        ? { runId: chain.baseRunId, sha: chain.baseCommitSha }
+        : undefined;
+      const queue = queues.find((q) => q.id === record.backlogId);
+      const remaining = queue?.items.find(
+        (item) => item.status !== 'succeeded',
+      );
+      const milestoneId =
+        remaining && record.plan?.tasks[remaining.ordinal - 1]?.milestoneId;
+      const milestone = record.plan?.milestones.find(
+        (m) => m.id === milestoneId,
+      )?.title;
+      const next =
+        remaining && milestone
+          ? milestone + ' · ' + remaining.title
+          : undefined;
+      alphas.push({ project, record, evidence, previous, next });
+    }
     for (const q of queues) {
       if (q.status === 'completed') continue;
       const view = backlogView(q, { waitingRunIds });
@@ -50,20 +102,62 @@ export default async function HomePage() {
     hour: 'numeric',
     minute: '2-digit',
   });
+  const header = (
+    <section aria-labelledby="page-title" className="page-heading">
+      <p className="eyebrow">Overview</p>
+      <div className="section-heading">
+        <h1 id="page-title">
+          {timeOfDayGreeting(new Date(), timeZone)}, {session.login}.
+        </h1>
+        <div className="review-tools">
+          {demoEnabled() && !names.has('e2e-project') && <ReviewExample />}
+          <RefreshFeed active={activity.some((a) => a.progress.active)} />
+        </div>
+      </div>
+    </section>
+  );
+  if (
+    !projects.length &&
+    !runs.length &&
+    !attention.length &&
+    !digest.alphaDecisions?.length
+  ) {
+    return (
+      <div className="page-stack portfolio">
+        {header}
+        <section
+          className="first-project"
+          aria-labelledby="first-project-title"
+        >
+          <div>
+            <h2 id="first-project-title">Add your first project</h2>
+            <p>Start with a new idea or bring in an existing repository.</p>
+          </div>
+          <AddProjectLink />
+        </section>
+      </div>
+    );
+  }
   return (
     <div className="page-stack portfolio">
-      <section aria-labelledby="page-title" className="page-heading">
-        <p className="eyebrow">Overview</p>
-        <div className="section-heading">
-          <h1 id="page-title">
-            {timeOfDayGreeting(new Date(), timeZone)}, {session.login}.
-          </h1>
-          <div className="review-tools">
-            {demoEnabled() && !names.has('e2e-project') && <ReviewExample />}
-            <RefreshFeed />
-          </div>
-        </div>
-      </section>
+      {header}
+      {!!activity.length && (
+        <section className="alpha-activity" aria-label="Project activity">
+          {activity
+            .sort(
+              (a, b) =>
+                Number(b.progress.active) - Number(a.progress.active) ||
+                b.progress.since.localeCompare(a.progress.since),
+            )
+            .map(({ id, name, progress }) => (
+              <AlphaProgress
+                key={id}
+                project={{ id, name }}
+                progress={progress}
+              />
+            ))}
+        </section>
+      )}
       <section aria-label="Workspace summary" className="metric-grid">
         <MetricCard
           label="Projects"
@@ -74,7 +168,7 @@ export default async function HomePage() {
         <MetricCard
           label="Needs a reply"
           href="/inbox"
-          value={attention.length}
+          value={attention.length + (digest.alphaDecisions?.length ?? 0)}
           detail="Approvals and questions"
         />
         <MetricCard
@@ -91,9 +185,20 @@ export default async function HomePage() {
             <a href="/inbox">Inbox</a>
           </div>
           <div className="pulse-list">
-            {!attention.length && !failed.length && (
-              <p>No open questions or recent failures.</p>
-            )}
+            {digest.alphaDecisions?.map((item) => (
+              <a
+                key={item.projectId}
+                href={
+                  '/projects/' + encodeURIComponent(item.projectId) + '#alpha'
+                }
+              >
+                <small>{names.get(item.projectId)} · Alpha</small>
+                <strong>{item.message}</strong>
+              </a>
+            ))}
+            {!digest.alphaDecisions?.length &&
+              !attention.length &&
+              !failed.length && <p>No open questions or recent failures.</p>}
             {attention.map((item) => (
               <a
                 key={item.id}
@@ -171,6 +276,29 @@ export default async function HomePage() {
           </div>
         </section>
       </div>
+      {alphas.map(({ project, record, evidence, previous, next }) => (
+        <article
+          key={project.id}
+          className="owner-panel alpha-plan"
+          aria-label={project.name + ' alpha'}
+        >
+          <h2>{project.name}</h2>
+          {next && (
+            <p>
+              {record.status === 'paused'
+                ? 'Remaining work'
+                : 'Current milestone'}{' '}
+              · {next}
+            </p>
+          )}
+          <AlphaReview
+            record={record}
+            evidence={evidence}
+            previous={previous}
+            home
+          />
+        </article>
+      ))}
       <section aria-labelledby="deliveries">
         <div className="section-heading">
           <h2 id="deliveries">Ready to test</h2>

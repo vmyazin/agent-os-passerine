@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { neon, types } from '@neondatabase/serverless';
 import {
   SUBSCRIPTION_MODELS,
+  alphaCurrentKey,
+  alphaDecision,
   isSubscriptionModel,
   ARTIFACT_CAPABILITY_MAX_CALLS,
   ARTIFACT_CAPABILITY_MAX_CUMULATIVE_BYTES,
@@ -435,6 +437,23 @@ export class NeonDomainRepository implements DomainRepository {
     );
   }
 
+  async listPendingAlphaDecisions(projectId?: ProjectId) {
+    const d = projectDocuments;
+    const rows = await this.database
+      .select({ projectId: d.projectId, data: d.data })
+      .from(d)
+      .where(
+        and(
+          eq(d.key, alphaCurrentKey),
+          projectId ? eq(d.projectId, projectId) : undefined,
+          sql`${d.data}->>'status' in ('question','proposal','manual','ready','paused','failed')`,
+        ),
+      );
+    return rows.flatMap(({ data, projectId: id }) => {
+      const row = alphaDecision(data);
+      return row?.projectId === id ? [row] : [];
+    });
+  }
   async getProjectDocument(projectId: ProjectId, key: string) {
     const d = projectDocuments;
     const [row] = await this.database

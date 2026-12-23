@@ -1,9 +1,26 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { LocalSetupReview } from '../application/local-setup';
 import { Button, ButtonLink } from './button';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from './dialog';
+import { useClientReady } from './use-client-ready';
+import { ImportProjectDialog } from './import-project-dialog';
+import {
+  CirclePlusIcon,
+  FolderGit2Icon,
+  CheckIcon,
+  ChevronRightIcon,
+  GitCommitHorizontalIcon,
+} from './icons';
 
 async function post<T>(path: string, input: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -20,24 +37,30 @@ async function post<T>(path: string, input: unknown): Promise<T> {
   return body as T;
 }
 
-function ProjectPicker() {
+function ProjectPicker({
+  localPickerAvailable,
+}: {
+  readonly localPickerAvailable: boolean;
+}) {
+  const ready = useClientReady();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [path, setPath] = useState('');
   const [name, setName] = useState('');
-  async function select(create: boolean) {
+  const [createdPath, setCreatedPath] = useState('');
+  async function create() {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      const localPath = create
-        ? (
-            await post<{ localPath: string }>('/api/setup/local-repository', {
-              name,
-            })
-          ).localPath
-        : path.trim();
-      setPath(localPath);
+      // If registration fails, retry it without creating the directory twice.
+      const localPath =
+        createdPath ||
+        (
+          await post<{ localPath: string }>('/api/setup/local-repository', {
+            name,
+          })
+        ).localPath;
+      setCreatedPath(localPath);
       const { project } = await post<{ project: { id: string } }>(
         '/api/projects/import',
         { kind: 'local', localPath },
@@ -47,84 +70,106 @@ function ProjectPicker() {
       setError(
         error instanceof Error
           ? error.message
-          : 'Could not open this repository.',
+          : 'Could not create this project.',
       );
       setBusy(false);
     }
   }
   return (
-    <>
-      <section className="settings-panel">
-        <div className="settings-panel-copy">
-          <h2>Open a repository</h2>
-          <p>
-            Choose the top-level directory of a local Git project. Import saves
-            its location for inspection. No scripts run.
-          </p>
-        </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void select(false);
-          }}
-        >
-          <label>
-            Existing Git directory
-            <input
-              disabled={busy}
-              required
-              value={path}
-              onChange={(event) => setPath(event.target.value)}
-              placeholder="/path/to/project"
-            />
-          </label>
-          <div className="button-row">
-            <Button disabled={busy || !path.trim()} type="submit">
-              Inspect project
-            </Button>
-          </div>
-        </form>
-      </section>
-      <section className="settings-panel">
-        <div className="settings-panel-copy">
-          <h2>Start from scratch</h2>
-          <p>
-            Create a Git repository with a Node.js smoke test in the local
-            workspace. Use lowercase letters, numbers and hyphens.
-          </p>
-        </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void select(true);
-          }}
-        >
-          <label>
-            New project name
-            <input
-              disabled={busy}
-              value={name}
-              required
-              maxLength={64}
-              pattern="[a-z0-9][a-z0-9\-]{0,63}"
-              onChange={(event) => setName(event.target.value)}
-              placeholder="my-project"
-            />
-          </label>
-          <div className="button-row">
-            <Button
-              disabled={busy || !name.trim()}
-              type="submit"
-              variant="secondary"
+    <section className="project-picker">
+      <h1>Add project</h1>
+      <Dialog>
+        <DialogTrigger asChild>
+          <Button
+            className="project-choice"
+            disabled={!ready}
+            aria-label="Start from scratch"
+            aria-describedby="create-hint"
+          >
+            <CirclePlusIcon />
+            <span>
+              <strong>Start from scratch</strong>
+              <span id="create-hint">
+                Create a new project, then describe what you want to build.
+              </span>
+            </span>
+            <ChevronRightIcon />
+          </Button>
+        </DialogTrigger>
+        <DialogContent>
+          <div className="dialog-heading">
+            <div>
+              <DialogTitle>Start from scratch</DialogTitle>
+              <DialogDescription>
+                Create a local Git repository with a Node.js smoke test. You’ll
+                review access before running it.
+              </DialogDescription>
+            </div>
+            <DialogClose
+              aria-label="Close new project dialog"
+              className="dialog-close"
             >
-              Create project
-            </Button>
+              ×
+            </DialogClose>
           </div>
-        </form>
-      </section>
-      {busy ? <p role="status">Opening the repository…</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
-    </>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void create();
+            }}
+          >
+            <label>
+              New project name
+              <input
+                disabled={busy}
+                value={name}
+                required
+                maxLength={64}
+                pattern="[a-z0-9][a-z0-9\-]{0,63}"
+                aria-describedby="name-format"
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setCreatedPath('');
+                  setError('');
+                }}
+                placeholder="my-project"
+              />
+            </label>
+            <span id="name-format" className="settings-preview">
+              Use lowercase letters, numbers and hyphens. Start with a letter or
+              number.
+            </span>
+            {error && <p role="alert">{error}</p>}
+            <Button disabled={busy || !name.trim()} type="submit">
+              {busy ? 'Creating project…' : 'Create project'}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <ImportProjectDialog
+        localPickerAvailable={localPickerAvailable}
+        trigger={
+          <Button
+            className="project-choice"
+            disabled={!ready}
+            aria-label="Import existing project"
+            aria-describedby="import-hint"
+          >
+            <FolderGit2Icon />
+            <span>
+              <strong>Import existing project</strong>
+              <span id="import-hint">
+                Connect a local Git folder or a GitHub repository.
+              </span>
+            </span>
+            <ChevronRightIcon />
+          </Button>
+        }
+      />
+      <ButtonLink variant="quiet" href="/setup?advanced=1">
+        Advanced setup
+      </ButtonLink>
+    </section>
   );
 }
 
@@ -159,10 +204,14 @@ function ExecutionNotice({ state }: { readonly state: Readiness }) {
   );
 }
 
+type SetupResult = Readiness & { readonly command: string };
+
 export function LocalSetupApproval({
   review,
+  onConfigured,
 }: {
   readonly review: LocalSetupReview;
+  readonly onConfigured: (result: SetupResult) => void;
 }) {
   const {
     agents,
@@ -175,22 +224,31 @@ export function LocalSetupApproval({
   } = review;
   const [modelId, setModelId] = useState(agents.selectedId ?? '');
   const [command, setCommand] = useState(commands[0] ?? '');
+  const defaults = review.defaultSubscriptionLimits;
+  const [tasks, setTasks] = useState(String(defaults.tasksPerDay));
+  const [attempts, setAttempts] = useState(String(defaults.attemptsPerTask));
+  const [minutes, setMinutes] = useState(String(defaults.minutesPerAttempt));
+  const [apiMinutes, setApiMinutes] = useState('60');
   const [budget, setBudget] = useState('10');
   const [daily, setDaily] = useState('20');
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [done, setDone] = useState<Readiness>();
   const selected = agents.options.find((option) => option.id === modelId);
   const available = agents.options.some(
     (option) =>
       option.available &&
       (!agents.selectedId || option.id === agents.selectedId),
   );
-  const target = '/projects/' + encodeURIComponent(projectId);
+  const subscription = selected?.subscriptionStatus !== undefined;
+  const inRange = (v: string, max: number) =>
+    Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= max;
   const valid =
-    Number(budget) > 0 &&
-    Number(daily) >= Number(budget) &&
+    (subscription
+      ? inRange(tasks, 100) && inRange(attempts, 5) && inRange(minutes, 60)
+      : Number(budget) >= 0.01 &&
+        Number(daily) >= Number(budget) &&
+        inRange(apiMinutes, 60)) &&
     selected?.available &&
     command !== '';
   async function configure() {
@@ -206,11 +264,22 @@ export function LocalSetupApproval({
         revision,
         modelId,
         command,
-        workflowMicrodollars: Math.round(Number(budget) * 1000000),
-        dailyMicrodollars: Math.round(Number(daily) * 1000000),
+        ...(subscription
+          ? {
+              subscription: {
+                tasksPerDay: Number(tasks),
+                attemptsPerTask: Number(attempts),
+                minutesPerAttempt: Number(minutes),
+              },
+            }
+          : {
+              minutesPerAttempt: Number(apiMinutes),
+              workflowMicrodollars: Math.round(Number(budget) * 1000000),
+              dailyMicrodollars: Math.round(Number(daily) * 1000000),
+            }),
         allowExecution: true,
       });
-      setDone(result);
+      onConfigured({ ...result, command });
     } catch (error) {
       setError(
         error instanceof Error
@@ -222,23 +291,6 @@ export function LocalSetupApproval({
       setPending(false);
     }
   }
-  if (done)
-    return (
-      <section className="action-stack">
-        <h2>{name} configured</h2>
-        <p role="status">
-          Baseline passed with <code>{command}</code> on{' '}
-          <code>{revision.slice(0, 12)}</code>.
-          {done.missingExecutorRequirements.length
-            ? ''
-            : ' Open the project to add tasks or start a feature.'}
-        </p>
-        <ExecutionNotice state={done} />
-        <div className="button-row">
-          <ButtonLink href={target}>Open project</ButtonLink>
-        </div>
-      </section>
-    );
   return (
     <section className="settings-panel">
       <div className="settings-panel-copy" style={{ overflowWrap: 'anywhere' }}>
@@ -336,35 +388,91 @@ export function LocalSetupApproval({
         ) : null}
         {selected ? (
           <p className="settings-preview">
-            {selected.model.endsWith('-default')
-              ? 'Uses your subscription quota. No automatic paid fallback.'
+            {subscription
+              ? (selected.available ? 'Signed in. ' : 'Sign-in required. ') +
+                'Remaining subscription quota is unknown. Work pauses when quota runs out. No automatic paid fallback.'
               : 'This agent uses metered API billing.'}
           </p>
         ) : null}
-        <label>
-          Budget per task ($)
-          <input
-            type="number"
-            required
-            min="0.01"
-            step="0.01"
-            disabled={pending}
-            value={budget}
-            onChange={(event) => setBudget(event.target.value)}
-          />
-        </label>
-        <label>
-          Daily budget ($)
-          <input
-            type="number"
-            required
-            min={budget || '0.01'}
-            step="0.01"
-            disabled={pending}
-            value={daily}
-            onChange={(event) => setDaily(event.target.value)}
-          />
-        </label>
+        {selected && !subscription && (
+          <>
+            <label>
+              Budget per task ($)
+              <input
+                type="number"
+                required
+                min="0.01"
+                step="0.01"
+                disabled={pending}
+                value={budget}
+                onChange={(event) => setBudget(event.target.value)}
+              />
+            </label>
+            <label>
+              Daily budget ($)
+              <input
+                type="number"
+                required
+                min={budget || '0.01'}
+                step="0.01"
+                disabled={pending}
+                value={daily}
+                onChange={(event) => setDaily(event.target.value)}
+              />
+            </label>
+          </>
+        )}
+        {selected && (
+          <details className="owner-panel">
+            <summary>Advanced limits</summary>
+            {subscription && (
+              <>
+                <label>
+                  Maximum tasks per day (UTC)
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max="100"
+                    disabled={pending}
+                    value={tasks}
+                    onChange={(e) => setTasks(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Maximum attempts per task
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max="5"
+                    disabled={pending}
+                    value={attempts}
+                    onChange={(e) => setAttempts(e.target.value)}
+                  />
+                </label>
+                <p className="settings-preview">
+                  Limits apply to this project. A delegated plan allows one
+                  attempt per task. Generating a proposal uses a separate call.
+                </p>
+              </>
+            )}
+            <label>
+              Maximum execution time per attempt (minutes)
+              <input
+                type="number"
+                required
+                min="1"
+                max="60"
+                disabled={pending}
+                value={subscription ? minutes : apiMinutes}
+                onChange={(e) =>
+                  (subscription ? setMinutes : setApiMinutes)(e.target.value)
+                }
+              />
+            </label>
+          </details>
+        )}
         <p className="settings-preview">
           Approval lets Passerine run repository code for this baseline and save
           these settings. Starting work later sends the snapshot to the selected
@@ -400,11 +508,27 @@ export function LocalSetupApproval({
   );
 }
 
-export function LocalSetup({ projectId }: { readonly projectId: string }) {
+export function LocalSetup({
+  projectId,
+  localPickerAvailable,
+}: {
+  readonly projectId: string;
+  readonly localPickerAvailable: boolean;
+}) {
+  if (!projectId)
+    return <ProjectPicker localPickerAvailable={localPickerAvailable} />;
+  return <ProjectReview projectId={projectId} />;
+}
+
+function ProjectReview({ projectId }: { readonly projectId: string }) {
   const [review, setReview] = useState<LocalSetupReview>();
+  const [result, setResult] = useState<SetupResult>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (result) heading.current?.focus();
+  }, [result]);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (!projectId) return;
     let live = true;
     void post<LocalSetupReview>('/api/setup/local-project', {
       action: 'inspect',
@@ -427,37 +551,62 @@ export function LocalSetup({ projectId }: { readonly projectId: string }) {
     };
   }, [projectId]);
   return (
-    <div className="page-stack">
-      <section className="page-heading">
-        <p className="eyebrow">Local setup</p>
-        <h1>{projectId ? 'Review project access' : 'Set up a project'}</h1>
-      </section>
-      {!projectId ? (
-        <ProjectPicker />
-      ) : review ? (
-        <LocalSetupApproval review={review} />
-      ) : error ? (
-        <p role="alert">
-          {error}{' '}
-          <a href={'/projects/' + encodeURIComponent(projectId)}>
-            Open project
-          </a>
-        </p>
+    <div className={result ? 'setup-complete' : 'page-stack'}>
+      {result && review ? (
+        <section className="setup-confirmation">
+          <p className="setup-outcome">
+            <CheckIcon size={20} /> Project configured
+          </p>
+          <h1 ref={heading} tabIndex={-1}>
+            {review.name}
+          </h1>
+          {result.missingExecutorRequirements.length ? (
+            <ExecutionNotice state={result} />
+          ) : (
+            <p>Open the project to start from a brief or add tasks.</p>
+          )}
+          <p role="status" className="setup-baseline">
+            <span>
+              Baseline passed with <code>{result.command}</code>
+            </span>
+            <span>
+              <GitCommitHorizontalIcon size={18} />
+              <code title={review.revision}>
+                {review.revision.slice(0, 12)}
+              </code>
+            </span>
+          </p>
+          <ButtonLink block href={'/projects/' + encodeURIComponent(projectId)}>
+            Open project <ChevronRightIcon size={18} />
+          </ButtonLink>
+        </section>
       ) : (
-        <p role="status">Inspecting the repository…</p>
+        <>
+          <section className="page-heading">
+            <p className="eyebrow">Local setup</p>
+            <h1>Review project access</h1>
+          </section>
+          {review ? (
+            <LocalSetupApproval review={review} onConfigured={setResult} />
+          ) : error ? (
+            <p role="alert">
+              {error}{' '}
+              <a href={'/projects/' + encodeURIComponent(projectId)}>
+                Open project
+              </a>
+            </p>
+          ) : (
+            <p role="status">Inspecting the repository…</p>
+          )}
+        </>
       )}
       <div className="button-row">
-        {projectId ? (
-          <ButtonLink variant="quiet" href="/setup">
-            Choose another project
-          </ButtonLink>
-        ) : null}
+        <ButtonLink variant="quiet" href="/setup">
+          Choose another project
+        </ButtonLink>
         <ButtonLink
           variant="quiet"
-          href={
-            '/setup?advanced=1' +
-            (projectId ? '&projectId=' + encodeURIComponent(projectId) : '')
-          }
+          href={'/setup?advanced=1&projectId=' + encodeURIComponent(projectId)}
         >
           Advanced setup
         </ButtonLink>

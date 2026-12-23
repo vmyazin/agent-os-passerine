@@ -1,0 +1,29 @@
+# From a brief to a verified alpha
+
+Open a project after [local setup](local-setup.md). Select **Start from a brief** and describe the outcome, who needs it and what to leave out. For example, ask for a one-session invoice tracker for a freelancer who needs to see what is unpaid. Exclude PDF export and online payments.
+
+The project and Home show live progress from the saved brief through planning, approval, building and verification. Submitting an action gives immediate feedback on the project. Visible pages refresh about every four seconds during work. Home also listens for changes in other tabs. Open **View run activity** for individual steps. The full approved scope stays under **Approved plan and requirements**.
+
+Approval dispatches the first task immediately after authorization. The periodic sweep still handles interrupted starts, later tasks and final verification. Waiting for a check does not mean a model is running.
+
+## Decisions you control
+
+1. **Save draft** stores the brief in this project. No model runs. An [inspection-only import](project-sources.md) allows saving a draft.
+2. **Generate proposal** permits one read-only [Codex through ChatGPT](codex-subscription.md) request. The server first checks the local worker, configured model, trusted command, pinned Git snapshot and passing baseline. Only the brief, prior answers, project memory, committed root `index.html`, trusted command name, remaining depth and any previous plan and change request go to the planner. Keep secrets out of those inputs. An unanswered question survives restart. Save the answer and allow a fresh call. A lost response never automatically spends another call.
+3. Review every outcome, sample, assumption and exclusion. Expand the tasks to see dependencies, file access and required text. Correct the brief and generate again if an important behavior is missing. **Approve and start** binds that exact revision. Each task has one attempt. The plan expires 24 hours after generation. Project limits bound daily tasks and execution time. ChatGPT quota remaining is unknown. Subscription failure stops work.
+4. Watch Home and Inbox. Queued work uses the existing feature runner. Interim screenshots are previews. Only a clean checkout of the last published commit establishes readiness. Use **Pause and withdraw approval** to stop future work. A running process may finish, and the workflow checks permission again before publication.
+5. **Needs your test** means a check requires human observation. Try the sample and record what happened. A failed or incomplete check prevents acceptance. **Retry verification** repeats checks without authorizing implementation. Request a scope change to fix behavior. Compare the previous plan and check examples before approving a replacement. Declining leaves work paused. A replacement starts at the last verified task commit, even if an end-to-end check failed there.
+6. **Accept alpha** records the operator and the reviewed revision. The branch stays local. Merge and deployment are separate decisions.
+
+## Supported boundary
+
+Use a configured local Git repository, durable storage, the process worker, sandboxed baseline tests and Chromium. The development preview can save a draft in memory. It cannot run real work. The first version supports one active plan per project and one self-contained root `index.html` of at most 512 KiB. Setup, manual backlogs and other providers keep their own permissions. The default limit is three unmerged deliveries. Reduce scope when either depth or the sum of per-task allowances exceeds the remaining limit.
+
+Each automated journey starts fresh. It can fill a labeled field, click a named button and compare an exact visible value on a labeled element. Use unique accessible labels. The [preview](supervision.md) has no network, shared storage or form submission. Use direct button handlers. Screenshots and text assertions do not prove accessibility, mobile layout or general correctness. Request manual checks for behavior the verifier cannot express.
+
+## Recovery and evidence
+
+- `packages/core/src/alpha-plan.ts` validates coverage and order. `alpha-plans.ts` in the control plane stores immutable revisions, request receipts and an optimistic `alpha:current` pointer as project documents. Refresh a stale tab before making another decision. An interrupted planner request can be explicitly retried after 150 seconds.
+- `alpha-activation.ts` persists a reserved binding before populating a paused queue. Reconciliation finishes interrupted writes. Ordinary queue controls cannot authorize this work. `delegatedTask` in `packages/core/src/delegation.ts` rechecks the grant and predecessor before using it. Editing project memory, switching models or changing configuration can require a fresh decision.
+- `alpha-verification.ts` checks out the exact commit, reruns the baseline and calls `scripts/verify-alpha.mjs`. Separate evidence records link observations to a proposal, run and commit. A later manual result links to earlier evidence. Verification claims older than three minutes can be recovered. If a branch moved, restore or review the intended source before continuing.
+- The [browser trial](../codex/phase-three-trial.md) uses disposable projects. Run `pnpm test:alpha` with PostgreSQL 16 on the PATH. The trial replaces only the subscription client and database transport. It creates the projects through Setup and invokes reconciliation at known checkpoints.

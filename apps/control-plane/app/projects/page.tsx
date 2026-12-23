@@ -1,9 +1,8 @@
 // app/projects/page.tsx
 import { controlPlaneService } from '../../src/application/runtime';
 import { requirePageSession } from '../../src/auth/page-session';
-import { isLocalDirectoryPickerAvailable } from '../../src/local-system/directory-picker';
 import { EmptyState } from '../../src/ui/components';
-import { ImportProjectDialog } from '../../src/ui/import-project-dialog';
+import { AddProjectLink } from '../../src/ui/add-project-link';
 import { PageToolbar } from '../../src/ui/page-toolbar';
 import { ProjectsTable } from '../../src/ui/projects-table';
 import { loadUserTimeZone } from '../../src/ui/user-time-zone';
@@ -26,19 +25,16 @@ export default async function ProjectsPage() {
         action={
           <div className="project-toolbar-actions">
             <span className="project-count">{projectCountLabel}</span>
-            <ImportProjectDialog
-              localPickerAvailable={isLocalDirectoryPickerAvailable()}
-            />
+            <AddProjectLink />
           </div>
         }
-        description="Workspaces the control plane can run against."
+        description="Manage your projects and track their progress."
         title="Projects"
         titleId="projects-title"
       />
       {projects.length === 0 ? (
         <EmptyState title="No projects yet">
-          Import an existing repository, or apply a configuration in{' '}
-          <a href="/setup">Setup</a> to register your first project.
+          Start from scratch or import an existing Git repository.
         </EmptyState>
       ) : (
         <ProjectsTable projects={projects} timeZone={timeZone} />

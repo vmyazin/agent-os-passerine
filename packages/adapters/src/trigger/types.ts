@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type {
+  SubscriptionLimits,
   ArtifactMetadata,
   ArtifactStore,
   CommandCriterion,
@@ -306,6 +307,7 @@ export interface WorkflowEffectClaim {
 }
 
 export interface WorkflowSessionAdmission {
+  readonly subscription?: boolean;
   readonly reservationKey: string;
   readonly projectId: string;
   readonly runId: string;
@@ -419,6 +421,8 @@ export interface WorkflowCheckpointStore {
 }
 
 export interface DurableFeatureWorkflowDependencies {
+  readonly minutesPerAttempt?: number;
+  readonly subscriptionLimits?: SubscriptionLimits;
   readonly repository: DomainRepository;
   readonly checkpoints: WorkflowCheckpointStore;
   readonly artifacts: ArtifactStore;
