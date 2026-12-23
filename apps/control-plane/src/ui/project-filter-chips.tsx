@@ -16,7 +16,7 @@ export function ProjectFilterChips({
 }: {
   readonly projects: readonly Pick<ProjectListProjection, 'id' | 'name'>[];
   readonly activeProjectId?: string | undefined;
-  readonly basePath: '/runs' | '/inbox' | '/configuration';
+  readonly basePath: '/runs' | '/inbox';
 }) {
   const [expanded, setExpanded] = useState(false);
   if (projects.length === 0) return null;

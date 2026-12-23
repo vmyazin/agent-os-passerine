@@ -60,10 +60,15 @@ test('control plane renders its accessible dashboard', async ({ page }) => {
     page.getByRole('navigation', { name: 'Primary navigation' }),
   ).toBeVisible();
   await expect(
-    page
-      .getByRole('navigation', { name: 'Primary navigation' })
-      .getByRole('button', { name: 'Sign Out' }),
+    page.getByRole('complementary').getByRole('button', { name: 'Sign Out' }),
   ).toBeVisible();
+  await expect(
+    page.getByLabel('Primary navigation').getByRole('link'),
+  ).toHaveCount(4);
+  await expect(page.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+    'href',
+    '/settings',
+  );
   await expect(page.getByRole('link', { name: 'Projects, 1' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Setup' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Add project' })).toHaveCount(0);
@@ -500,8 +505,6 @@ test('operator can sign in via the localhost "Get In" bypass CTA', async ({
     }),
   ).toBeVisible();
   await expect(
-    page
-      .getByRole('navigation', { name: 'Primary navigation' })
-      .getByRole('button', { name: 'Sign Out' }),
+    page.getByRole('complementary').getByRole('button', { name: 'Sign Out' }),
   ).toBeVisible();
 });

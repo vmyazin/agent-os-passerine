@@ -1263,59 +1263,260 @@ div.inbox-message-copy {
   }
 }
 
-.configuration-toolbar {
+.rail-settings {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  min-height: 44px;
+  gap: 0.6rem;
+  padding-inline: 0.75rem;
+  border-radius: 0.55rem;
+  font-size: 0.9rem;
+  text-decoration: none;
+  color: var(--ink-secondary);
 }
-
-/* Operator preferences are global, so this panel sits above the project
-   selector and uses a two-column settings rhythm rather than looking like
-   another project configuration revision. */
+.rail-settings:hover,
+.rail-settings[aria-current] {
+  background: var(--surface-inset);
+  color: var(--accent-strong);
+}
+.settings-page,
+.advanced-setup {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.settings-page {
+  max-width: 54rem;
+  margin-inline: auto;
+  gap: 1rem;
+}
+.settings-back,
+.settings-page summary,
+.settings-page a:not(.btn) {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.settings-back {
+  width: fit-content;
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+.settings-page summary {
+  cursor: pointer;
+}
 .settings-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 28rem);
-  gap: clamp(1.5rem, 4vw, 4rem);
-  align-items: start;
-  border-block: 1px solid var(--line-soft);
-  padding-block: 1.5rem;
+  background: var(--surface-sheet);
+  border: 1px solid var(--line-soft);
+  border-radius: 1rem;
+  padding: clamp(1rem, 2.2vw, 1.5rem);
+  font-size: 0.94rem;
+  line-height: 1.5;
 }
-
-.settings-panel-copy {
-  display: grid;
-  gap: 0.45rem;
-}
-
-.settings-panel-copy h2,
-.settings-panel-copy p,
-.time-zone-control p {
+.settings-panel h2,
+.settings-panel h3,
+.settings-panel p,
+.project-facts,
+.project-facts dd,
+.configuration-plan :is(h3, p) {
   margin: 0;
 }
-
-.settings-panel-copy > p:last-child,
+.settings-panel h2 {
+  font-size: 1.24rem;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+.settings-panel h3 {
+  font-size: 1rem;
+}
+.settings-control,
+.editor-stack,
+.provider-key-entry,
+.subscription-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+  margin-top: 1rem;
+}
+.settings-control {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.85rem;
+  row-gap: 0.4rem;
+}
+.settings-control > * {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.settings-control > :is(select, input) {
+  grid-column: 1;
+  grid-row: 3;
+}
+.settings-control > .button-row .btn {
+  min-width: 8rem;
+  min-height: 2.65rem;
+}
+.settings-control > .button-row {
+  grid-column: 2;
+  grid-row: 3;
+}
+#operator-time-zone,
+.settings-control:has(#operator-time-zone) .button-row {
+  grid-row: 2;
+}
+.settings-control :empty[aria-live],
+#provider-key-message:empty {
+  display: none;
+}
 .settings-preview,
-#time-zone-message {
+.settings-panel [aria-live],
+.editor-stack > p {
   color: var(--ink-secondary);
   font-size: 0.88rem;
-  line-height: 1.55;
+  line-height: 1.5;
 }
-
-.time-zone-control {
-  display: grid;
+.settings-control .billing-consent {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--status-waiting-surface);
+  border-radius: 0.6rem;
+}
+#connections {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 1rem;
+  margin-top: 1.1rem;
+}
+.provider-key,
+.editor-actions {
+  display: flex;
+  align-items: center;
   gap: 0.7rem;
+  flex-wrap: wrap;
 }
-
-.time-zone-control .button-row {
-  margin-top: 0.15rem;
+.provider-key {
+  justify-content: space-between;
+  padding-block: 0.6rem;
 }
-
-@media (max-width: 720px) {
-  .settings-panel {
+.connection-ready,
+.branch-name {
+  display: inline-block;
+  vertical-align: middle;
+  font-weight: 600;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.45rem;
+}
+.connection-ready {
+  background: var(--status-success-surface);
+  color: #246037;
+}
+.branch-name {
+  background: var(--surface-inset);
+  color: var(--ink-secondary);
+}
+.provider-key-entry {
+  width: 100%;
+  margin-top: 0.4rem;
+}
+.connect-provider summary {
+  padding-block: 0.45rem;
+}
+.connect-provider label {
+  margin-top: 0.6rem;
+}
+.subscription-guide,
+.provider-key-entry {
+  background: var(--status-neutral-surface);
+  padding: 1rem;
+  border-radius: 0.6rem;
+}
+.project-facts {
+  margin-top: 0.75rem;
+}
+.project-facts > div {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 22%) minmax(0, 1fr);
+  gap: 1rem;
+  padding-block: 0.95rem;
+  border-top: 1px solid var(--surface-inset);
+}
+.project-facts > div:last-child {
+  padding-bottom: 0;
+}
+.project-facts dt {
+  color: var(--ink-secondary);
+  font-weight: 550;
+}
+.project-facts dd > code {
+  display: block;
+}
+.project-facts details p {
+  margin-top: 0.55rem;
+}
+.advanced-config > summary {
+  font-size: 1rem;
+}
+.advanced-config .configuration {
+  white-space: pre-wrap;
+  max-height: 24rem;
+}
+.editor-stack > .btn {
+  justify-self: start;
+}
+.configuration-editor,
+.configuration-editor label {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.editor-stack .configuration-editor {
+  border: 0;
+  padding: 0;
+}
+.configuration-editor .code-field {
+  font-weight: 400;
+}
+.configuration-plan {
+  display: grid;
+  gap: 0.35rem;
+}
+.configuration-editor [role='alert'] {
+  color: var(--danger-ink);
+  margin: 0;
+}
+.advanced-setup .btn,
+.editor-actions .btn {
+  white-space: normal;
+  max-width: 100%;
+}
+@media (max-width: 46rem) {
+  .settings-control,
+  .project-facts > div {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1.25rem;
+    gap: 0.4rem;
+  }
+  .settings-control > :is(select, input),
+  #operator-time-zone,
+  .settings-control > .button-row,
+  .settings-control:has(#operator-time-zone) .button-row {
+    grid-row: auto;
+    grid-column: 1;
+  }
+  .settings-control > .button-row {
+    order: 1;
+  }
+  .settings-control [aria-live] {
+    order: 2;
+  }
+  .project-facts dt {
+    font-size: 0.86rem;
+  }
+  .editor-actions .btn {
+    min-height: 2.75rem;
+    flex: 1 1 100%;
   }
 }
-
 .add-project {
   min-height: 2.75rem;
   padding-inline: 1rem;
@@ -1539,24 +1740,6 @@ div.inbox-message-copy {
   gap: 0.35rem;
   margin: 0.5rem 0 0;
   padding-left: 1.1rem;
-}
-
-.plan-kind {
-  font-size: 0.78rem;
-  font-weight: 750;
-  text-transform: uppercase;
-}
-
-.plan-kind-added {
-  color: var(--status-success-line);
-}
-
-.plan-kind-removed {
-  color: var(--danger-ink);
-}
-
-.plan-kind-changed {
-  color: var(--accent-strong);
 }
 
 /* A backlog on the project page: an ordered list the operator reads top to
@@ -2025,42 +2208,6 @@ div.inbox-message-copy {
   display: none;
 }
 
-/* One row per provider: who it is and where its key comes from on the left,
-   the actions on the right. */
-.provider-key-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.provider-key {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: 0.6rem;
-  padding: 0.75rem 0.9rem;
-}
-.provider-key-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-.provider-key-source {
-  color: var(--ink-muted);
-  font-size: 0.85rem;
-}
-/* A provider with no key cannot run, so it reads as a gap to fill. */
-.provider-key-source.none {
-  color: var(--warning-ink, var(--ink-secondary));
-}
-.provider-key-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  min-width: min(24rem, 100%);
-}
 .run-step > .btn {
   margin-inline: 1rem;
 }
@@ -2345,16 +2492,14 @@ div.inbox-message-copy {
   color: var(--ink-command);
 }
 
-.project-filter-chips,
-.project-switcher {
+.project-filter-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-bottom: 1rem;
 }
 
-.project-filter-chips a,
-.project-switcher button {
+.project-filter-chips a {
   border: 1px solid var(--line-soft);
   border-radius: 999px;
   padding: 0.35rem 0.85rem;
@@ -2364,8 +2509,7 @@ div.inbox-message-copy {
   text-decoration: none;
 }
 
-.project-filter-chips a[aria-current='page'],
-.project-switcher button[aria-pressed='true'] {
+.project-filter-chips a[aria-current='page'] {
   border-color: var(--ink-command);
   background: var(--surface-inset);
   color: var(--ink-command);
@@ -3019,9 +3163,6 @@ button.dialog-close {
   }
 }
 
-.rail-mobile-label {
-  display: none;
-}
 @media (max-width: 36rem) {
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
@@ -3043,14 +3184,14 @@ button.dialog-close {
     height: 2.2rem;
   }
   .app-rail-footer,
-  .app-rail nav .rail-nav-label-text,
+  .rail-settings span,
   .rail-nav-count,
   .rail-nav-spinner {
     display: none;
   }
   .app-rail nav {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0;
   }
   .app-rail nav a {
@@ -3058,7 +3199,7 @@ button.dialog-close {
     min-height: 3rem;
     justify-content: center;
   }
-  .rail-mobile-label {
+  .app-rail nav .rail-nav-label-text {
     display: block;
     font-size: clamp(0.63rem, 2.85vw, 0.76rem);
   }
@@ -3070,7 +3211,9 @@ button.dialog-close {
     width: 1.2rem;
     height: 1.2rem;
   }
-  .app-rail .rail-sign-out {
+  .app-rail .rail-account {
+    display: flex;
+    align-items: center;
     position: absolute;
     right: 0.45rem;
     top: 0.1rem;

@@ -8,6 +8,12 @@
       "port": 3398
     },
     {
+      "name": "settings-split",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3399 exec npm run dev"],
+      "port": 3399
+    },
+    {
       "name": "ink-blue",
       "runtimeExecutable": "sh",
       "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3386 exec npm run dev"],

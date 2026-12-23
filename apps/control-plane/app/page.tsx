@@ -228,7 +228,7 @@ export default async function HomePage() {
               return (
                 <a
                   key={run.id}
-                  href={quota ? '/configuration' : '/runs/' + run.id}
+                  href={quota ? '/settings#connections' : '/runs/' + run.id}
                 >
                   <small>
                     {names.get(run.projectId)} ·{' '}

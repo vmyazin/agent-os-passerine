@@ -83,9 +83,7 @@ test('inspect two revisions, exercise the delivery, send feedback and retain dec
     )
     .toBeLessThanOrEqual(1);
   await expect(
-    page
-      .getByRole('navigation', { name: 'Primary navigation' })
-      .getByRole('link', { name: 'Settings' }),
+    page.getByRole('complementary').getByRole('link', { name: 'Settings' }),
   ).toBeVisible();
   await expect
     .poll(async () => page.locator('main').evaluate((el) => el.clientWidth))
@@ -125,7 +123,7 @@ test('inspect two revisions, exercise the delivery, send feedback and retain dec
   await page.getByText('Save decisions').click();
   await expect(page.getByText(/Project memory · 1/)).toBeVisible();
   for (const model of ['anthropic/claude-sonnet-4-6', 'kimi/kimi-k2.7-code']) {
-    await page.goto('/configuration');
+    await page.goto('/settings');
     await page.locator('#run-model').selectOption(model);
     await page.getByText('Save model', { exact: true }).click();
     await expect(page.locator('#run-model-message')).toContainText('Saved');
@@ -236,3 +234,144 @@ test('local setup requires explicit consent, then an operator can grant and with
   await page.getByText('Return to supervised approval').click();
   await expect(page.getByText('Delegate this milestone')).toBeVisible();
 });
+
+for (const viewport of [
+  { width: 1366, height: 840 },
+  { width: 390, height: 844 },
+]) {
+  test(
+    'project settings review and apply at ' + viewport.width + 'px',
+    async ({ page }) => {
+      test.setTimeout(55000);
+      await page.setViewportSize(viewport);
+      const button = (name: string) =>
+        page.getByRole('button', { name, exact: true });
+      const fits = async () => {
+        for (const selector of ['main', '.app-content-scroll']) {
+          expect(
+            await page
+              .locator(selector)
+              .evaluate((el) => el.scrollWidth - el.clientWidth),
+            selector,
+          ).toBe(0);
+        }
+      };
+      await page.goto('/configuration');
+      await expect(page).toHaveURL(/\/settings$/);
+      await expect(
+        page.getByRole('heading', { name: 'Agents and connections' }),
+      ).toBeVisible();
+      await expect(page.getByText('Project settings')).toHaveCount(0);
+      await page.getByText('Connect another provider').click();
+      const provider = page.getByRole('combobox', { name: 'Provider' });
+      await provider.selectOption('codex');
+      await expect(page.getByText('codex login')).toBeVisible();
+      await expect(page.getByText('claude auth login')).toHaveCount(0);
+      await provider.selectOption('claude-code');
+      await expect(page.getByText('claude auth login')).toBeVisible();
+      await fits();
+      await provider.selectOption('deepseek');
+      const keyInput = page.getByLabel('DeepSeek API key');
+      await keyInput.fill('throwaway-test-key');
+      await button('Cancel').click();
+      await provider.selectOption('deepseek');
+      await expect(keyInput).toHaveValue('');
+      await fits();
+      const model = page.locator('#run-model');
+      if ((await model.inputValue()) !== 'kimi/kimi-k2.7-code') {
+        await model.selectOption('kimi/kimi-k2.7-code');
+        await button('Save model').click();
+        await expect(page.locator('#run-model-message')).toContainText('Saved');
+      }
+      await page.goto('/setup?advanced=1');
+      await expect(button('Apply configuration')).toBeDisabled();
+      await fits();
+      await page.goto('/setup');
+      await button('Start from scratch').click();
+      const name = 'settings-' + Date.now();
+      await page.getByLabel('New project name').fill(name);
+      await button('Create project').click();
+      await page.getByLabel('Allow this workspace').waitFor();
+      const importedId = new URL(page.url()).searchParams.get('projectId');
+      await page.goto('/projects/' + importedId + '/settings');
+      const setup = page.getByRole('link', { name: 'Configure this project' });
+      await expect(setup).toHaveAttribute(
+        'href',
+        '/setup?projectId=' + importedId,
+      );
+      await setup.click();
+      await page.getByLabel('Allow this workspace').check();
+      await button('Run baseline and configure').click();
+      await page.getByRole('link', { name: 'Open project' }).click();
+      await page.getByRole('link', { name: 'Project settings' }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+      const projectId = new URL(page.url()).pathname.split('/')[2]!;
+      await page.goto('/configuration?projectId=' + projectId);
+      await expect(page).toHaveURL(
+        new RegExp('/projects/' + projectId + '/settings$'),
+      );
+      await expect(
+        page.getByRole('link', { name: 'Global override' }),
+      ).toHaveAttribute('href', '/settings#run-model-settings');
+      await expect(
+        page.getByText('node --test', { exact: true }),
+      ).toBeVisible();
+      const advanced = page.getByText('Advanced configuration', {
+        exact: true,
+      });
+      const source = page.getByLabel('Redacted configuration YAML');
+      await expect(source).toBeHidden();
+      await fits();
+      await advanced.click();
+      await page.getByText('View redacted source').click();
+      await expect(source).toBeVisible();
+      await fits();
+      await page.getByText('View redacted source').click();
+      await button('Edit configuration').click();
+      const yaml = page.getByLabel('Project configuration YAML');
+      const original = await yaml.inputValue();
+      expect(original).toContain('localPath:');
+      const preview = button('Preview changes');
+      const apply = button('Apply configuration');
+      await expect(apply).toBeDisabled();
+      await preview.click();
+      await expect(page.getByText('No changes to apply.')).toBeVisible();
+      await expect(apply).toBeDisabled();
+      await yaml.fill(
+        original.replace(/localPath:.*/, 'localPath: /different/repository'),
+      );
+      await preview.click();
+      await expect(
+        page.getByText(/belongs to a different project/),
+      ).toBeVisible();
+      await expect(apply).toBeDisabled();
+      await fits();
+      const change = original.replace(
+        /dailyMicrodollars: \d+/,
+        'dailyMicrodollars: 31000000',
+      );
+      await yaml.fill(change);
+      await preview.click();
+      const review = page.getByLabel('Configuration preview');
+      await expect(review).toContainText(name);
+      await expect(review).toContainText('Current revision 1');
+      await expect(review).toContainText('dailyMicrodollars');
+      await expect(review).toContainText('→ $31');
+      await expect(apply).toBeEnabled();
+      await fits();
+      await yaml.fill(change + '\n');
+      await expect(apply).toBeDisabled();
+      await button('Cancel').click();
+      await button('Edit configuration').click();
+      await expect(yaml).toHaveValue(original);
+      await yaml.fill(change);
+      await preview.click();
+      await apply.click();
+      await expect(
+        page.getByText('Configuration saved. Revision 2 is active.'),
+      ).toBeVisible();
+      await expect(page.getByText(/\$31 per day/)).toBeVisible();
+      await fits();
+    },
+  );
+}

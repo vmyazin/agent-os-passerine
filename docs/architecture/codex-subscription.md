@@ -1,6 +1,6 @@
 # Codex with a local ChatGPT sign-in
 
-Passerine can use the local Codex CLI for feature runs on a local project. The operator chooses this globally in **Configuration → Run model**. New feature runs record that choice in their input. Resuming the same run preserves it. A backlog retry starts a new run and uses the current setting. Runs created before this change retain the previous model lookup behavior.
+Passerine can use the local Codex CLI for feature runs on a local project. The operator chooses this globally in **Settings → Agents and connections**. New feature runs record that choice in their input. Resuming the same run preserves it. A backlog retry starts a new run and uses the current setting. Runs created before this change retain the previous model lookup behavior.
 
 See [other subscription clients](claude-subscription.md) for Claude Code setup and the Google client evaluation. Switching from a subscription to metered API access or restoring project defaults requires explicit approval. A saved selection changes future global runs. Explicit milestone grants keep their own model.
 
@@ -8,7 +8,7 @@ See [other subscription clients](claude-subscription.md) for Claude Code setup a
 
 1. Use the account that runs the local control plane. Install the [Codex CLI](https://developers.openai.com/codex/cli/), run `codex login` and choose ChatGPT. Check `codex login status`. Passerine requires a recognized ChatGPT login and refuses API-key mode. See [Codex authentication](https://developers.openai.com/codex/auth/).
 2. Put the absolute executable path from `command -v codex` in the worker's ignored environment file as `AGENTOS_CODEX_BIN`. Use a trusted installation. Restart the control plane. The real CLI trial used the native macOS binary at version 0.177.1.
-3. In **Configuration**, select **Codex · ChatGPT subscription** and save. Only the sign-in probe runs when opening this page. It cannot measure remaining quota. If the option is disabled, check the executable path and sign-in under the worker account.
+3. In **Settings**, select **Codex · ChatGPT subscription** and save. Only the sign-in probe runs when opening this page. It cannot measure remaining quota. If the option is disabled, check the executable path and sign-in under the worker account.
 4. For execution, use an applied local project with the process runtime, the local executor settings in `.env.example`, durable PostgreSQL and the normal verification and publication keys. Run `pnpm db:migrate` against the intended database before using the new backlog controls. The memory preview supports editing and inspecting seeded data only.
 
 Selecting a worker authorizes no repository access by itself. Starting a feature sends its task and the inputs the CLI reads to OpenAI and uses the signed-in account's allowance. Use only projects approved for this. The usual specification approval and independent verification still apply. To disable future subscription work, clear the selection, drain existing work, remove the variable and restart.

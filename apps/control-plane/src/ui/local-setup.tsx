@@ -376,14 +376,16 @@ export function LocalSetupApproval({
         </label>
         {agents.selectedId ? (
           <p className="settings-preview">
-            The global model in <a href="/configuration">Configuration</a>{' '}
-            overrides project choices.
+            The global model in{' '}
+            <a href="/settings#run-model-settings">Settings</a> overrides
+            project choices.
           </p>
         ) : null}
         {!available ? (
           <p role="alert">
             No agent available. Sign in to a supported client or configure an
-            API key in <a href="/configuration">Configuration</a>, then reload.
+            API key in <a href="/settings#connections">Settings</a>, then
+            reload.
           </p>
         ) : null}
         {selected ? (
@@ -606,7 +608,11 @@ function ProjectReview({ projectId }: { readonly projectId: string }) {
         </ButtonLink>
         <ButtonLink
           variant="quiet"
-          href={'/setup?advanced=1&projectId=' + encodeURIComponent(projectId)}
+          href={
+            '/projects/' +
+            encodeURIComponent(projectId) +
+            '/settings?edit=1#advanced'
+          }
         >
           Advanced setup
         </ButtonLink>

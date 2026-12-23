@@ -124,14 +124,12 @@ export default async function ProjectDetailPage({
     <div className="page-stack project-page">
       <PageToolbar
         action={
-          configured && (
-            <a
-              className="secondary-link"
-              href={`/configuration?projectId=${encodeURIComponent(project.id)}`}
-            >
-              View configuration
-            </a>
-          )
+          <a
+            className="secondary-link"
+            href={`/projects/${encodeURIComponent(project.id)}/settings`}
+          >
+            Project settings
+          </a>
         }
         description={description}
         title={project.name}
@@ -361,15 +359,6 @@ export default async function ProjectDetailPage({
               <code>{project.id}</code>
             </dd>
           </div>
-          {configured && (
-            <div>
-              <dt>Configuration</dt>
-              <dd>
-                r{project.latestRevision}{' '}
-                {project.configDigest && <code>{project.configDigest}</code>}
-              </dd>
-            </div>
-          )}
           <div>
             <dt>Activity</dt>
             <dd>{runCountLabel}</dd>

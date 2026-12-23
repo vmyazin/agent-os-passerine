@@ -111,7 +111,7 @@ export function StartRunForm({
           the commit your configuration was applied against. The branch is now
           at <code>{drift.headSha.slice(0, 12)}</code> —{' '}
           <a
-            href={`/setup?advanced=1&projectId=${encodeURIComponent(projectId)}`}
+            href={`/projects/${encodeURIComponent(projectId)}/settings?edit=1#advanced`}
           >
             re-apply configuration
           </a>{' '}
