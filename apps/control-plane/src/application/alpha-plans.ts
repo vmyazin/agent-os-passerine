@@ -154,6 +154,7 @@ export async function alphaChange<T extends Change>(
 export function emptyAlpha(brief: string): AlphaDraft {
   return {
     status: 'draft',
+    discovery: null,
     brief,
     answers: [],
     question: null,
@@ -183,17 +184,13 @@ export async function saveBrief(
     await alphaChange(repo, id, 'save', input, (current) => {
       if (
         current &&
-        !['draft', 'question', 'proposal', 'discarded', 'accepted'].includes(
-          current.status,
-        )
+        !['draft', 'question', 'proposal', 'discarded'].includes(current.status)
       )
         alphaConflict(
           'Pause and request a scope change before editing active work.',
         );
       const draft = emptyAlpha(input.brief.trim());
-      return current &&
-        current.status !== 'discarded' &&
-        current.status !== 'accepted'
+      return current && current.status !== 'discarded'
         ? {
             ...draft,
             replaces: current.replaces,

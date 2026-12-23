@@ -7,6 +7,7 @@ import {
   useProgressRefresh,
 } from './alpha-progress';
 import type { AlphaProgressState } from './alpha-progress-model';
+import { AlphaComparison } from './alpha-comparison';
 import { AlphaReview } from './alpha-review';
 import type { AlphaEvidence, AlphaRecord, AlphaPlan } from '@agentos/core';
 import { Button } from './button';
@@ -122,11 +123,19 @@ const pendingActions = {
     1,
   ],
   pause: ['Pausing delivery', 'Withdrawing permission for new tasks.', 2],
+  fresh: [
+    'Saving a fresh brief',
+    'Keeping previous deliveries and evidence in history.',
+    0,
+  ],
   discard: ['Discarding draft', 'Updating your project.', 0],
   decline: ['Restoring the previous plan', 'Declining the proposed change.', 1],
 } as const;
 export function AlphaPanel({
+  canRunApp,
   feature,
+  preserved,
+  remaining,
   progress,
   projectId,
   record,
@@ -140,6 +149,9 @@ export function AlphaPanel({
     ComponentProps<typeof StartRunForm>,
     'projectId' | 'label' | 'alternative' | 'baseRunId'
   >;
+  canRunApp: boolean;
+  preserved: string[];
+  remaining: number | null;
   projectId: string;
   progress: AlphaProgressState | null;
   record: AlphaRecord | null;
@@ -157,6 +169,7 @@ export function AlphaPanel({
   const current = record?.status === 'discarded' ? null : record;
   const [open, setOpen] = useState(!!current);
   const [expanded, setExpanded] = useState(false);
+  const [fresh, setFresh] = useState('');
   const [brief, setBrief] = useState(current?.brief ?? '');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState<AlphaProgressState | null>(null);
@@ -215,6 +228,12 @@ export function AlphaPanel({
     }
   }
   const status = current?.status;
+  const required = current?.plan?.tasks.length ?? 0;
+  const insufficient = remaining !== null && required > remaining;
+  const expired =
+    current?.expiresAt && ready
+      ? Date.parse(current.expiresAt) <= Date.now()
+      : false;
   const editable =
     !status || ['draft', 'question', 'proposal'].includes(status);
   const question = status === 'question' ? current?.question : null;
@@ -280,6 +299,13 @@ export function AlphaPanel({
       )}
       {current?.replaces && prior?.plan && editable && (
         <>
+          {!changed && current.status === 'proposal' && (
+            <AlphaComparison
+              prior={prior}
+              current={current}
+              preserved={preserved}
+            />
+          )}
           <details>
             <summary>Compare previous scope and checks</summary>
             <PlanDetails plan={prior.plan} />
@@ -491,9 +517,27 @@ export function AlphaPanel({
               Approval starts these tasks in order. A failed attempt or changed
               permissions stops work. You decide when to merge.
             </p>
+            <p>
+              <strong>
+                {required} tasks planned · {remaining} remaining today
+              </strong>{' '}
+              · Resets at midnight UTC
+            </p>
+            {expired ? (
+              <p role="alert">
+                Approval expired. Return to draft and generate a new proposal.
+              </p>
+            ) : insufficient ? (
+              <p role="alert">
+                Return to draft to narrow the scope.
+                {required <= (current.source?.subscription.tasksPerDay ?? 0)
+                  ? ' You can also refresh after midnight UTC if the proposal is still valid.'
+                  : ''}
+              </p>
+            ) : null}
             <div className="project-actions">
               <Button
-                disabled={!available}
+                disabled={!available || insufficient || expired}
                 onClick={() =>
                   send('approve', { proposalId: current.proposalId })
                 }
@@ -533,10 +577,42 @@ export function AlphaPanel({
         )}
         {!question && status !== 'proposal' && discard}
         {current &&
+          (['paused', 'failed', 'accepted', 'ready', 'manual'].includes(
+            current.status,
+          ) ||
+            (editable && current.replaces)) && (
+            <details>
+              <summary>Start a fresh brief</summary>
+              <p>
+                This closes the current plan. Previous branches and evidence
+                stay in history. The new brief starts from the configured
+                default branch, without unmerged work. Planning and delivery
+                each need new approval.
+              </p>
+              <label>
+                New project brief
+                <textarea
+                  rows={4}
+                  maxLength={4000}
+                  value={fresh}
+                  onChange={(e) => setFresh(e.target.value)}
+                />
+              </label>
+              <Button
+                variant="secondary"
+                disabled={!fresh.trim()}
+                onClick={() => send('fresh', { brief: fresh })}
+              >
+                Close plan and save fresh brief
+              </Button>
+            </details>
+          )}
+        {current &&
           !['activating', 'authorized', 'running', 'verifying'].includes(
             current.status,
           ) && (
             <AlphaReview
+              canRunApp={canRunApp}
               record={current}
               evidence={evidence}
               previous={previous}

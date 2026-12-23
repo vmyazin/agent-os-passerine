@@ -1,7 +1,8 @@
 import { readEvidence } from '../../../src/application/alpha-verification';
 import { alphaRevision } from '../../../src/application/alpha-plans';
-import { isAlphaBacklog } from '@agentos/core';
+import { isAlphaBacklog, remainingSubscriptionTasks } from '@agentos/core';
 import { projectProgress } from '../../../src/ui/alpha-progress-model';
+import { isRunPreviewAvailable } from '../../../src/local-system/run-preview';
 import { AlphaPanel } from '../../../src/ui/alpha-plan';
 import { readAlpha, alphaProject } from '../../../src/application/alpha-plans';
 import { localExecutionReadiness } from '../../../src/application/setup-readiness';
@@ -137,6 +138,7 @@ export default async function ProjectDetailPage({
         titleId="project-detail-title"
       />
       <AlphaPanel
+        canRunApp={isRunPreviewAvailable()}
         feature={{
           configured,
           ...(project.drifted && project.appliedSha && project.headSha
@@ -154,6 +156,21 @@ export default async function ProjectDetailPage({
             ? { dailyBudgetMicrodollars: project.dailyBudgetMicrodollars }
             : {}),
         }}
+        preserved={
+          backlogs
+            .find((b) => b.id === prior?.backlogId)
+            ?.items.filter((t) => t.status === 'succeeded')
+            .map((t) => t.title) ?? []
+        }
+        remaining={
+          alpha?.status === 'proposal' && alpha.source
+            ? await remainingSubscriptionTasks(
+                repositoryFromEnv(),
+                alphaProject(project.id),
+                alpha.source.subscription,
+              )
+            : null
+        }
         progress={progress}
         timeZone={timeZone}
         projectId={project.id}

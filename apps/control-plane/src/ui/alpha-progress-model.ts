@@ -21,6 +21,8 @@ type Run = {
   }[];
 };
 export type AlphaProgressState = {
+  milestone?: string;
+  journeys?: number;
   stage: number;
   title: string;
   detail: string;
@@ -31,13 +33,16 @@ export type AlphaProgressState = {
 };
 
 export function alphaProgress(
-  record: Pick<AlphaRecord, 'status' | 'brief' | 'message' | 'updatedAt'>,
+  record: Pick<AlphaRecord, 'status' | 'brief' | 'message' | 'updatedAt'> &
+    Partial<Pick<AlphaRecord, 'plan'>>,
   queue?: Queue,
   run?: Run,
   now = Date.now(),
 ): AlphaProgressState {
   const item = queue?.items.find((t) => t.status !== 'succeeded');
   const runId = item?.runId ?? queue?.items.at(-1)?.runId;
+  const milestoneId = item && record.plan?.tasks[item.ordinal - 1]?.milestoneId;
+  const milestone = record.plan?.milestones.find((m) => m.id === milestoneId);
   const state = (
     stage: number,
     title: string,
@@ -47,6 +52,9 @@ export function alphaProgress(
     stage,
     title,
     detail,
+    ...(milestone && record.plan && record.status === 'running'
+      ? { milestone: milestone.title, journeys: record.plan.journeys.length }
+      : {}),
     active: mode === 'working',
     attention: mode === 'attention',
     since: record.updatedAt,

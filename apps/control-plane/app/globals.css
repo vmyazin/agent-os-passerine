@@ -3129,6 +3129,16 @@ button.dialog-close {
 .alpha-review {
   align-items: start;
 }
+.alpha-app-control {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.alpha-app-control [role='status'] {
+  color: var(--ink-secondary);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
 .alpha-review .review-preview {
   grid-template-columns: minmax(0, 1fr);
 }

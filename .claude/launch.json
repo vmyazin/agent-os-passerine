@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "run-app-acceptance",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "PASSERINE_ALPHA_PORT=3398 exec pnpm test:alpha"],
+      "port": 3398
+    },
+    {
       "name": "ink-blue",
       "runtimeExecutable": "sh",
       "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3386 exec npm run dev"],
@@ -24,6 +30,12 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3377 exec npm run dev"],
       "port": 3377
+    },
+    {
+      "name": "phase-3-1-validation",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "PASSERINE_ALPHA_PORT=3295 exec pnpm test:alpha"],
+      "port": 3295
     },
     {
       "name": "phase-3-alpha-trial",

@@ -32,6 +32,8 @@ See the [specification](codex/specs/2026-12-21-supervision.md), [implementation 
 
 The [approved scope](codex/specs/2026-12-22-brief-to-alpha.md) and [implementation plan](codex/plans/2026-12-22-brief-to-alpha.md) start with a single-page invoice tracker, then add a filter to an existing task list. Both trials require the original checks and all agreed journeys to pass at the final commit. The [trial record](codex/phase-three-trial.md) separates repeatable browser checks from live planning results. [Operator instructions](architecture/brief-to-alpha.md) cover planning consent, approval limits and recovery.
 
+The [Phase 3.1 validation](codex/phase-3-1-validation.md) covers displayed evidence, configuration recovery, daily capacity and worker discoveries.
+
 ## 4. Autonomous development team
 
 **Owner experience.** Manage several product outcomes and choose when to review milestones.
