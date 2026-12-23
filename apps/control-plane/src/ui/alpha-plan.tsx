@@ -106,6 +106,11 @@ const pendingActions = {
     1,
   ],
   pause: ['Pausing delivery', 'Withdrawing permission for new tasks.', 2],
+  fresh: [
+    'Saving a fresh brief',
+    'Keeping previous deliveries and evidence in history.',
+    0,
+  ],
   discard: ['Discarding draft', 'Updating your project.', 0],
   decline: ['Restoring the previous plan', 'Declining the proposed change.', 1],
 } as const;
@@ -135,6 +140,7 @@ export function AlphaPanel({
   );
   const current = record?.status === 'discarded' ? null : record;
   const [open, setOpen] = useState(!!current);
+  const [fresh, setFresh] = useState('');
   const [brief, setBrief] = useState(current?.brief ?? '');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState<AlphaProgressState | null>(null);
@@ -450,6 +456,37 @@ export function AlphaPanel({
             </Button>
           )}
         {!question && discard}
+        {current &&
+          (['paused', 'failed', 'accepted', 'ready', 'manual'].includes(
+            current.status,
+          ) ||
+            (editable && current.replaces)) && (
+            <details>
+              <summary>Start a fresh brief</summary>
+              <p>
+                This closes the current plan. Previous branches and evidence
+                stay in history. The new brief starts from the configured
+                default branch, without unmerged work. Planning and delivery
+                each need new approval.
+              </p>
+              <label>
+                New project brief
+                <textarea
+                  rows={4}
+                  maxLength={4000}
+                  value={fresh}
+                  onChange={(e) => setFresh(e.target.value)}
+                />
+              </label>
+              <Button
+                variant="secondary"
+                disabled={!fresh.trim()}
+                onClick={() => send('fresh', { brief: fresh })}
+              >
+                Close plan and save fresh brief
+              </Button>
+            </details>
+          )}
         {current &&
           !['activating', 'authorized', 'running', 'verifying'].includes(
             current.status,

@@ -245,7 +245,7 @@ it('rejects a double approval from a stale tab', async () => {
   expect(await service.listBacklogs(id)).toHaveLength(1);
 });
 
-import { reviseAlpha, declineAlpha } from './alpha-revisions';
+import { reviseAlpha, declineAlpha, freshAlpha } from './alpha-revisions';
 import { pauseAlpha } from './alpha-activation';
 it('requires explicit withdrawal and never reauthorizes a declined change', async () => {
   const { repo, id, approve } = await proposal();
@@ -421,4 +421,43 @@ it('accepts three subscription tasks even when legacy dollar policy fits only tw
   const { approve, repo, id } = await proposal(plan, 2);
   await approve();
   expect((await readAlpha(repo, id))?.status).toBe('running');
+});
+
+it('starts a separate brief only after withdrawal, without inheriting scope or consent', async () => {
+  const { repo, id, approve } = await proposal();
+  await approve();
+  const active = (await readAlpha(repo, id))!;
+  await expect(
+    freshAlpha(repo, id, {
+      key: 'bad',
+      revision: active.revision,
+      brief: 'New',
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  await pauseAlpha(repo, id, { key: 'withdraw', revision: active.revision });
+  const previous = (await readAlpha(repo, id))!;
+  const { record: draft } = await reviseAlpha(repo, id, {
+    key: 'change',
+    revision: previous.revision,
+    reason: 'Change the heading',
+  });
+  const { record } = await freshAlpha(repo, id, {
+    key: 'fresh',
+    revision: draft.revision,
+    brief: 'New',
+  });
+  expect(record).toMatchObject({
+    brief: 'New',
+    status: 'draft',
+    previousId: draft.id,
+    approvedId: null,
+    source: null,
+    replaces: null,
+    calls: 0,
+    answers: [],
+    backlogId: null,
+  });
+  expect(
+    await repo.getBacklog(alphaBacklogId(previous.approvedId!)),
+  ).toMatchObject({ status: 'paused' });
 });

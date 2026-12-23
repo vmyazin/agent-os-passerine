@@ -516,6 +516,64 @@ export async function alphaBrowser({ root, env, repo }) {
     );
     assert.equal((await current(id)).status, 'manual');
     console.log('Task list alpha accepted', feature.finalSha);
+    await page.goto('/projects/' + tasks);
+    const cfg = await repo.getLatestConfigRevision(tasks);
+    cfg.config.budgets.subscription.tasksPerDay = 7;
+    assert.equal(
+      await page.evaluate(
+        async (yaml) =>
+          (
+            await fetch('/api/setup/apply', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Idempotency-Key': crypto.randomUUID(),
+              },
+              body: JSON.stringify({ yaml }),
+            })
+          ).status,
+        JSON.stringify(cfg.config),
+      ),
+      201,
+    );
+    await page.reload();
+    await page.getByText('Request a scope change', { exact: true }).click();
+    await field('What should change in this alpha?').fill('Change the title');
+    await action('Draft scope change');
+    await field('Allow one read-only').check();
+    await button('Generate proposal').click();
+    await page
+      .getByRole('alert')
+      .filter({ hasText: 'Configuration changed' })
+      .waitFor();
+    await page.getByText('Start a fresh brief', { exact: true }).click();
+    await field('New project brief').fill('Update the task list heading');
+    await action('Close plan and save fresh brief');
+    const fresh = await current(tasks);
+    assert.deepEqual(
+      [
+        fresh.status,
+        fresh.approvedId,
+        fresh.source,
+        fresh.calls,
+        fresh.replaces,
+      ],
+      ['draft', null, null, 0, null],
+    );
+    assert.ok(await button('Generate proposal').isDisabled());
+    assert.ok(
+      await repo.getProjectDocument(
+        tasks,
+        'alpha:evidence:' +
+          rechecked.approvedId +
+          ':' +
+          rechecked.finalSha +
+          ':' +
+          rechecked.evidenceId,
+      ),
+    );
+    console.log('Fresh brief preserved evidence after reconfiguration');
+
     await page.goto('/setup');
     await button('Start from scratch').click();
     await field('New project name').fill('negative');

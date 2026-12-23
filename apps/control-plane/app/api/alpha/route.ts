@@ -1,4 +1,5 @@
 import {
+  freshAlpha,
   reviseAlpha,
   declineAlpha,
 } from '../../../src/application/alpha-revisions';
@@ -49,6 +50,11 @@ const body = z.discriminatedUnion('action', [
     journeyId: z.string().max(64),
     passed: z.boolean(),
     observed: z.string().trim().min(1).max(1000),
+  }),
+  z.strictObject({
+    ...base,
+    action: z.literal('fresh'),
+    brief: z.string().trim().min(1).max(4000),
   }),
   z.strictObject({
     ...base,
@@ -116,6 +122,9 @@ export function POST(request: Request) {
         }
         case 'pause':
           await pauseAlpha(repo, id, input);
+          break;
+        case 'fresh':
+          await freshAlpha(repo, id, input);
           break;
         case 'save':
           await saveBrief(repo, id, input);

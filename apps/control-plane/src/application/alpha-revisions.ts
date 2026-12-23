@@ -63,3 +63,40 @@ export function declineAlpha(
     };
   });
 }
+
+export function freshAlpha(
+  repo: DomainRepository,
+  id: ProjectId,
+  input: { key: string; revision: number; brief: string },
+) {
+  return alphaChange(repo, id, 'fresh', input, async (current) => {
+    if (
+      !current ||
+      !(
+        ['paused', 'failed', 'accepted', 'ready', 'manual'].includes(
+          current.status,
+        ) ||
+        (current.replaces &&
+          ['draft', 'question', 'proposal'].includes(current.status))
+      )
+    )
+      alphaConflict('Stop the current delivery before starting a fresh brief.');
+    const prior = current.backlogId
+      ? current
+      : current.replaces
+        ? await alphaRevision(repo, id, current.replaces)
+        : null;
+    if (prior?.backlogId) {
+      const key = persistenceId('backlog', prior.backlogId);
+      const queue = await repo.getBacklog(key);
+      if (
+        queue?.status === 'active' ||
+        (await repo.listBacklogItems(key, { limit: 100 })).some(
+          (item) => item.status === 'running',
+        )
+      )
+        alphaConflict('Wait for the previous delivery to stop.');
+    }
+    return emptyAlpha(input.brief.trim());
+  });
+}
