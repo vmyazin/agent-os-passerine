@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { delimiter, join, resolve, sep } from 'node:path';
 
 export class LocalGitError extends Error {
   override readonly name = 'LocalGitError';
@@ -145,6 +145,18 @@ function assertSafeArguments(
 }
 
 /**
+ * Reads AGENTOS_LOCAL_WORKSPACES_ROOT: absolute paths separated like PATH.
+ * The first entry holds newly created repositories. An entry may also be one
+ * repository, so permitting it never has to permit its siblings.
+ */
+export function localWorkspaceRoots(value: string): readonly string[] {
+  return value
+    .split(delimiter)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
+}
+
+/**
  * Containment gate for every local-repository path. Realpath resolution
  * forecloses symlink escapes; the `.git` check refuses bare directories so
  * plumbing always operates on a working repository the operator owns.
@@ -153,17 +165,37 @@ export async function assertContainedRepository(
   localPath: string,
   workspacesRoot: string,
 ): Promise<string> {
-  if (!localPath.startsWith('/') || !workspacesRoot.startsWith('/'))
+  const roots = localWorkspaceRoots(workspacesRoot);
+  if (roots.length === 0 || roots.some((root) => !root.startsWith('/')))
+    throw new LocalGitError(
+      'invalid_workspace_root',
+      'local workspace roots must be absolute paths',
+    );
+  if (!localPath.startsWith('/'))
     throw new LocalGitError('containment', 'paths must be absolute');
   let repoReal: string;
-  let rootReal: string;
   try {
-    rootReal = await realpath(workspacesRoot);
     repoReal = await realpath(localPath);
   } catch {
-    throw new LocalGitError('containment', 'path does not exist');
+    throw new LocalGitError('missing_repository', 'path does not exist');
   }
-  if (repoReal !== rootReal && !repoReal.startsWith(rootReal + sep))
+  let contained = false;
+  for (const root of roots) {
+    // An unavailable root grants nothing and must not hide the others.
+    const rootReal = await realpath(root).catch(() => undefined);
+    if (rootReal === undefined) continue;
+    // A grant for one repository covers that exact path. If the path is later
+    // replaced by a symlink, the grant must not follow it somewhere else.
+    if (
+      repoReal === rootReal
+        ? resolve(root) === rootReal
+        : repoReal.startsWith(rootReal + sep)
+    ) {
+      contained = true;
+      break;
+    }
+  }
+  if (!contained)
     throw new LocalGitError(
       'containment',
       'repository is outside the local workspaces root',

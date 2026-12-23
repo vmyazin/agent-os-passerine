@@ -36,6 +36,7 @@ describe('local setup entry points', () => {
           instructions: ['AGENTS.md'],
           stack: ['Node.js'],
           commands: ['node --test'],
+          permittedCommands: ['node --test'],
           baseline: 'not run',
           preview: true,
           missingExecutorRequirements: ['DATABASE_URL'],

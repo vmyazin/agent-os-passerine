@@ -488,9 +488,12 @@ describe('setup API routes', () => {
       expect(invalidPrefix.status).toBe(422);
     });
 
-    it('creates a seeded repository and rejects a duplicate name', async () => {
+    it('creates a seeded repository in the first permitted path and rejects a duplicate name', async () => {
       workspacesRoot = await mkdtemp(join(tmpdir(), 'agentos-setup-local-'));
-      vi.stubEnv('AGENTOS_LOCAL_WORKSPACES_ROOT', workspacesRoot);
+      vi.stubEnv(
+        'AGENTOS_LOCAL_WORKSPACES_ROOT',
+        `${workspacesRoot}:/elsewhere/site`,
+      );
 
       const created = await createLocalRepository(
         request('/api/setup/local-repository', {

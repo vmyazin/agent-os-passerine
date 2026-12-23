@@ -45,6 +45,55 @@ describe('assertContainedRepository', () => {
       /git repository/,
     );
   });
+
+  it('permits one listed repository without permitting its siblings', async () => {
+    const root = await realpath(await fixtureRoot());
+    const elsewhere = await realpath(await fixtureRoot());
+    const listed = await seedRepo(elsewhere, 'site');
+    const roots = `${root}:${listed}`;
+    await expect(assertContainedRepository(listed, roots)).resolves.toBe(
+      listed,
+    );
+    const inRoot = await seedRepo(root, 'exp');
+    await expect(assertContainedRepository(inRoot, roots)).resolves.toBe(
+      inRoot,
+    );
+    for (const name of ['other', 'site-two'])
+      await expect(
+        assertContainedRepository(await seedRepo(elsewhere, name), roots),
+      ).rejects.toMatchObject({ code: 'containment' });
+  });
+
+  it('does not follow a listed repository replaced by a symlink', async () => {
+    const root = await realpath(await fixtureRoot());
+    const elsewhere = await realpath(await fixtureRoot());
+    const target = await seedRepo(elsewhere, 'private');
+    const listed = join(elsewhere, 'site');
+    await symlink(target, listed);
+    for (const path of [listed, target])
+      await expect(
+        assertContainedRepository(path, `${root}:${listed}`),
+      ).rejects.toMatchObject({ code: 'containment' });
+  });
+
+  it('ignores an unavailable root and refuses empty or relative ones', async () => {
+    const root = await fixtureRoot();
+    const repo = await seedRepo(root, 'exp');
+    const missing = join(root, 'missing');
+    await expect(
+      assertContainedRepository(repo, `${missing}:${root}`),
+    ).resolves.toBe(await realpath(repo));
+    await expect(
+      assertContainedRepository(repo, missing),
+    ).rejects.toMatchObject({ code: 'containment' });
+    for (const roots of ['', ' : ', 'relative', `${root}:relative`])
+      await expect(
+        assertContainedRepository(repo, roots),
+      ).rejects.toMatchObject({ code: 'invalid_workspace_root' });
+    await expect(
+      assertContainedRepository(missing, root),
+    ).rejects.toMatchObject({ code: 'missing_repository' });
+  });
 });
 
 describe('runGit', () => {

@@ -1,7 +1,14 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -21,6 +28,7 @@ import {
   configureLocalSetup,
   localSetupRequest,
 } from './local-setup';
+import { missingTest } from '../ui/local-setup';
 
 const git = promisify(execFile);
 const authorized = {
@@ -119,6 +127,63 @@ describe('local setup', () => {
     expect(
       (await service.getConfiguration(false, { projectId })).active,
     ).toBeNull();
+  });
+  describe('when the imported repository is outside the workspace root', () => {
+    let allowed: string;
+    const inspect = (roots: string) =>
+      inspectLocalSetup(service, projectId, {
+        ...environment(),
+        AGENTOS_LOCAL_WORKSPACES_ROOT: roots,
+      });
+    beforeEach(async () => {
+      allowed = await realpath(await mkdtemp(join(tmpdir(), 'local-allowed-')));
+    });
+    afterEach(async () => {
+      await rm(allowed, { recursive: true, force: true });
+    });
+
+    it('names both paths and a setting that permits only this repository', async () => {
+      const error = await inspect(allowed).catch((e: Error) => e);
+      expect(error).toMatchObject({ code: 'local_setup_blocked' });
+      const { message } = error as Error;
+      expect(message).toContain(`${path} is outside`);
+      expect(message).toContain(`(${allowed})`);
+      expect(message).toMatch(/Restart the server/);
+      const suggested = /AGENTOS_LOCAL_WORKSPACES_ROOT to (\S+)/.exec(
+        message,
+      )?.[1];
+      expect(suggested).toBe(`${allowed}:${path}`);
+      // The advice itself must work.
+      expect(await inspect(suggested!)).toMatchObject({
+        localPath: path,
+        revision,
+      });
+    });
+
+    it.skipIf(
+      !existsSync('/usr/bin/sandbox-exec') && !existsSync('/usr/bin/bwrap'),
+    )('runs the baseline for a repository listed by path', async () => {
+      expect(
+        await configureLocalSetup(
+          service,
+          approval(),
+          {
+            ...environment(),
+            AGENTOS_LOCAL_WORKSPACES_ROOT: `${allowed}:${path}`,
+          },
+          'apply',
+        ),
+      ).toMatchObject({ baseline: 'passed', revision });
+    });
+
+    it('distinguishes a bad setting, a missing repository and a moved one', async () => {
+      await expect(inspect('relative')).rejects.toThrow(/absolute paths/);
+      const moved = join(root, 'moved');
+      await rename(path, moved);
+      await expect(inspect(root)).rejects.toThrow(`cannot find ${path}`);
+      await symlink(moved, path);
+      await expect(inspect(root)).rejects.toThrow(`now points to ${moved}`);
+    });
   });
   it.each(['dependencies', 'devDependencies', 'optionalDependencies'])(
     'refuses %s when only an npm lockfile is present',
@@ -231,6 +296,27 @@ describe('local setup', () => {
       ).toBeNull();
     },
   );
+  it('reports which commands the server permits when no test qualifies', async () => {
+    await commit('package.json', '{}');
+    const review = await inspectLocalSetup(service, projectId, {
+      ...environment(),
+      AGENTOS_TRUSTED_TEST_COMMANDS_JSON:
+        '{"pnpm test":{"executable":"pnpm","arguments":["test"]}}',
+    });
+    expect(review.commands).toEqual([]);
+    expect(review.permittedCommands).toEqual(['pnpm test']);
+    const message = missingTest(review.permittedCommands);
+    expect(message).toContain('a test script in package.json');
+    expect(message).not.toContain('Node.js test');
+    expect(missingTest(['node --test'])).not.toContain('package.json');
+    expect(missingTest([])).toContain('AGENTOS_TRUSTED_TEST_COMMANDS_JSON');
+  });
+  it('names the reason a commit cannot be checked', async () => {
+    revision = await commit('image.png', '\0');
+    await expect(
+      configureLocalSetup(service, approval(), environment(), 'apply'),
+    ).rejects.toThrow(/contains a binary file/);
+  });
   it('leaves failed tests unconfigured', async () => {
     revision = await commit(
       'test/smoke.test.mjs',

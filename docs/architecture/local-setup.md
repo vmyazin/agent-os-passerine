@@ -27,6 +27,14 @@ You can [generate a proposal](brief-to-alpha.md) from the brief and saved decisi
 
 Set `AGENTOS_LOCAL_WORKSPACES_ROOT` to an existing absolute directory that contains the repositories you intend to use. For a disposable trial, use a new, empty directory. The server checks the canonical repository path against this root. A repository outside it can still be imported for inspection.
 
+To use a repository that lives elsewhere, add its path after the root, separated by `:`. Restart the server after changing the value.
+
+```sh
+export AGENTOS_LOCAL_WORKSPACES_ROOT="$HOME/experiments:$HOME/dev/my-site"
+```
+
+A listed folder permits every repository inside it. A listed repository permits only that repository, at its canonical path. Prefer listing one repository to widening the folder. New starter repositories go in the first path. All paths must be absolute. A path that contains `:` cannot be listed.
+
 Choose the test commands the worker may run. For the built-in starter, this setting allows the installed Node.js runtime to run its test suite.
 
 ```sh

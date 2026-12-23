@@ -171,7 +171,7 @@ function deploymentRegistryHostsFromEnv(): readonly string[] {
 }
 
 /**
- * The absolute directory that holds local experiment repositories, or
+ * The permitted local repository paths (see `localWorkspaceRoots`), or
  * `undefined` when local experiments are not configured for this
  * deployment. Blank/whitespace-only values are treated as absent, matching
  * every other optional environment reader in this module.

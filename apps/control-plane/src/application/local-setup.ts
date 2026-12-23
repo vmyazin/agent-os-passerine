@@ -1,9 +1,13 @@
+import { delimiter } from 'node:path';
+
 import { z } from 'zod';
 
 import {
   assertContainedRepository,
   createInMemoryArtifactStorage,
   createLocalSourceSnapshotIngestor,
+  LocalGitError,
+  localWorkspaceRoots,
   runGit,
 } from '@agentos/adapters';
 import {
@@ -20,7 +24,11 @@ import {
 } from './control-plane-service';
 import { buildLocalSetupConfig } from './local-setup-config';
 import { runLocalBaseline, type SnapshotFile } from './local-baseline';
-import { localExecutionReadiness, localSetupCommands } from './setup-readiness';
+import {
+  localExecutionReadiness,
+  localSetupCommands,
+  permittedSetupCommands,
+} from './setup-readiness';
 
 const projectId = z.string().min(1).max(200);
 const configure = z
@@ -135,8 +143,41 @@ async function discover(
     instructions,
     stack,
     commands: localSetupCommands(environment, files, testScript),
+    permittedCommands: permittedSetupCommands(environment),
     fileCount: files.size,
   };
+}
+
+/** Says which part of the workspace check failed and what the operator can do. */
+function blockedWorkspace(
+  error: unknown,
+  localPath: string,
+  root: string,
+): never {
+  const code = error instanceof LocalGitError ? error.code : undefined;
+  if (code === 'invalid_workspace_root')
+    blocked(
+      `AGENTOS_LOCAL_WORKSPACES_ROOT must list absolute paths separated by "${delimiter}". Fix it in the server environment and restart the server.`,
+    );
+  if (code === 'missing_repository')
+    blocked(
+      `The server cannot find ${localPath}. Restore the repository at that path, then inspect again.`,
+    );
+  if (code === 'not_a_repository')
+    blocked(
+      `${localPath} needs its own .git directory. Linked worktrees are not supported.`,
+    );
+  if (code !== 'containment')
+    blocked(`The server could not check ${localPath}. Inspect it again.`);
+  const outside = `${localPath} is outside the paths where this server may run checks (${localWorkspaceRoots(root).join(', ')}).`;
+  // A path containing the separator cannot be listed.
+  if (localPath.includes(delimiter))
+    blocked(
+      `${outside} Move the repository into a permitted folder and import it again.`,
+    );
+  blocked(
+    `${outside} To permit only this repository, set AGENTOS_LOCAL_WORKSPACES_ROOT to ${root}${delimiter}${localPath} in the server environment (.env.local in development). Restart the server, then inspect again.`,
+  );
 }
 
 export async function inspectLocalSetup(
@@ -156,11 +197,11 @@ export async function inspectLocalSetup(
     blocked('Set AGENTOS_LOCAL_WORKSPACES_ROOT to enable local setup.');
   const { location: localPath, defaultBranch } = detail.source;
   const path = await assertContainedRepository(localPath, root).catch(
-    () => undefined,
+    (error: unknown) => blockedWorkspace(error, localPath, root),
   );
   if (path !== localPath)
     blocked(
-      'This repository must be inside the permitted workspace at its imported path.',
+      `The imported path ${localPath} now points to ${path}. Restore the original directory or import the repository from its new path.`,
     );
   const inspection = await service.inspectProjectSource({
     kind: 'local',
@@ -270,11 +311,16 @@ export async function configureLocalSetup(
   const files = await baselineFiles(
     approval,
     environment.AGENTOS_LOCAL_WORKSPACES_ROOT!.trim(),
-  ).catch(() =>
-    blocked(
-      'Baseline requires a supported text-only Git snapshot without symlinks or submodules. Check file and repository sizes.',
-    ),
-  );
+  ).catch((error: unknown) => {
+    // Snapshot reasons are fixed text. Anything else may carry internals.
+    const reason =
+      error instanceof Error && error.message.startsWith('source snapshot ')
+        ? error.message
+        : 'source snapshot unavailable';
+    return blocked(
+      `This commit cannot be checked: ${reason}. Local runs support small text-only repositories without images, symlinks or submodules.`,
+    );
+  });
   const baseline = await runLocalBaseline(files, approval.command);
   if (baseline !== 'passed')
     blocked(
