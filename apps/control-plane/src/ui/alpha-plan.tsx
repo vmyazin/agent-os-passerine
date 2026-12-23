@@ -3,6 +3,7 @@ import { StartRunForm } from './start-run-form';
 import {
   type ComponentProps,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
@@ -138,6 +139,11 @@ const pendingActions = {
     'Loading the brief, decisions and tasks.',
     0,
   ],
+  extract: [
+    'Drafting your project brief',
+    'Reading committed documentation and code. You can edit the draft before planning.',
+    0,
+  ],
   save: [
     'Saving your brief',
     'Your draft will be available on the homepage.',
@@ -170,6 +176,7 @@ const pendingActions = {
 export function AlphaPanel({
   build,
   openBrief,
+  importedBranch,
   canRunApp,
   feature,
   preserved,
@@ -190,6 +197,7 @@ export function AlphaPanel({
     'projectId' | 'label' | 'alternative'
   >;
   openBrief: boolean;
+  importedBranch?: string | undefined;
   canRunApp: boolean;
   preserved: string[];
   remaining: number | null;
@@ -209,7 +217,7 @@ export function AlphaPanel({
     () => false,
   );
   const current = record?.status === 'discarded' ? null : record;
-  const [open, setOpen] = useState(!!current || (openBrief && !record));
+  const [open, setOpen] = useState(!!current || openBrief);
   const [expanded, setExpanded] = useState(false);
   const [fresh, setFresh] = useState('');
   const [brief, setBrief] = useState(current?.brief ?? '');
@@ -313,6 +321,7 @@ export function AlphaPanel({
           history.replaceState(history.state, '', '#alpha');
         if (
           [
+            'extract',
             'generate',
             'save',
             'answer',
@@ -335,6 +344,42 @@ export function AlphaPanel({
     setBusy(null);
     setLatest(undefined);
   }
+  const startImportedBrief = useEffectEvent(() => {
+    if (!openBrief || !importedBranch) return;
+    const storageKey = 'import-brief:' + projectId;
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (!raw) return;
+      sessionStorage.removeItem(storageKey);
+      if (current || brief || sending.current) return;
+      const { modelId, billing, branch, key, expectedSha, expires } =
+        JSON.parse(raw);
+      if (
+        expires < Date.now() ||
+        branch !== importedBranch ||
+        !planning.agents.some(
+          (a) =>
+            a.available &&
+            a.request.modelId === modelId &&
+            a.request.billing === billing,
+        )
+      ) {
+        setError(
+          'The agent or branch changed. Check your selection before drafting.',
+        );
+        return;
+      }
+      setChoice(modelId);
+      void send('extract', { modelId, billing, branch, key, expectedSha });
+    } catch {
+      setError(
+        'Automatic drafting is unavailable in this tab. Draft from the repository below.',
+      );
+    }
+  });
+  useEffect(() => {
+    startImportedBrief();
+  }, [projectId, openBrief, importedBranch]);
   const status = current?.status;
   const required = current?.plan?.tasks.length ?? 0;
   const insufficient = remaining !== null && required > remaining;
@@ -402,6 +447,16 @@ export function AlphaPanel({
           saveAnswer={(answer) => void send('answer', { answer })}
           generate={(turn) =>
             agent && void send('generate', agent.request, turn)
+          }
+          extract={
+            importedBranch && !current && !brief && agent?.available
+              ? () =>
+                  void send('extract', {
+                    branch: importedBranch,
+                    modelId: agent.request.modelId,
+                    billing: agent.request.billing,
+                  })
+              : undefined
           }
           discard={discard}
         />

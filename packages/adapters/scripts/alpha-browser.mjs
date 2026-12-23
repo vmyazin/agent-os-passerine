@@ -543,6 +543,10 @@ export async function alphaBrowser({ root, env, repo }) {
       .getByLabel('Repository path', { exact: true })
       .fill(existing.localPath);
     await button('Inspect repository').click();
+    // Keep this manual-entry trial independent of the connected subscriptions.
+    await page
+      .getByRole('combobox', { name: 'Project brief' })
+      .selectOption('');
     await button('Import and open project').click();
     await page.waitForURL('**/projects/*');
     const imported = page.url().split('/projects/')[1];

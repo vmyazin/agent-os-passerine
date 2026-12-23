@@ -1,3 +1,4 @@
+import { briefExcerpts } from '../repository-brief.js';
 import { createAppAuth, type InstallationAuthOptions } from '@octokit/auth-app';
 
 import {
@@ -36,6 +37,13 @@ export interface GitHubProjectSourceInspectionResult {
 
 export interface GitHubProjectSourceReader {
   inspect(repositoryUrl: string): Promise<GitHubProjectSourceInspectionResult>;
+  readBrief(
+    source: GitHubProjectSource,
+    expectedSha?: string,
+  ): Promise<{
+    headSha: string;
+    files: { path: string; text: string }[];
+  }>;
   listCommits(
     source: GitHubProjectSource,
     cursor?: string,
@@ -435,6 +443,73 @@ function createReader(
           ? {}
           : { publisherInstallationId }),
       };
+    },
+
+    async readBrief(source: GitHubProjectSource, expectedSha?: string) {
+      const auth = await installationToken(
+        dependencies.readerAuth,
+        source.readerInstallationId,
+        source.name,
+        now(),
+      );
+      if (auth.repositoryId !== source.repositoryId)
+        throw new GitHubProjectSourceError(
+          'repository_mismatch',
+          'The GitHub repository identity changed',
+        );
+      const base =
+        '/repos/' +
+        encodeURIComponent(source.owner) +
+        '/' +
+        encodeURIComponent(source.name);
+      const get = async (path: string) => {
+        const result = await request(
+          dependencies.fetch,
+          base + path,
+          auth.token,
+        );
+        const value = record(result.value);
+        if (!result.response.ok || !value)
+          throw new Error('GitHub read failed.');
+        return value;
+      };
+      const commit = await get(
+        '/commits/' + encodeURIComponent(source.defaultBranch),
+      );
+      const headSha = commit.sha;
+      if (
+        typeof headSha !== 'string' ||
+        !SHA.test(headSha) ||
+        (expectedSha && expectedSha !== headSha)
+      )
+        throw new Error('Repository changed.');
+      const treeSha = record(record(commit.commit)?.tree)?.sha;
+      if (typeof treeSha !== 'string' || !SHA.test(treeSha))
+        throw new Error('Invalid tree.');
+      const tree = await get('/git/trees/' + treeSha + '?recursive=1');
+      if (!Array.isArray(tree.tree) || tree.truncated)
+        throw new Error('Incomplete tree.');
+      const blobs = tree.tree.flatMap((item) => {
+        const b = record(item);
+        return b?.type === 'blob' &&
+          (b.mode === '100644' || b.mode === '100755') &&
+          typeof b.path === 'string' &&
+          typeof b.sha === 'string' &&
+          typeof b.size === 'number'
+          ? [{ path: b.path, sha: b.sha, size: b.size }]
+          : [];
+      });
+      const files = await briefExcerpts(blobs, async (sha) => {
+        const blob = await get('/git/blobs/' + sha);
+        if (
+          blob.sha !== sha ||
+          blob.encoding !== 'base64' ||
+          typeof blob.content !== 'string'
+        )
+          throw new Error('Invalid GitHub blob.');
+        return Buffer.from(blob.content, 'base64').toString('utf8');
+      });
+      return { headSha, files };
     },
 
     async listCommits(

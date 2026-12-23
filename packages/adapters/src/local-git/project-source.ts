@@ -1,3 +1,4 @@
+import { briefExcerpts } from '../repository-brief.js';
 import { spawn } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -58,6 +59,8 @@ async function gitRead(
         env: {
           ...process.env,
           GIT_OPTIONAL_LOCKS: '0',
+          GIT_NO_LAZY_FETCH: '1',
+          GIT_NO_REPLACE_OBJECTS: '1',
           GIT_TERMINAL_PROMPT: '0',
         },
       },
@@ -346,4 +349,32 @@ export async function listLocalProjectCommits(
   };
   assertValidCommitPage(page);
   return page;
+}
+
+// Pin the branch once. Read object IDs directly, never working-tree paths,
+// symlinks, submodules, textconv drivers or checkout filters.
+export async function readLocalBrief(
+  source: LocalProjectSource,
+  expectedSha?: string,
+) {
+  const { canonicalLocation, headSha } =
+    await inspectLocalProjectSource(source);
+  if (
+    canonicalLocation !== source.localPath ||
+    (expectedSha && expectedSha !== headSha)
+  )
+    throw new Error('Repository changed.');
+  const tree = await gitRead(canonicalLocation, ['ls-tree', '-rlz', headSha]);
+  const blobs = tree.split('\0').flatMap((row) => {
+    const match = /^100(?:644|755) blob ([0-9a-f]{40}) +([0-9]+)\t(.+)$/.exec(
+      row,
+    );
+    return match
+      ? [{ sha: match[1]!, size: Number(match[2]), path: match[3]! }]
+      : [];
+  });
+  const files = await briefExcerpts(blobs, (sha) =>
+    gitRead(canonicalLocation, ['cat-file', 'blob', sha]),
+  );
+  return { headSha, files };
 }

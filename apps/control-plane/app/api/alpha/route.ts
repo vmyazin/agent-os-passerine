@@ -18,7 +18,11 @@ import {
 import { handleApi } from '../../../src/http/api';
 import { requireSessionAuthentication } from '../../../src/http/authenticated';
 import { repositoryFromEnv } from '../../../src/persistence/repository-factory';
-import { controlPlaneService } from '../../../src/application/runtime';
+import { extractRepositoryBrief } from '../../../src/application/repository-brief';
+import {
+  controlPlaneService,
+  readBriefSource,
+} from '../../../src/application/runtime';
 import {
   alphaChange,
   alphaConflict,
@@ -67,6 +71,17 @@ const body = z.discriminatedUnion('action', [
     ...base,
     action: z.literal('fresh'),
     brief: z.string().trim().min(1).max(4000),
+  }),
+  z.strictObject({
+    ...base,
+    action: z.literal('extract'),
+    branch: z.string().min(1).max(255),
+    expectedSha: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .optional(),
+    modelId: z.string().min(1).max(255),
+    billing: z.enum(['subscription', 'metered']),
   }),
   z.strictObject({
     ...base,
@@ -214,6 +229,15 @@ export function POST(request: Request) {
           break;
         case 'fresh':
           await freshAlpha(repo, id, input);
+          break;
+        case 'extract':
+          await extractRepositoryBrief(
+            repo,
+            id,
+            input,
+            await service.getRunModelSettings(),
+            readBriefSource,
+          );
           break;
         case 'save':
           await saveBrief(repo, id, input);

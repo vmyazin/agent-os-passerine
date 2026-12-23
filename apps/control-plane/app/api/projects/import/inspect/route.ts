@@ -1,3 +1,4 @@
+import { briefAgents } from '../../../../../src/application/repository-brief';
 import { controlPlaneService } from '../../../../../src/application/runtime';
 import { handleApi } from '../../../../../src/http/api';
 import { requireApiAuthentication } from '../../../../../src/http/authenticated';
@@ -7,25 +8,36 @@ import {
 } from '../../../../../src/http/contracts';
 
 export function POST(request: Request): Promise<Response> {
+  let browser = false;
   return handleApi(
     request,
     {
-      authorize: () => requireApiAuthentication(request),
+      authorize: () => {
+        browser = requireApiAuthentication(request).kind === 'session';
+      },
       body: projectSourceImportInputSchema,
       output: projectSourceInspectionSchema,
     },
     async (body) => {
-      if (body.kind === 'github')
-        return controlPlaneService().inspectProjectSource(body);
-      return controlPlaneService().inspectProjectSource(
-        body.defaultBranch === undefined
-          ? { kind: 'local', localPath: body.localPath }
+      const service = controlPlaneService();
+      const inspection = await service.inspectProjectSource(
+        body.kind === 'github'
+          ? body
           : {
               kind: 'local',
               localPath: body.localPath,
-              defaultBranch: body.defaultBranch,
+              ...(body.defaultBranch !== undefined
+                ? { defaultBranch: body.defaultBranch }
+                : {}),
             },
       );
+      if (!browser) return inspection;
+      // Connection discovery must never prevent a plain import.
+      const agents = await service
+        .getRunModelSettings()
+        .then((models) => briefAgents(models))
+        .catch(() => []);
+      return { ...inspection, briefAgents: agents };
     },
   );
 }

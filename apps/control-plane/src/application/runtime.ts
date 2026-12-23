@@ -15,6 +15,7 @@ import {
   createLocalDirectFeatureWorkflowFromEnv,
   createLocalSourceSnapshotIngestor,
   inspectLocalProjectSource,
+  readLocalBrief,
   listLocalProjectCommits,
   createNeonWorkflowCheckpointStore,
   createRepositoryRuntimeHandleVault,
@@ -80,6 +81,15 @@ function githubProjectSourceReaderFromEnv(): GitHubProjectSourceReader {
       : {}),
   });
   return githubProjectSources;
+}
+
+export async function readBriefSource(
+  source: ProjectSource,
+  expectedSha?: string,
+) {
+  return source.kind === 'local'
+    ? readLocalBrief(source, expectedSha)
+    : githubProjectSourceReaderFromEnv().readBrief(source, expectedSha);
 }
 
 export function projectSourceGatewayFromEnv(): ProjectSourceGateway {

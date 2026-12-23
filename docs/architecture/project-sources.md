@@ -68,6 +68,16 @@ Commit retrieval is deliberately non-critical. A provider failure renders an
 inline unavailable/retry state; it must not fail project detail, discard already
 loaded rows, or imply that the source disappeared.
 
+## Optional repository brief
+
+After inspection, choose an agent and **Import and draft brief** to authorize one request. The selector prefers a connected subscription and respects the global default. Select a metered agent explicitly to use paid tokens. **Write my own** keeps the import independent of any model. The import API and CLI never start inference.
+
+The importing tab consumes the choice once when the project opens. The session-only `extract` action in `/api/alpha` checks the agent, billing, branch, and project revision. It reads the registered source and checks the inspected commit if the branch was unchanged. A branch override or manual retry uses the current head of that branch. Local Git reads regular blobs by object ID. GitHub reads the commit tree and blobs using a reader token scoped to the registered repository ID.
+
+`packages/adapters/src/repository-brief.ts` selects up to eight committed files of at most 128 KiB each, prioritizing product documentation and application entry points. The agent receives relative paths and up to 3,000 characters per file. Hidden paths, symlinks, binaries, and common secret patterns are excluded. Filtering cannot detect every secret. Use this only for repositories approved for sharing with the selected provider. Very large trees may exceed reader limits.
+
+The request receipt prevents duplicate calls on replay. The saved draft records the agent, commit and file paths without storing excerpts or granting execution access. Existing briefs remain intact. If drafting fails, choose **Draft from repository** in an empty brief to send a new request, or type the brief manually.
+
 ## Future slices (not authorized by source import)
 
 1. Task-runtime binding: create a trusted checkout/snapshot boundary for imported

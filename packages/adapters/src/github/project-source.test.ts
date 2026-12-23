@@ -206,3 +206,55 @@ describe('GitHub project sources', () => {
     });
   });
 });
+
+it('uses the registered GitHub identity, commit tree and regular blobs for a brief', async () => {
+  const headSha = 'a'.repeat(40),
+    treeSha = 'b'.repeat(40),
+    sha = 'c'.repeat(40);
+  const at = isoTimestamp('2026-12-22T00:00:00.000Z');
+  const source = {
+    kind: 'github' as const,
+    defaultBranch: 'main',
+    repositoryUrl: 'https://github.com/acme/demo',
+    owner: 'acme',
+    name: 'demo',
+    readerInstallationId: 77,
+    repositoryId: 123,
+    sourceKey: 'github:acme/demo',
+    projectId: persistenceId('project', 'test'),
+    createdAt: at,
+    updatedAt: at,
+  };
+  const fetch = vi.fn(async (url: string | URL | Request) => {
+    const path = String(url).split('/repos/acme/demo')[1];
+    if (path === '/commits/main')
+      return json({ sha: headSha, commit: { tree: { sha: treeSha } } });
+    if (path === '/git/trees/' + treeSha + '?recursive=1')
+      return json({
+        tree: [
+          { mode: '100644', type: 'blob', path: 'README.md', size: 5, sha },
+          { mode: '120000', type: 'blob', path: 'index.js', size: 5, sha },
+        ],
+      });
+    if (path === '/git/blobs/' + sha)
+      return json({
+        sha,
+        encoding: 'base64',
+        content: Buffer.from('Hello').toString('base64'),
+      });
+    throw new Error('unexpected path');
+  });
+  const reader = createGitHubProjectSourceReaderForTest({
+    readerAuth: async () => installationToken(),
+    fetch,
+  });
+  await expect(
+    reader.readBrief({ ...source, repositoryId: 124 }),
+  ).rejects.toMatchObject({ code: 'repository_mismatch' });
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(reader.readBrief(source, headSha)).resolves.toEqual({
+    headSha,
+    files: [{ path: 'README.md', text: 'Hello' }],
+  });
+  expect(fetch).toHaveBeenCalledTimes(3);
+});

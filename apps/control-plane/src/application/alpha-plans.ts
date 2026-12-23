@@ -155,6 +155,7 @@ export function emptyAlpha(brief: string): AlphaDraft {
   return {
     status: 'draft',
     discovery: null,
+    briefOrigin: null,
     brief,
     answers: [],
     question: null,

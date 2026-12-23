@@ -224,6 +224,15 @@ export const alphaRecordSchema = z.strictObject({
   ]),
   discovery: alphaDiscoverySchema.nullable().default(null),
   brief: z.string().min(1).max(4000),
+  // Attribution only. The imported revision is never a verified execution source.
+  briefOrigin: z
+    .strictObject({
+      sha,
+      paths: z.array(z.string().min(1).max(220)).min(1).max(8),
+      modelId: z.string().min(1),
+    })
+    .nullable()
+    .default(null),
   answers: z.array(z.strictObject({ question: text, answer: text })),
   question: savedQuestionSchema.nullable(),
   plan: alphaPlanSchema.nullable(),

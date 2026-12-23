@@ -479,6 +479,15 @@ export const projectSourceInspectionSchema = z
     defaultBranch: z.string().min(1).max(255),
     headSha: z.string().regex(/^[0-9a-f]{40}$/),
     publisherReady: z.boolean().optional(),
+    briefAgents: z
+      .array(
+        z.strictObject({
+          label: z.string(),
+          modelId: z.string(),
+          billing: z.enum(['subscription', 'metered']),
+        }),
+      )
+      .optional(),
   })
   .strict();
 

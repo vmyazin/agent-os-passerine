@@ -179,6 +179,7 @@ export default async function ProjectDetailPage({
           missing: localExecutionReadiness(process.env)
             .missingExecutorRequirements,
         }}
+        importedBranch={project.source?.defaultBranch}
         openBrief={(await searchParams).plan === '1'}
         canRunApp={isRunPreviewAvailable()}
         feature={{

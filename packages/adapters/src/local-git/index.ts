@@ -20,6 +20,7 @@ export {
 } from './initialize.js';
 export {
   inspectLocalProjectSource,
+  readLocalBrief,
   listLocalProjectCommits,
   LocalProjectSourceError,
 } from './project-source.js';

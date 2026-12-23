@@ -69,6 +69,7 @@ export function PlanningConversation({
   saveAnswer,
   generate,
   discard,
+  extract,
 }: {
   record: AlphaRecord | null;
   planning: PlanningOptions;
@@ -85,6 +86,7 @@ export function PlanningConversation({
   saveAnswer: (answer: string) => void;
   generate: (turn?: PlanningTurn) => void;
   discard: ReactNode;
+  extract?: (() => void) | undefined;
 }) {
   const [feedback, setFeedback] = useState('');
   const [decision, setDecision] = useState<number>();
@@ -293,11 +295,24 @@ export function PlanningConversation({
           Edit brief
         </Button>
       )}
+      {record?.briefOrigin && !resumed && !changed && (
+        <details className="proposal-context">
+          <summary>
+            Drafted by {plannerLabel.split(' · ')[0]} from{' '}
+            {record.briefOrigin.paths.length}{' '}
+            {record.briefOrigin.paths.length === 1 ? 'file' : 'files'} at{' '}
+            {record.briefOrigin.sha.slice(0, 10)}
+          </summary>
+          {record.briefOrigin.paths.map((path) => (
+            <code key={path}>{path}</code>
+          ))}
+        </details>
+      )}
       {(!resumed || editing) && (
         <label>
           Project brief
           <textarea
-            rows={4}
+            rows={record?.briefOrigin ? 9 : 4}
             maxLength={4000}
             value={brief}
             onChange={(e) => setBrief(e.target.value)}
@@ -305,7 +320,23 @@ export function PlanningConversation({
           />
         </label>
       )}
-      {disclosure}
+      {extract && agent ? (
+        <div className="proposal-context">
+          {picker}
+          <p>
+            Send excerpts of committed docs and code to {agent.name} for an
+            editable brief.{' '}
+            {agent.request.billing === 'metered'
+              ? 'One API request, billed by token.'
+              : 'Uses one subscription request.'}
+          </p>
+          <Button disabled={!ready} variant="secondary" onClick={extract}>
+            Draft from repository
+          </Button>
+        </div>
+      ) : (
+        disclosure
+      )}
       <div className="project-actions">
         <Button
           disabled={!ready || !brief.trim() || !agent?.available}

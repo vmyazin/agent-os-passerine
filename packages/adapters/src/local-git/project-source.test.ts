@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, realpath, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,6 +8,7 @@ import { isoTimestamp, persistenceId } from '@agentos/core';
 import { describe, expect, it } from 'vitest';
 
 import {
+  readLocalBrief,
   inspectLocalProjectSource,
   listLocalProjectCommits,
 } from './project-source.js';
@@ -133,4 +134,41 @@ describe('local project sources', () => {
       listLocalProjectCommits(source, 'x'.repeat(2_049)),
     ).rejects.toMatchObject({ code: 'invalid_cursor' });
   });
+});
+
+it('extracts only committed regular documentation and code on the imported branch', async () => {
+  const path = await realpath(await repository());
+  await writeFile(join(path, 'README.md'), 'Original brief');
+  await writeFile(join(path, 'main.py'), 'print("Hello")');
+  await writeFile(join(path, 'credentials.py'), 'do not send');
+  await writeFile(join(path, 'server.ts'), 'const apiKey = "private-value"');
+  await writeFile(join(path, 'index.html'), 'binary\0data');
+  await symlink('/etc/passwd', join(path, 'link.js'));
+  await git(path, 'add', '.');
+  await git(path, 'commit', '-m', 'Add context');
+  const sha = await git(path, 'rev-parse', 'HEAD');
+  await git(path, 'checkout', '-b', 'other');
+  await writeFile(join(path, 'README.md'), 'Other branch');
+  await git(path, 'commit', '-am', 'Other branch');
+  await writeFile(join(path, 'main.py'), 'working tree');
+  const at = isoTimestamp('2026-12-22T00:00:00.000Z');
+  const source = {
+    kind: 'local' as const,
+    defaultBranch: 'main',
+    localPath: path,
+    sourceKey: 'local:' + path,
+    projectId: persistenceId('project', 'test'),
+    createdAt: at,
+    updatedAt: at,
+  };
+  await expect(readLocalBrief(source, sha)).resolves.toEqual({
+    headSha: sha,
+    files: [
+      { path: 'README.md', text: 'Original brief' },
+      { path: 'main.py', text: 'print("Hello")' },
+    ],
+  });
+  await expect(readLocalBrief(source, 'f'.repeat(40))).rejects.toThrow(
+    'changed',
+  );
 });

@@ -2830,8 +2830,7 @@ button.dialog-close {
   background: var(--surface-inset);
 }
 
-.radio-card > span,
-.import-inspection {
+.radio-card > span {
   display: grid;
   gap: 0.3rem;
 }
@@ -2861,12 +2860,19 @@ button.dialog-close {
   content: '';
 }
 
-.import-inspection {
-  border: 1px solid var(--status-success-line);
-  border-radius: 0.7rem;
-  background: var(--status-success-surface);
-  padding: 1rem;
-  overflow-wrap: anywhere;
+.import-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.import-options label {
+  min-width: 0;
+  flex: 1 1 9rem;
+}
+
+.import-options label + label {
+  flex: 2 1 16rem;
 }
 
 .repository-path-control {

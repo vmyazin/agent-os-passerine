@@ -10,16 +10,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from './dialog';
+import type { briefAgents } from '../application/repository-brief';
 import { RadioGroup } from './radio-group';
 import { Button } from './button';
 
 interface Inspection {
   readonly kind: 'github' | 'local';
   readonly canonicalLocation: string;
-  readonly suggestedName: string;
   readonly defaultBranch: string;
   readonly headSha: string;
-  readonly publisherReady?: boolean;
+  readonly briefAgents: ReturnType<typeof briefAgents>;
 }
 
 async function apiError(response: Response, fallback: string): Promise<string> {
@@ -44,6 +44,8 @@ export function ImportProjectDialog({
   const [kind, setKind] = useState<'github' | 'local'>('github');
   const [location, setLocation] = useState('');
   const [inspection, setInspection] = useState<Inspection>();
+  const [modelId, setModelId] = useState('');
+  const agent = inspection?.briefAgents.find((a) => a.modelId === modelId);
   const [defaultBranch, setDefaultBranch] = useState('');
   const [pending, setPending] = useState<'choose' | 'inspect' | 'import'>();
   const [message, setMessage] = useState('');
@@ -79,7 +81,12 @@ export function ImportProjectDialog({
         return;
       }
       const result = (await response.json()) as Inspection;
+      setLocation(result.canonicalLocation);
       setInspection(result);
+      setModelId(
+        result.briefAgents.find((a) => a.billing === 'subscription')?.modelId ??
+          '',
+      );
       setDefaultBranch(result.defaultBranch);
     } catch {
       setMessage('Could not inspect this repository.');
@@ -156,7 +163,31 @@ export function ImportProjectDialog({
         setMessage('The imported project response was incomplete.');
         return;
       }
-      window.location.assign(`/projects/${result.project.id}`);
+      const id = result.project.id;
+      if (agent) {
+        // A project link alone must never initiate a paid request. Only this
+        // tab carries the named choice, and the project consumes it once.
+        try {
+          sessionStorage.setItem(
+            'import-brief:' + id,
+            JSON.stringify({
+              key: crypto.randomUUID(),
+              modelId: agent.modelId,
+              billing: agent.billing,
+              branch: defaultBranch.trim(),
+              ...(defaultBranch.trim() === inspection.defaultBranch
+                ? { expectedSha: inspection.headSha }
+                : {}),
+              expires: Date.now() + 120000,
+            }),
+          );
+        } catch {
+          // The project still opens with manual drafting if storage is blocked.
+        }
+      }
+      window.location.assign(
+        '/projects/' + encodeURIComponent(id) + (agent ? '?plan=1#alpha' : ''),
+      );
     } catch {
       setMessage('Could not import this repository.');
     } finally {
@@ -164,6 +195,8 @@ export function ImportProjectDialog({
     }
   };
 
+  const disabled =
+    pending !== undefined || (kind === 'local' && !defaultBranch.trim());
   return (
     <Dialog onOpenChange={setOpen} open={open}>
       <DialogTrigger asChild>
@@ -174,8 +207,7 @@ export function ImportProjectDialog({
           <div>
             <DialogTitle>Import an existing project</DialogTitle>
             <DialogDescription id="import-project-description">
-              Inspect a repository before adding it. Importing lets Passerine
-              read the repository. No scripts run.
+              Inspect a repository before adding it. No project scripts run.
             </DialogDescription>
           </div>
           <DialogClose
@@ -186,6 +218,7 @@ export function ImportProjectDialog({
           </DialogClose>
         </div>
         <RadioGroup
+          disabled={pending !== undefined}
           label="Repository source"
           onValueChange={changeKind}
           options={[
@@ -205,7 +238,8 @@ export function ImportProjectDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void inspect();
+            if (inspection) void importProject();
+            else void inspect();
           }}
         >
           <div className="form-field">
@@ -220,6 +254,7 @@ export function ImportProjectDialog({
               }
             >
               <input
+                readOnly={pending !== undefined}
                 autoComplete="off"
                 id={locationInputId}
                 onChange={(event) => {
@@ -247,47 +282,72 @@ export function ImportProjectDialog({
               ) : null}
             </div>
           </div>
-          <Button
-            disabled={pending !== undefined || location.trim() === ''}
-            type="submit"
-          >
-            {pending === 'inspect' ? 'Inspecting…' : 'Inspect repository'}
-          </Button>
-        </form>
-        {inspection === undefined ? null : (
-          <section aria-label="Inspection result" className="import-inspection">
-            <strong>Repository found</strong>
-            <span>{inspection.canonicalLocation}</span>
-            <span>
-              Head <code>{inspection.headSha.slice(0, 12)}</code>
-            </span>
-            {kind === 'local' ? (
-              <label>
-                Default branch
-                <input
-                  onChange={(event) => setDefaultBranch(event.target.value)}
-                  value={defaultBranch}
-                />
-              </label>
-            ) : (
-              <span>
-                Default branch <strong>{inspection.defaultBranch}</strong> ·{' '}
-                {inspection.publisherReady === true
-                  ? 'publishing access ready'
-                  : 'publishing access not installed'}
-              </span>
-            )}
+          {inspection ? (
+            <>
+              <div className="import-options">
+                <label>
+                  Default branch
+                  <input
+                    readOnly={kind === 'github'}
+                    disabled={pending !== undefined}
+                    onChange={(event) => setDefaultBranch(event.target.value)}
+                    value={defaultBranch}
+                  />
+                </label>
+                {inspection.briefAgents.length > 0 && (
+                  <label>
+                    Project brief
+                    <select
+                      disabled={pending !== undefined}
+                      value={modelId}
+                      onChange={(event) => setModelId(event.target.value)}
+                    >
+                      <option value="">Write my own</option>
+                      {inspection.briefAgents.map((a) => (
+                        <option value={a.modelId} key={a.modelId}>
+                          {a.label}
+                          {a.billing === 'metered' ? ' · Metered API' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              <div className="proposal-context" aria-live="polite">
+                {agent ? (
+                  <p>
+                    {agent.label.split(' · ')[0]} will draft an editable brief
+                    from excerpts of committed docs and code.{' '}
+                    {agent.billing === 'metered'
+                      ? 'One API request, billed by token.'
+                      : 'Uses one subscription request.'}
+                  </p>
+                ) : (
+                  !inspection.briefAgents.length && (
+                    <p>
+                      Connect an agent in Settings to draft a brief from this
+                      repository.
+                    </p>
+                  )
+                )}
+              </div>
+              <Button disabled={disabled} type="submit">
+                {pending === 'import'
+                  ? 'Importing…'
+                  : agent
+                    ? 'Import and draft brief'
+                    : 'Import and open project'}
+              </Button>
+            </>
+          ) : (
             <Button
-              disabled={
-                pending !== undefined ||
-                (kind === 'local' && defaultBranch.trim() === '')
-              }
-              onClick={() => void importProject()}
+              disabled={pending !== undefined || location.trim() === ''}
+              type="submit"
             >
-              {pending === 'import' ? 'Importing…' : 'Import and open project'}
+              {pending === 'inspect' ? 'Inspecting…' : 'Inspect repository'}
             </Button>
-          </section>
-        )}
+          )}
+        </form>
         {message === '' ? null : (
           <p aria-live="polite" className="notice error">
             {message}

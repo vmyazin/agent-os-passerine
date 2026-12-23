@@ -199,8 +199,13 @@ test('operator can keyboard-import a local project and browse commits', async ({
   await expect(local).toBeChecked();
   await page.getByLabel('Repository path', { exact: true }).fill(repository);
   await page.getByRole('button', { name: 'Inspect repository' }).click();
-  await expect(page.getByText('Repository found')).toBeVisible();
   await expect(page.getByLabel('Default branch')).toHaveValue('main');
+  await expect(dialog.getByText('Repository found')).toHaveCount(0);
+  await expect(
+    dialog.getByRole('button', { name: 'Inspect repository' }),
+  ).toHaveCount(0);
+  const brief = dialog.getByRole('combobox', { name: 'Project brief' });
+  if (await brief.isVisible()) await brief.selectOption('');
   await page.getByRole('button', { name: 'Import and open project' }).click();
 
   await expect(page).toHaveURL(/\/projects\/project_/);
