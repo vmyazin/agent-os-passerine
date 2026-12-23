@@ -144,7 +144,12 @@ const demoPlan = parseAlphaPlan(
   3,
 );
 
-async function proposal(plan = demoPlan, dailyMicrodollars = 10) {
+async function proposal(
+  plan = demoPlan,
+  dailyMicrodollars = 10,
+  tasksPerDay = 10,
+) {
+  const subscription = { ...source.subscription, tasksPerDay };
   const { repo, id } = await fixture();
   const service = new ControlPlaneService(
     repo,
@@ -162,7 +167,7 @@ async function proposal(plan = demoPlan, dailyMicrodollars = 10) {
       status: 'proposal',
       proposalId: nextId,
       plan,
-      source: { ...source, dailyMicrodollars },
+      source: { ...source, dailyMicrodollars, subscription },
       expiresAt: new Date(Date.now() + 100000).toISOString(),
       totalMicrodollars: Math.min(dailyMicrodollars, plan.tasks.length),
     }),
@@ -171,6 +176,7 @@ async function proposal(plan = demoPlan, dailyMicrodollars = 10) {
   const approve = () =>
     approveAlpha(repo, service, id, input, async () => ({
       ...source,
+      subscription,
       dailyMicrodollars,
     }));
   return { repo, id, service, approve, record };
@@ -458,6 +464,78 @@ it('starts a separate brief only after withdrawal, without inheriting scope or c
     backlogId: null,
   });
   expect(
-    await repo.getBacklog(alphaBacklogId(previous.approvedId!)),
+    await repo.getBacklog(
+      persistenceId('backlog', alphaBacklogId(previous.approvedId!)),
+    ),
   ).toMatchObject({ status: 'paused' });
+});
+
+import {
+  claimSubscriptionTask,
+  remainingSubscriptionTasks,
+  reserveSubscriptionTasks,
+} from '@agentos/core';
+it.each([1, 2])(
+  'refuses two tasks with only one slot left of %i',
+  async (tasksPerDay) => {
+    const { repo, id, approve } = await proposal(demoPlan, 10, tasksPerDay);
+    if (tasksPerDay === 2)
+      await claimSubscriptionTask(repo, id, {
+        taskId: 'other',
+        attempt: 'other',
+        now: new Date().toISOString(),
+        limits: { ...source.subscription, tasksPerDay },
+      });
+    await expect(approve()).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('1 remaining'),
+    });
+    expect((await readAlpha(repo, id))?.status).toBe('proposal');
+    expect(await repo.listBacklogs(id, { limit: 10 })).toHaveLength(0);
+  },
+);
+it('holds remaining tasks atomically and releases only unstarted slots after withdrawal', async () => {
+  const { repo, id, approve } = await proposal(demoPlan, 10, 2);
+  await approve();
+  const active = (await readAlpha(repo, id))!;
+  const tasks = (
+    await repo.listBacklogItems(
+      persistenceId('backlog', alphaBacklogId(active.approvedId!)),
+      { limit: 10 },
+    )
+  ).map((t) => 'item:' + t.id);
+  const now = new Date().toISOString(),
+    limits = { ...source.subscription, tasksPerDay: 2 };
+  expect(await reserveSubscriptionTasks(repo, id, tasks, limits, now)).toBe(
+    true,
+  );
+  const claim = (taskId: string) =>
+    claimSubscriptionTask(repo, id, { taskId, attempt: taskId, now, limits });
+  expect(await claim('other')).toBe('daily_limit');
+  expect(await claim(tasks[0]!)).toBe('admitted');
+  await pauseAlpha(repo, id, { revision: active.revision, key: 'pause' });
+  expect(await remainingSubscriptionTasks(repo, id, limits, now)).toBe(1);
+  expect(await claim('other')).toBe('admitted');
+  expect(await claim(tasks[1]!)).toBe('daily_limit');
+});
+
+it('leaves every attempt untouched when another run wins capacity at dispatch', async () => {
+  const { repo, id, service, approve } = await proposal(demoPlan, 10, 2);
+  const queue = (await approve())!;
+  await claimSubscriptionTask(repo, id, {
+    taskId: 'other',
+    attempt: 'other',
+    now: new Date().toISOString(),
+    limits: { ...source.subscription, tasksPerDay: 2 },
+  });
+  await service.advanceBacklogs(id, queue);
+  const key = persistenceId('backlog', queue);
+  expect(await repo.getBacklog(key)).toMatchObject({
+    status: 'paused',
+    pausedReason: 'subscription_capacity',
+  });
+  for (const item of await repo.listBacklogItems(key, { limit: 10 })) {
+    expect(item.status).toBe('pending');
+    expect(item.attempts ?? []).toEqual([]);
+  }
 });

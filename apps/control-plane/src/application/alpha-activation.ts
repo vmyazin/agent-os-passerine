@@ -6,6 +6,8 @@ import {
   delegationKey,
   isoTimestamp,
   parseAlphaPlan,
+  remainingSubscriptionTasks,
+  releaseSubscriptionHolds,
   persistenceId,
   type AlphaRecord,
   type AlphaSource,
@@ -48,6 +50,15 @@ export async function approveAlpha(
           'Source, worker or decisions changed. Generate an updated proposal.',
         );
       parseAlphaPlan(current.plan, source.available);
+      const remaining = await remainingSubscriptionTasks(
+        repo,
+        id,
+        source.subscription,
+      );
+      if (current.plan.tasks.length > remaining)
+        alphaConflict(
+          `This plan needs ${current.plan.tasks.length} tasks with ${remaining} remaining today. Narrow the draft or refresh after midnight UTC before approval expires.`,
+        );
       return {
         ...current,
         status: 'activating',
@@ -220,4 +231,14 @@ export async function settlePause(
       pausedReason: 'owner_paused',
       updatedAt: isoTimestamp(new Date().toISOString()),
     });
+
+  if (queue?.projectId === id) {
+    const tasks = await repo.listBacklogItems(key, { limit: 100 });
+    await releaseSubscriptionHolds(
+      repo,
+      id,
+      tasks.map((t) => 'item:' + t.id),
+      new Date().toISOString(),
+    );
+  }
 }

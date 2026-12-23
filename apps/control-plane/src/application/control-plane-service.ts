@@ -72,6 +72,8 @@ import {
   alphaBacklogId,
   isAlphaBacklog,
   alphaCurrentKey,
+  alphaRecordSchema,
+  reserveSubscriptionTasks,
   delegatedTask,
   asObject,
   isValidTimeZone,
@@ -2829,15 +2831,16 @@ export class ControlPlaneService {
     for (const backlog of backlogs) {
       if (!backlog || backlog.projectId !== project) continue;
       if (backlog.status === 'completed') continue;
+      let alpha;
       if (isAlphaBacklog(backlog.id) && backlog.status === 'active') {
-        const alpha = asObject(
+        alpha = alphaRecordSchema.safeParse(
           (
             await this.repository.getProjectDocument(
               backlog.projectId,
               alphaCurrentKey,
             )
           )?.data,
-        );
+        ).data;
         if (alpha?.backlogId !== backlog.id || alpha.status !== 'running')
           continue;
       }
@@ -2920,6 +2923,39 @@ export class ControlPlaneService {
             : { status: 'completed' }),
         });
         continue;
+      }
+      // Reserve the remaining scope in one daily ledger write. A concurrent
+      // run or UTC rollover must not turn a capacity conflict into an attempt.
+      if (alpha?.source) {
+        const now = this.clock();
+        const expired =
+          !alpha.expiresAt || Date.parse(alpha.expiresAt) <= Date.parse(now);
+        if (
+          expired ||
+          !(await reserveSubscriptionTasks(
+            this.repository,
+            project,
+            settled
+              .filter(
+                (t) => t.status === 'pending' || t.id === decision.item.id,
+              )
+              .map((t) => 'item:' + t.id),
+            alpha.source.subscription,
+            now,
+          ))
+        ) {
+          await this.repository.commitBacklog({
+            id: backlog.id,
+            revision,
+            changes,
+            updatedAt: now,
+            status: 'paused',
+            pausedReason: expired
+              ? 'delegation_changed'
+              : 'subscription_capacity',
+          });
+          continue;
+        }
       }
       // Claim before creating a run. An interrupted claim can be replayed
       // with the same run ID. Give the original dispatcher time to attach.

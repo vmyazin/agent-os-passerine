@@ -219,13 +219,16 @@ export async function verifyAlpha(
         ...current,
         status: 'paused',
         message:
-          queue.pausedReason === 'chain_too_deep'
-            ? 'Merge the last delivery locally before requesting a new plan.'
-            : queue.pausedReason === 'delegation_changed'
-              ? 'The grant changed or expired. Review the completed work and request a fresh plan.'
-              : 'Delivery paused. Review the last task and request a scope change to authorize another attempt.',
+          queue.pausedReason === 'subscription_capacity'
+            ? 'Daily capacity changed. No new attempt started. Request a smaller scope or replan after midnight UTC.'
+            : queue.pausedReason === 'chain_too_deep'
+              ? 'Merge the last delivery locally before requesting a new plan.'
+              : queue.pausedReason === 'delegation_changed'
+                ? 'The grant changed or expired. Review the completed work and request a fresh plan.'
+                : 'Delivery paused. Review the last task and request a scope change to authorize another attempt.',
       }),
     );
+    await settlePause(repo, id, current);
     return;
   }
   if (queue.status !== 'completed') return;

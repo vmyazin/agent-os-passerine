@@ -115,6 +115,7 @@ const pendingActions = {
   decline: ['Restoring the previous plan', 'Declining the proposed change.', 1],
 } as const;
 export function AlphaPanel({
+  remaining,
   progress,
   projectId,
   record,
@@ -124,6 +125,7 @@ export function AlphaPanel({
   available,
   timeZone,
 }: {
+  remaining: number | null;
   projectId: string;
   progress: AlphaProgressState | null;
   record: AlphaRecord | null;
@@ -195,6 +197,12 @@ export function AlphaPanel({
     }
   }
   const status = current?.status;
+  const required = current?.plan?.tasks.length ?? 0;
+  const insufficient = remaining !== null && required > remaining;
+  const expired =
+    current?.expiresAt && ready
+      ? Date.parse(current.expiresAt) <= Date.now()
+      : false;
   const editable =
     !status || ['draft', 'question', 'proposal'].includes(status);
   const question = status === 'question' ? current?.question : null;
@@ -431,8 +439,26 @@ export function AlphaPanel({
               permissions or a failed attempt will stop automatic work. Merging
               stays with you.
             </p>
+            <p>
+              <strong>
+                {required} tasks planned · {remaining} remaining today
+              </strong>{' '}
+              · Resets at midnight UTC
+            </p>
+            {expired ? (
+              <p role="alert">
+                Approval expired. Return to draft and generate a new proposal.
+              </p>
+            ) : insufficient ? (
+              <p role="alert">
+                Return to draft to narrow the scope.
+                {required <= (current.source?.subscription.tasksPerDay ?? 0)
+                  ? ' You can also refresh after midnight UTC if the proposal is still valid.'
+                  : ''}
+              </p>
+            ) : null}
             <Button
-              disabled={!available}
+              disabled={!available || insufficient || expired}
               onClick={() =>
                 send('approve', { proposalId: current.proposalId })
               }

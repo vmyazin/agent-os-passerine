@@ -585,6 +585,23 @@ export async function alphaBrowser({ root, env, repo }) {
       .click();
     await action('Save answer');
     await generate();
+    await page.getByText('2 tasks planned · 8 remaining today').waitFor();
+    const day = 'subscription:day:' + new Date().toISOString().slice(0, 10);
+    const occupied = await repo.saveProjectDocument(
+      bad,
+      day,
+      0,
+      Array.from({ length: 7 }, (_, i) => 'hold:item:competing-' + i),
+    );
+    assert.ok(occupied);
+    await button('Approve and start').click();
+    await page.getByRole('alert').filter({ hasText: '1 remaining' }).waitFor();
+    assert.equal((await repo.listBacklogs(bad)).length, 0);
+    await page.reload();
+    await page.getByText('2 tasks planned · 1 remaining today').waitFor();
+    assert.ok(await button('Approve and start').isDisabled());
+    assert.ok(await repo.saveProjectDocument(bad, day, 1, []));
+    await page.reload();
     await action('Approve and start');
     const broken = await advance(bad, 'failed');
     const checks = (
