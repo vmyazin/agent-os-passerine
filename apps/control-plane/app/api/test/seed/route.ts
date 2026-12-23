@@ -2,6 +2,11 @@ import {
   demoEnabled,
   reviewSample,
 } from '../../../../src/local-system/review-sample';
+import {
+  alphaChange,
+  emptyAlpha,
+  readAlpha,
+} from '../../../../src/application/alpha-plans';
 import { NextResponse } from 'next/server';
 import { isoTimestamp, persistenceId } from '@agentos/core';
 
@@ -353,13 +358,63 @@ export async function POST(request: Request): Promise<Response> {
         });
     }
   }
+  if (
+    demoEnabled() &&
+    new URL(request.url).searchParams.get('question') === '1'
+  ) {
+    const previous = await readAlpha(repository, projectId);
+    if (!previous || previous.status === 'discarded')
+      await alphaChange(
+        repository,
+        projectId,
+        'sample',
+        {
+          revision: previous?.revision ?? 0,
+          key: 'question-' + (previous?.revision ?? 0),
+        },
+        () => ({
+          ...emptyAlpha(
+            'Make a quick puzzle game with a different combination of rules each round.',
+          ),
+          status: 'question',
+          answers: [
+            { question: 'What wins the round?', answer: 'Reach 100 points.' },
+          ],
+          question: {
+            question: 'How should players earn 100 points?',
+            impact:
+              'The scoring rule sets the pace of each round and shapes which moves players can make.',
+            options: [
+              {
+                title: 'Clear groups of tiles',
+                answer:
+                  'Tap matching tiles to clear them. Larger groups earn more points.',
+              },
+              {
+                title: 'Build a path',
+                answer:
+                  'Connect tiles from edge to edge and earn a bonus for every bend.',
+              },
+              {
+                title: 'Race the clock',
+                answer:
+                  'Catch moving targets before they disappear and chain hits for extra points.',
+              },
+            ],
+          },
+        }),
+      );
+  }
   const messageId = persistenceId('inboxMessage', 'e2e-message');
   if (!(await repository.getInboxMessage(messageId)))
     await repository.createInboxMessage({
       id: messageId,
       runId,
       status: 'pending',
-      body: { question: 'Which deployment window should we use?' },
+      body: {
+        question: 'Which deployment window should we use?',
+        options: ['Tuesday morning', 'Thursday afternoon', 'Saturday evening'],
+      },
       createdAt: at,
     });
   return NextResponse.json({ ok: true });

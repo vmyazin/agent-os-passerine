@@ -72,11 +72,30 @@ const stages = ['Plan', 'Approval', 'Build', 'Checks', 'Review'];
 export function AlphaProgress({
   progress,
   project,
+  stagesOnly = false,
 }: {
+  stagesOnly?: boolean;
   progress: AlphaProgressState;
   project?: { id: string; name: string };
 }) {
   const { active, attention, stage, title, detail, since, runId } = progress;
+  const steps = (
+    <ol className="alpha-stages" aria-label="Delivery stages">
+      {stages.map((name, i) => (
+        <li
+          key={name}
+          data-complete={i < stage}
+          aria-current={i === stage ? 'step' : undefined}
+        >
+          {name}
+        </li>
+      ))}
+    </ol>
+  );
+  if (stagesOnly)
+    return (
+      <div className="alpha-progress alpha-question-progress">{steps}</div>
+    );
   return (
     <div
       className="alpha-progress"
@@ -100,17 +119,7 @@ export function AlphaProgress({
         </div>
         {active && <Elapsed since={since} />}
       </div>
-      <ol className="alpha-stages" aria-label="Delivery stages">
-        {stages.map((name, i) => (
-          <li
-            key={name}
-            data-complete={i < stage}
-            aria-current={i === stage ? 'step' : undefined}
-          >
-            {name}
-          </li>
-        ))}
-      </ol>
+      {steps}
       {(active || attention || runId) && (
         <div className="alpha-next">
           {active ? (

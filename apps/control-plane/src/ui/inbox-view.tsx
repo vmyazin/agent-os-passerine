@@ -223,60 +223,74 @@ function QuestionMessage({
   timeZone: string;
 }) {
   const conversation = createInboxConversation(message);
+  if (message.status === 'pending') {
+    // The first line already appears in the subject above the form.
+    const [question, ...context] = conversation[0]?.lines ?? [];
+    return (
+      <>
+        {context.length > 0 && (
+          <div className="inbox-message-copy">
+            {context.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
+        )}
+        <ReplyForm
+          key={message.id}
+          messageId={message.id}
+          question={question ?? 'Your reply'}
+          options={message.body.options ?? []}
+        />
+      </>
+    );
+  }
   return (
-    <>
-      <div className="inbox-thread">
-        {conversation.map((entry) => (
-          <section
-            aria-label={
-              entry.author === 'operator' ? 'Sent reply' : 'Agent message'
-            }
-            className={`inbox-thread-entry inbox-thread-${entry.author}`}
-            key={`${entry.author}:${entry.at}`}
-          >
-            <header className="inbox-thread-header">
-              <strong>
-                {entry.author === 'operator' ? 'You' : 'Agent OS'}
-              </strong>
-              <span>
-                {entry.author === 'operator' ? (
-                  <span className="inbox-sent-label">Sent</span>
-                ) : null}
-                <time dateTime={entry.at}>
-                  {formatReceived(entry.at, timeZone)}
-                </time>
-              </span>
-            </header>
-            <div className="inbox-message-copy">
-              {entry.lines.length === 0 ? (
-                <p>
-                  {entry.author === 'operator'
-                    ? 'Reply content unavailable.'
-                    : 'The agent requested your input.'}
-                </p>
-              ) : (
-                entry.lines.map((line) => <p key={line}>{line}</p>)
-              )}
-              {entry.author === 'agent' &&
-              message.body.options &&
-              message.body.options.length > 0 ? (
-                <div className="inbox-options">
-                  <h3>Suggested options</h3>
-                  <ul>
-                    {message.body.options.map((option) => (
-                      <li key={option}>{option}</li>
-                    ))}
-                  </ul>
-                </div>
+    <div className="inbox-thread">
+      {conversation.map((entry) => (
+        <section
+          aria-label={
+            entry.author === 'operator' ? 'Sent reply' : 'Agent message'
+          }
+          className={`inbox-thread-entry inbox-thread-${entry.author}`}
+          key={`${entry.author}:${entry.at}`}
+        >
+          <header className="inbox-thread-header">
+            <strong>{entry.author === 'operator' ? 'You' : 'Agent OS'}</strong>
+            <span>
+              {entry.author === 'operator' ? (
+                <span className="inbox-sent-label">Sent</span>
               ) : null}
-            </div>
-          </section>
-        ))}
-      </div>
-      {message.status === 'pending' ? (
-        <ReplyForm messageId={message.id} />
-      ) : null}
-    </>
+              <time dateTime={entry.at}>
+                {formatReceived(entry.at, timeZone)}
+              </time>
+            </span>
+          </header>
+          <div className="inbox-message-copy">
+            {entry.lines.length === 0 ? (
+              <p>
+                {entry.author === 'operator'
+                  ? 'Reply content unavailable.'
+                  : 'The agent requested your input.'}
+              </p>
+            ) : (
+              entry.lines.map((line) => <p key={line}>{line}</p>)
+            )}
+            {entry.author === 'agent' &&
+            message.body.options &&
+            message.body.options.length > 0 ? (
+              <div className="inbox-options">
+                <h3>Suggested options</h3>
+                <ul>
+                  {message.body.options.map((option) => (
+                    <li key={option}>{option}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ))}
+    </div>
   );
 }
 

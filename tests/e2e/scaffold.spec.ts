@@ -350,6 +350,24 @@ test('operator can monitor a waiting run and consume a scoped approval', async (
       name: 'Which deployment window should we use?',
     }),
   ).toBeVisible();
+  const choices = page.getByRole('radiogroup', {
+    name: /Which deployment window/,
+  });
+  await expect(choices.getByRole('radio')).toHaveCount(4);
+  await expect(page.getByRole('button', { name: 'Send reply' })).toBeDisabled();
+  const first = choices.getByRole('radio', {
+    name: /Tuesday morning, recommended/i,
+  });
+  await first.click();
+  await expect(first).toBeChecked();
+  // Radix moves focus asynchronously and selects while the key is down.
+  await page.keyboard.down('ArrowDown');
+  await expect(
+    choices.getByRole('radio', { name: 'Thursday afternoon' }),
+  ).toBeChecked();
+  await page.keyboard.up('ArrowDown');
+  await choices.getByRole('radio', { name: 'Write my own answer' }).click();
+  await expect(page.getByRole('button', { name: 'Send reply' })).toBeDisabled();
   await expect(page.getByLabel('Your reply')).toBeVisible();
   await page.getByLabel('Your reply').fill('Use Tuesday morning.');
   await page.getByRole('button', { name: 'Send reply' }).click();

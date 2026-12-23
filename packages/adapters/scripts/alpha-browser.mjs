@@ -273,7 +273,10 @@ export async function alphaBrowser({ root, env, repo }) {
       unlinkSync(hold);
       await generating;
     }
-    await field('How should tax').waitFor();
+    const choices = page.getByRole('radiogroup', { name: /How should tax/ });
+    await choices.waitFor();
+    assert.equal(await choices.getByRole('radio').count(), 4);
+    assert.equal(await button('Save answer').isDisabled(), true);
     await home.getByText('Codex has a question', { exact: true }).waitFor();
     await home.close();
     await page.goto('about:blank');
@@ -301,9 +304,14 @@ export async function alphaBrowser({ root, env, repo }) {
     await page.getByText('How should tax affect the total?').waitFor();
     await page.goto('/inbox');
     await page.getByText('How should tax affect the total?').click();
-    await field('How should tax').fill(
-      'No tax. Use one currency and session-only data.',
-    );
+    const manual = choices.getByRole('radio', { name: 'Write my own answer' });
+    await manual.click();
+    const custom = 'No tax. Use one currency and session-only data.';
+    await field('Your answer').fill(custom);
+    await choices.getByRole('radio', { name: 'Add a flat rate' }).click();
+    assert.equal(await field('Your answer').count(), 0);
+    await manual.click();
+    assert.equal(await field('Your answer').inputValue(), custom);
     await action('Save answer');
     await generate();
     await button('Approve and start').waitFor();
@@ -514,7 +522,9 @@ export async function alphaBrowser({ root, env, repo }) {
     await button('Create project').click();
     const bad = await configure();
     await draft('Invoice tracker regression case');
-    await field('How should tax').fill('No tax');
+    await choices
+      .getByRole('radio', { name: /Exclude tax, recommended/i })
+      .click();
     await action('Save answer');
     await generate();
     await action('Approve and start');

@@ -60,7 +60,14 @@ it('reserves one call, surfaces one decision and fences stale answers', async ()
   const planner = vi.fn(async () => ({
     result: {
       kind: 'question' as const,
-      question: { question: 'Tax?', impact: 'Totals', suggestion: 'None' },
+      question: {
+        question: 'Tax?',
+        impact: 'Totals',
+        options: [
+          { title: 'Exclude tax', answer: 'Do not add tax.' },
+          { title: 'Include tax', answer: 'Add tax at checkout.' },
+        ],
+      },
     },
     usage: { inputTokens: 10, outputTokens: 1 },
   }));

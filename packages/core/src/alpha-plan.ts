@@ -133,11 +133,36 @@ export const alphaQueueKey = (id: string) => 'alpha:queue:' + id;
 export const alphaBacklogId = (id: string) => 'backlog_alpha_' + id;
 export const isAlphaBacklog = (id: string) => id.startsWith('backlog_alpha_');
 
+// The first option is the recommendation. Only the UI adds free entry.
+const questionOption = z.strictObject({
+  title: z.string().trim().min(1).max(80),
+  answer: text,
+});
+const normalizeOption = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!?]+$/, '');
 export const alphaQuestionSchema = z.strictObject({
   question: text,
-  suggestion: text,
   impact: text,
+  options: z
+    .array(questionOption)
+    .min(2)
+    .max(3)
+    .refine(
+      (options) =>
+        unique(options.map((o) => normalizeOption(o.title))) &&
+        unique(options.map((o) => normalizeOption(o.answer))),
+      'Give each choice a distinct title and answer.',
+    ),
 });
+// Pending and historical revisions predate selectable answers. Never accept
+// that older shape in a new model reply or spend another call to upgrade it.
+const savedQuestionSchema = z.union([
+  alphaQuestionSchema,
+  z.strictObject({ question: text, impact: text, suggestion: text }),
+]);
 export const alphaReplySchema = z.strictObject({
   result: z.union([
     z.strictObject({
@@ -193,7 +218,7 @@ export const alphaRecordSchema = z.strictObject({
   ]),
   brief: z.string().min(1).max(4000),
   answers: z.array(z.strictObject({ question: text, answer: text })),
-  question: alphaQuestionSchema.nullable(),
+  question: savedQuestionSchema.nullable(),
   plan: alphaPlanSchema.nullable(),
   source: alphaSourceSchema.nullable(),
   proposalId: z.uuid().nullable(),

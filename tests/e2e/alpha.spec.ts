@@ -105,3 +105,43 @@ test('isolated journey evidence rejects hidden or ambiguous success text', () =>
     { passed: true },
   ]);
 });
+
+test('a project question saves the selected alternative on mobile', async ({
+  page,
+}) => {
+  const seeded = await page.evaluate(
+    async () =>
+      (await fetch('/api/test/seed?question=1', { method: 'POST' })).ok,
+  );
+  expect(seeded).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/projects/e2e-project#alpha');
+  const panel = page.getByRole('region', { name: 'Alpha plan' });
+  await expect(panel.getByRole('radio')).toHaveCount(4);
+  await expect(panel.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(panel.getByRole('radio', { name: /recommended/i })).toHaveCount(
+    1,
+  );
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await panel.getByText('Build a path').click();
+  await expect(
+    panel.getByRole('radio', { name: 'Build a path' }),
+  ).toBeChecked();
+  await panel.getByText('Project brief and previous answers').click();
+  await expect(
+    panel.getByText('Reach 100 points.', { exact: false }),
+  ).toBeVisible();
+  await panel.getByRole('button', { name: 'Save answer' }).click();
+  await expect(panel.getByText('Brief saved')).toBeVisible();
+  await page.reload();
+  await expect(
+    panel.getByText(/Connect tiles from edge to edge/),
+  ).toBeVisible();
+  await expect(panel.getByRole('radio')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Discard draft' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Start from a brief' }),
+  ).toBeVisible();
+});

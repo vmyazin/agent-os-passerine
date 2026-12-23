@@ -14,6 +14,7 @@ import {
 } from './icons';
 import type { InboxAttentionChangedDetail } from './inbox-count-client';
 import { completeInboxMutation } from './inbox-mutation-success';
+import { ProjectAnswerForm } from './project-answer-form';
 import { Button, ButtonLink } from './button';
 
 /**
@@ -545,34 +546,41 @@ export function CancelRunAction({
   );
 }
 
-export function ReplyForm({ messageId }: { readonly messageId: string }) {
+export function ReplyForm({
+  messageId,
+  question,
+  options,
+}: {
+  readonly messageId: string;
+  question: string;
+  options: readonly string[];
+}) {
   const { message, mutate, pending, statusRef } = useMutation({
     advanceSelection: false,
     resolvedKey: `question:${messageId}`,
   });
-  const [reply, setReply] = useState('');
+  const suggestions = [
+    ...new Set(
+      options
+        .map((option) => option.trim())
+        .filter((option) => option && option.length <= 10_000),
+    ),
+  ].slice(0, 3);
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void mutate(`/api/inbox/${messageId}/reply`, { reply });
-      }}
+    <ProjectAnswerForm
+      question={question}
+      options={suggestions.map((answer) => ({ answer }))}
+      fieldLabel="Your reply"
+      maxLength={10_000}
+      submitLabel={pending ? 'Sending…' : 'Send reply'}
+      pending={pending}
+      onAnswer={(reply) =>
+        void mutate(`/api/inbox/${messageId}/reply`, { reply })
+      }
     >
-      <label htmlFor={`reply-${messageId}`}>Your reply</label>
-      <textarea
-        id={`reply-${messageId}`}
-        maxLength={10_000}
-        onChange={(event) => setReply(event.currentTarget.value)}
-        required
-        rows={4}
-        value={reply}
-      />
-      <Button disabled={pending} type="submit">
-        {pending ? 'Sending…' : 'Send reply'}
-      </Button>
       <p aria-live="polite" ref={statusRef} tabIndex={-1}>
         {message}
       </p>
-    </form>
+    </ProjectAnswerForm>
   );
 }

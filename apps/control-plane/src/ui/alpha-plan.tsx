@@ -9,6 +9,8 @@ import type { AlphaProgressState } from './alpha-progress-model';
 import { AlphaReview } from './alpha-review';
 import type { AlphaEvidence, AlphaRecord, AlphaPlan } from '@agentos/core';
 import { Button } from './button';
+import { ProjectAnswerForm } from './project-answer-form';
+import { ChevronRightIcon } from './icons';
 
 const subscribe = () => () => {};
 export function PlanDetails({ plan }: { plan: AlphaPlan }) {
@@ -134,7 +136,6 @@ export function AlphaPanel({
   const current = record?.status === 'discarded' ? null : record;
   const [open, setOpen] = useState(!!current);
   const [brief, setBrief] = useState(current?.brief ?? '');
-  const [answer, setAnswer] = useState('');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState<AlphaProgressState | null>(null);
   useProgressRefresh(
@@ -190,30 +191,14 @@ export function AlphaPanel({
   const status = current?.status;
   const editable =
     !status || ['draft', 'question', 'proposal'].includes(status);
-  const planDocument = (
-    <div className="alpha-details">
-      {current?.reason && (
-        <p>
-          <strong>Change requested</strong> · {current.reason}
-        </p>
-      )}
-      {current?.replaces && prior?.plan && editable && (
-        <>
-          <details>
-            <summary>Compare previous scope and checks</summary>
-            <PlanDetails plan={prior.plan} />
-            <p>
-              Previous agent · {prior.source?.modelId} · {prior.source?.command}
-            </p>
-            {prior.backlogId && (
-              <a href={'#' + prior.backlogId}>Review preserved work</a>
-            )}
-          </details>
-          <Button variant="secondary" onClick={() => send('decline')}>
-            Decline scope change
-          </Button>
-        </>
-      )}
+  const question = status === 'question' ? current?.question : null;
+  const discard = editable && current && !current.replaces && (
+    <Button variant="quiet" onClick={() => send('discard')}>
+      Discard draft
+    </Button>
+  );
+  const context = (
+    <>
       {editable ? (
         <>
           <label>
@@ -246,28 +231,83 @@ export function AlphaPanel({
           <strong>{a.question}</strong> {a.answer}
         </p>
       ))}
-
-      {status === 'question' && current?.question && !changed && (
+    </>
+  );
+  const usage = current?.calls ? (
+    <small>
+      {current.calls} planning request{current.calls === 1 ? '' : 's'} ·{' '}
+      {current.usage
+        ? 'Last reported usage ' +
+          current.usage.inputTokens +
+          ' input and ' +
+          current.usage.outputTokens +
+          ' output tokens'
+        : 'Usage unknown'}
+    </small>
+  ) : null;
+  const planDocument = (
+    <div className="alpha-details">
+      {current?.reason && (
+        <p>
+          <strong>Change requested</strong> · {current.reason}
+        </p>
+      )}
+      {current?.replaces && prior?.plan && editable && (
         <>
-          <label>
-            {current.question.question}
-            <textarea
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              maxLength={1000}
-            />
-          </label>
-          <p>
-            {current.question.impact} Suggested answer ·{' '}
-            {current.question.suggestion}
-          </p>
-          <Button
-            disabled={!answer.trim()}
-            onClick={() => send('answer', { answer })}
-          >
-            Save answer
+          <details>
+            <summary>Compare previous scope and checks</summary>
+            <PlanDetails plan={prior.plan} />
+            <p>
+              Previous agent · {prior.source?.modelId} · {prior.source?.command}
+            </p>
+            {prior.backlogId && (
+              <a href={'#' + prior.backlogId}>Review preserved work</a>
+            )}
+          </details>
+          <Button variant="secondary" onClick={() => send('decline')}>
+            Decline scope change
           </Button>
         </>
+      )}
+      {question ? (
+        <div className="alpha-question">
+          {!changed && (
+            <>
+              <div>
+                <h3>{question.question}</h3>
+                <p>{question.impact}</p>
+              </div>
+              <ProjectAnswerForm
+                key={current?.id}
+                question={question.question}
+                options={
+                  'options' in question
+                    ? question.options
+                    : [{ answer: question.suggestion }]
+                }
+                fieldLabel="Your answer"
+                maxLength={1000}
+                submitLabel="Save answer"
+                pending={!!busy}
+                onAnswer={(answer) => void send('answer', { answer })}
+              />
+            </>
+          )}
+          <details className="alpha-context">
+            <summary>
+              <ChevronRightIcon />
+              Project brief
+              {current?.answers.length ? ' and previous answers' : ''}
+            </summary>
+            <div className="alpha-details">
+              {context}
+              {usage}
+              {discard}
+            </div>
+          </details>
+        </div>
+      ) : (
+        context
       )}
       {(status === 'draft' || (status === 'planning' && !progress?.active)) &&
         !changed && (
@@ -303,18 +343,7 @@ export function AlphaPanel({
             </Button>
           </>
         )}
-      {current?.calls ? (
-        <small>
-          {current.calls} planning request{current.calls === 1 ? '' : 's'} ·{' '}
-          {current.usage
-            ? 'Last reported usage ' +
-              current.usage.inputTokens +
-              ' input and ' +
-              current.usage.outputTokens +
-              ' output tokens'
-            : 'Usage unknown'}
-        </small>
-      ) : null}
+      {!question && usage}
       {!changed && current?.plan && current.source && (
         <>
           <PlanDetails plan={current.plan} />
@@ -362,9 +391,16 @@ export function AlphaPanel({
     >
       <div className="section-heading">
         <h2>Alpha plan</h2>
+        {question && display && !busy && (
+          <span role="status" className="alpha-question-status">
+            {display.title}
+          </span>
+        )}
         {!display && <small>{status ?? 'New brief'}</small>}
       </div>
-      {display && <AlphaProgress progress={display} />}
+      {display && (
+        <AlphaProgress progress={display} stagesOnly={!!question && !busy} />
+      )}
       {error && <p role="alert">{error}</p>}
       <div
         className="alpha-details"
@@ -413,11 +449,7 @@ export function AlphaPanel({
               Pause and withdraw approval
             </Button>
           )}
-        {editable && current && !current.replaces && (
-          <Button variant="quiet" onClick={() => send('discard')}>
-            Discard draft
-          </Button>
-        )}
+        {!question && discard}
         {current &&
           !['activating', 'authorized', 'running', 'verifying'].includes(
             current.status,

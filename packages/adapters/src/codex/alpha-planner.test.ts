@@ -38,7 +38,14 @@ fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],$
     const reply = {
       result: {
         kind: 'question',
-        question: { question: 'Tax?', impact: 'Totals', suggestion: 'None' },
+        question: {
+          question: 'Tax?',
+          impact: 'Totals',
+          options: [
+            { title: 'Exclude tax', answer: 'Do not add tax.' },
+            { title: 'Include tax', answer: 'Add tax at checkout.' },
+          ],
+        },
       },
     };
     expect((await run(JSON.stringify(reply))).result).toEqual(reply.result);

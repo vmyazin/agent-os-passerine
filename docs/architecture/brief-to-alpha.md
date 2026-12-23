@@ -9,11 +9,19 @@ Approval dispatches the first task immediately after authorization. The periodic
 ## Decisions you control
 
 1. **Save draft** stores the brief in this project. No model runs. An [inspection-only import](project-sources.md) allows saving a draft.
-2. **Generate proposal** permits one read-only [Codex through ChatGPT](codex-subscription.md) request. The server first checks the local worker, configured model, trusted command, pinned Git snapshot and passing baseline. Only the brief, prior answers, project memory, committed root `index.html`, trusted command name, remaining depth and any previous plan and change request go to the planner. Keep secrets out of those inputs. An unanswered question survives restart. Save the answer and allow a fresh call. A lost response never automatically spends another call.
+2. **Generate proposal** permits one read-only [Codex through ChatGPT](codex-subscription.md) request. The server first checks the local worker, configured model, trusted command, pinned Git snapshot and passing baseline. Only the brief, prior answers, project memory, committed root `index.html`, trusted command name, remaining depth and any previous plan and change request go to the planner. Keep secrets out of those inputs. An unanswered question survives restart. Choose the recommended answer, one of the alternatives, or **Write my own answer**. Nothing is selected by default. **Save answer** records only the chosen text. A fresh call requires separate permission. A lost response never automatically spends another call.
 3. Review every outcome, sample, assumption and exclusion. Expand the tasks to see dependencies, file access and required text. Correct the brief and generate again if an important behavior is missing. **Approve and start** binds that exact revision. Each task has one attempt. The plan expires 24 hours after generation. Project limits bound daily tasks and execution time. ChatGPT quota remaining is unknown. Subscription failure stops work.
 4. Watch Home and Inbox. Queued work uses the existing feature runner. Interim screenshots are previews. Only a clean checkout of the last published commit establishes readiness. Use **Pause and withdraw approval** to stop future work. A running process may finish, and the workflow checks permission again before publication.
 5. **Needs your test** means a check requires human observation. Try the sample and record what happened. A failed or incomplete check prevents acceptance. **Retry verification** repeats checks without authorizing implementation. Request a scope change to fix behavior. Compare the previous plan and check examples before approving a replacement. Declining leaves work paused. A replacement starts at the last verified task commit, even if an end-to-end check failed there.
 6. **Accept alpha** records the operator and the reviewed revision. The branch stays local. Merge and deployment are separate decisions.
+
+## Answering project questions
+
+The planner gives three concrete answers, or two for a two-way decision. Each has a short title and the exact text that will go into the next request. Open **Project brief and previous answers** to review context while deciding. An older draft may have only one suggestion. It stays answerable without a new call.
+
+The Inbox links to project planning questions and uses the same controls for agent messages with options. Supply the recommended option first. The interface adds free entry. Older messages without suggestions still accept a typed reply.
+
+For a credential-free preview, run `PASSERINE_DEV_PORT=3377 npm run dev`. Sign in locally, then POST to `/api/test/seed?question=1` from the same origin in the development memory preview. Visit `/projects/e2e-project#alpha` and `/inbox`. This seed leaves an existing brief untouched.
 
 ## Supported boundary
 

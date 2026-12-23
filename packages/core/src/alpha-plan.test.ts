@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseAlphaPlan, orderedTasks } from './alpha-plan.js';
+import {
+  alphaRecordSchema,
+  alphaReplySchema,
+  parseAlphaPlan,
+  orderedTasks,
+} from './alpha-plan.js';
 
 const task = {
   id: 'create',
@@ -86,5 +91,47 @@ describe('alpha proposal admission', () => {
     ],
   ] as const)('refuses %s', (_, changes) => {
     expect(() => parseAlphaPlan({ ...plan, ...changes }, 3)).toThrow();
+  });
+});
+
+describe('project questions', () => {
+  const context = {
+    question: 'How should we price it?',
+    impact: 'Pricing affects checkout.',
+  };
+  const first = { title: 'One payment', answer: 'Use a fixed price.' };
+  const second = { title: 'Subscription', answer: 'Charge monthly.' };
+  const third = { title: 'Usage', answer: 'Bill per request.' };
+  const accepts = (options: unknown[]) =>
+    alphaReplySchema.safeParse({
+      result: { kind: 'question', question: { ...context, options } },
+    }).success;
+
+  it('requires two or three complete, distinct answers', () => {
+    expect(accepts([first, second])).toBe(true);
+    expect(accepts([first, second, third])).toBe(true);
+    expect(accepts([first])).toBe(false);
+    expect(
+      accepts([
+        first,
+        second,
+        third,
+        { title: 'Free', answer: 'Make it free.' },
+      ]),
+    ).toBe(false);
+    expect(accepts([first, { ...second, title: ' ONE payment ' }])).toBe(false);
+    expect(accepts([first, { ...second, answer: 'Use a   fixed PRICE' }])).toBe(
+      false,
+    );
+    expect(accepts([first, { ...second, answer: ' ' }])).toBe(false);
+  });
+
+  it('keeps old suggestions readable only on saved revisions', () => {
+    const question = { ...context, suggestion: 'Use a fixed price.' };
+    expect(alphaRecordSchema.shape.question.parse(question)).toEqual(question);
+    expect(
+      alphaReplySchema.safeParse({ result: { kind: 'question', question } })
+        .success,
+    ).toBe(false);
   });
 });

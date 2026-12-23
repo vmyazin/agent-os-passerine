@@ -24,7 +24,17 @@ function proposal(request) {
       question: {
         question: 'How should tax affect the total?',
         impact: 'Tax changes the outstanding amount.',
-        suggestion: 'No tax for this alpha.',
+        options: [
+          { title: 'Exclude tax', answer: 'No tax for this alpha.' },
+          {
+            title: 'Add a flat rate',
+            answer: 'Apply one tax rate to the invoice subtotal.',
+          },
+          {
+            title: 'Set tax per item',
+            answer: 'Let me choose a tax rate for each line item.',
+          },
+        ],
       },
     };
   if (!tasks) assert.match(request.answers[0].answer, /no tax/i);

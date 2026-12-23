@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "project-question-options",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "PASSERINE_DEV_PORT=3377 exec npm run dev"],
+      "port": 3377
+    },
+    {
       "name": "phase-3-alpha-trial",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["test:alpha"],
