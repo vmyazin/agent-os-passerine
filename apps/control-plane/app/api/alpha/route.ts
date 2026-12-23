@@ -64,7 +64,11 @@ const body = z.discriminatedUnion('action', [
   z.strictObject({
     ...base,
     action: z.literal('generate'),
-    consent: z.literal(true),
+    // The named button authorizes this exact agent, billing method and context.
+    modelId: z.string().min(1).max(255),
+    billing: z.enum(['subscription', 'metered']),
+    mode: z.enum(['brief', 'project']),
+    memoryRevision: z.number().int().nonnegative(),
   }),
   z.strictObject({
     ...base,
@@ -131,7 +135,7 @@ export function POST(request: Request) {
           break;
         case 'generate':
           await generateAlpha(repo, id, input, (current) =>
-            alphaContext(repo, service, id, current),
+            alphaContext(repo, service, id, current, input),
           );
           break;
         case 'answer':

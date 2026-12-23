@@ -154,6 +154,11 @@ test('local setup requires explicit consent, then an operator can grant and with
   await page.getByRole('button', { name: 'Create project' }).click();
   const testCommand = page.getByLabel('Test command');
   await expect(testCommand).toHaveValue('node --test', { timeout: 15000 });
+  const reviewUrl = page.url();
+  await page.getByRole('link', { name: 'Plan from a brief' }).click();
+  await expect(page.getByLabel('Project brief')).toBeVisible();
+  await page.goto(reviewUrl);
+  await expect(testCommand).toHaveValue('node --test');
   const agent = page.getByRole('combobox', { name: 'Agent', exact: true });
   if (await agent.isEnabled()) await agent.selectOption('kimi/kimi-k2.7-code');
   await expect(agent.locator('option[value="codex/chatgpt"]')).toHaveJSProperty(

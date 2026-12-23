@@ -11,6 +11,8 @@ host=localhost
 if [ "${PASSERINE_DEV_HOST:-}" = 127.0.0.1 ]; then host=127.0.0.1; fi
 export AGENTOS_PUBLIC_URL="http://$host:$port" AGENTOS_REPOSITORY=memory
 export AGENTOS_SESSION_SECRET="$(openssl rand -hex 32)" AGENTOS_E2E_SEED=enabled
+# Keys added in Settings live only as long as this memory server.
+export AGENTOS_SECRET_KEY="$(node -p "require('node:crypto').randomBytes(32).toString('base64url')")"
 export DATABASE_URL='' AGENTOS_CLI_TOKEN='' ANTHROPIC_API_KEY='' KIMI_API_KEY='' DEEPSEEK_API_KEY=''
 # Only this loopback preview opts in by default. Keep billing consent explicit.
 export AGENTOS_LOCAL_SUBSCRIPTIONS="${AGENTOS_LOCAL_SUBSCRIPTIONS:-1}"

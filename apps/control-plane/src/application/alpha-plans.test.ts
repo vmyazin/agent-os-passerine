@@ -602,3 +602,155 @@ it('admits either the entire scope or a competing task when racing for the final
     reserved ? 0 : 1,
   );
 });
+
+import {
+  checkPlanningRequest,
+  planningOptions,
+  planningProfile,
+} from './alpha-agent';
+import { alphaContext } from './alpha-source';
+import {
+  CLAUDE_SUBSCRIPTION,
+  CODEX_SUBSCRIPTION,
+  SELECTABLE_MODELS,
+} from '@agentos/core';
+
+const options = [
+  CLAUDE_SUBSCRIPTION,
+  CODEX_SUBSCRIPTION,
+  ...SELECTABLE_MODELS,
+].map((m) => ({
+  ...m,
+  provider: m.providerId,
+  providerLabel: m.providerId,
+  available: true,
+}));
+it('pins the chosen agent, cost type, inputs and context to the click even across tabs', () => {
+  const selectedId = CLAUDE_SUBSCRIPTION.id;
+  const profile = {
+    local: true,
+    selected: {
+      provider: CODEX_SUBSCRIPTION.providerId,
+      model: CODEX_SUBSCRIPTION.model,
+    },
+  };
+  const project = planningOptions({ options }, profile, 2, {});
+  expect(project.agents[0]?.request.modelId).toBe(CODEX_SUBSCRIPTION.id);
+  const active = planningOptions({ options, selectedId }, profile, 2, {
+    AGENTOS_REPOSITORY: 'memory',
+  });
+  const request = active.agents[0]!.request;
+  expect(request).toEqual({
+    mode: 'brief',
+    modelId: selectedId,
+    billing: 'subscription',
+    memoryRevision: 2,
+  });
+  expect(() => checkPlanningRequest(project, request)).toThrow();
+  for (const change of [
+    { mode: 'project' as const },
+    { billing: 'metered' as const },
+    { memoryRevision: 3 },
+    { modelId: SELECTABLE_MODELS[0]!.id },
+  ]) {
+    expect(() =>
+      checkPlanningRequest(active, { ...request, ...change }),
+    ).toThrow();
+  }
+  const unavailable = planningOptions(
+    {
+      options: options.map((m) => ({ ...m, available: m.id !== selectedId })),
+      selectedId,
+    },
+    profile,
+    2,
+    {},
+  );
+  expect(unavailable.agents).toHaveLength(1);
+  expect(() => checkPlanningRequest(unavailable, request)).toThrow();
+  const picker = planningOptions({ options }, planningProfile(), 2, {});
+  expect(picker.choose).toBe(true);
+  expect(() => checkPlanningRequest(picker)).toThrow();
+  const api = picker.agents.find((a) => a.request.billing === 'metered')!;
+  expect(checkPlanningRequest(picker, api.request)).toEqual(api.request);
+  expect(() =>
+    checkPlanningRequest(picker, { ...api.request, billing: 'subscription' }),
+  ).toThrow();
+});
+
+it.each([
+  CLAUDE_SUBSCRIPTION.id,
+  CODEX_SUBSCRIPTION.id,
+  SELECTABLE_MODELS[0]!.id,
+])(
+  'plans with %s without a checkout and cannot authorize execution',
+  async (modelId) => {
+    const { repo, id } = await fixture();
+    const service = new ControlPlaneService(
+      repo,
+      () => isoTimestamp(new Date().toISOString()),
+      (kind, key) => persistenceId(kind, kind + '-' + key),
+    );
+    vi.spyOn(service, 'getRunModelSettings').mockResolvedValue({
+      options,
+      selectedId: modelId,
+    });
+    await repo.saveProjectDocument(id, 'memory', 0, {
+      text: 'One list per page',
+    });
+    const request = planningOptions(
+      { options, selectedId: modelId },
+      planningProfile(),
+      1,
+      {},
+    ).agents[0]!.request;
+    await saveBrief(repo, id, {
+      revision: 0,
+      key: 'draft',
+      brief: 'Task list',
+    });
+    const planner = vi.fn(async () => ({
+      result: { kind: 'proposal' as const, plan: demoPlan },
+      usage: { inputTokens: 2, outputTokens: 3 },
+    }));
+    const generate = () =>
+      generateAlpha(
+        repo,
+        id,
+        { revision: 1, key: 'generate' },
+        (current) => alphaContext(repo, service, id, current, request),
+        planner,
+      );
+    const record = await generate();
+    await generate();
+    expect(planner).toHaveBeenCalledTimes(1);
+    expect(planner).toHaveBeenCalledWith(
+      expect.objectContaining({ modelId }),
+      {
+        brief: 'Task list',
+        memory: 'One list per page',
+        available: 3,
+        answers: [],
+        prior: null,
+        reason: null,
+      },
+      expect.any(AbortSignal),
+    );
+    expect(record).toMatchObject({
+      source: null,
+      plannerModelId: modelId,
+      expiresAt: null,
+      totalMicrodollars: null,
+      status: 'proposal',
+      plan: demoPlan,
+    });
+    await expect(
+      approveAlpha(repo, service, id, {
+        revision: record.revision,
+        key: 'approve',
+        proposalId: record.id,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await readAlpha(repo, id)).toEqual(record);
+  },
+);

@@ -2,12 +2,14 @@
 
 Select **+ Add project** in Projects or on the homepage when there are no projects. The chooser also opens at `/setup`.
 
-- **Start from scratch** creates a local Git repository with a Node.js smoke test and opens the access review. After configuration, open the project to write a brief or add tasks.
+- **Start from scratch** creates a local Git repository with a Node.js smoke test and opens the access review. Choose **Plan from a brief** to skip execution setup. To build, review the permissions and run the baseline.
 - **Import existing project** inspects a GitHub repository or a local Git directory. Confirm the import to view the project. For local work, choose **Configure local execution** from the project page to review access.
 
 **Advanced setup** lets you use a YAML file for a new project. For an existing project, open **Project settings → Advanced configuration**. Check the project, repository, branch, revision and changes in the preview before applying. If the branch has moved, review the new commit even when the YAML is unchanged.
 
 **Settings** beside Sign Out manages providers, the default model and your personal timezone. Old links to `/configuration` redirect to Settings. Links with a project ID go directly to that project’s settings.
+
+You can [generate a proposal](brief-to-alpha.md) from the brief and saved decisions before granting execution access. The memory preview keeps drafts, plans and saved API keys until restart.
 
 ## Before granting access
 

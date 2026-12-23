@@ -5,7 +5,7 @@ import { projectProgress } from '../../../src/ui/alpha-progress-model';
 import { isRunPreviewAvailable } from '../../../src/local-system/run-preview';
 import { AlphaPanel } from '../../../src/ui/alpha-plan';
 import { readAlpha, alphaProject } from '../../../src/application/alpha-plans';
-import { localExecutionReadiness } from '../../../src/application/setup-readiness';
+import { planningOptions } from '../../../src/application/alpha-agent';
 // app/projects/[id]/page.tsx
 import { projectBrief } from '../../../src/application/supervision';
 import { repositoryFromEnv } from '../../../src/persistence/repository-factory';
@@ -40,7 +40,9 @@ function formatBudgetMicrodollars(value: number | undefined): string {
 
 export default async function ProjectDetailPage({
   params,
+  searchParams,
 }: {
+  readonly searchParams: Promise<{ plan?: string | string[] }>;
   readonly params: Promise<{ id: string }>;
 }) {
   const session = await requirePageSession();
@@ -136,6 +138,7 @@ export default async function ProjectDetailPage({
         titleId="project-detail-title"
       />
       <AlphaPanel
+        openBrief={(await searchParams).plan === '1'}
         canRunApp={isRunPreviewAvailable()}
         feature={{
           configured,
@@ -180,13 +183,11 @@ export default async function ProjectDetailPage({
             ? { runId: chain.baseRunId, sha: chain.baseCommitSha }
             : undefined
         }
-        available={
-          !!brief.config &&
-          !localExecutionReadiness(process.env).preview &&
-          models.options.some((m) => m.id === 'codex/chatgpt' && m.available) &&
-          (models.selectedId
-            ? models.selectedId === 'codex/chatgpt'
-            : brief.config.codex)
+        planning={planningOptions(models, brief.planning, brief.memoryRevision)}
+        plannerLabel={
+          models.options.find(
+            (m) => m.id === (alpha?.plannerModelId ?? alpha?.source?.modelId),
+          )?.label ?? 'Previous agent'
         }
       />
       {alpha?.status !== 'proposal' &&

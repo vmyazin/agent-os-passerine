@@ -38,7 +38,9 @@ function describe(credential: ProviderCredentialView): string {
  */
 export function ProviderKeySettings({
   credentials,
+  preview,
 }: {
+  readonly preview?: boolean;
   readonly credentials: readonly ProviderCredentialView[];
 }) {
   const router = useRouter();
@@ -120,7 +122,10 @@ export function ProviderKeySettings({
         />
       </label>
       <p className="settings-preview">
-        Stored encrypted. New runs across all projects use this key instead of{' '}
+        {preview
+          ? 'Stored encrypted in memory until restart.'
+          : 'Stored encrypted.'}{' '}
+        Proposals and runs across all projects use this key instead of{' '}
         {key.apiKeyVariable}. API usage is metered.
       </p>
       <div className="button-row">

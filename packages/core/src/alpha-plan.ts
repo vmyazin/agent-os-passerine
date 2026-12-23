@@ -184,7 +184,7 @@ export const alphaSourceSchema = z.strictObject({
   memoryRevision: z.number().int(),
   memory: z.string(),
   command: z.enum(['node --test', 'pnpm test', 'npm test']),
-  modelId: z.literal('codex/chatgpt'),
+  modelId: z.enum(['codex/chatgpt', 'claude-code/subscription']),
   subscription: subscriptionLimitsSchema.default(defaultSubscriptionLimits),
   perTaskMicrodollars: z.number().int().nonnegative(),
   dailyMicrodollars: z.number().int().nonnegative(),
@@ -227,6 +227,9 @@ export const alphaRecordSchema = z.strictObject({
   answers: z.array(z.strictObject({ question: text, answer: text })),
   question: savedQuestionSchema.nullable(),
   plan: alphaPlanSchema.nullable(),
+  // Brief-only proposals have a planner, but no verified execution source.
+  // Older revisions identify the agent through source.modelId alone.
+  plannerModelId: z.string().min(1).nullable().default(null),
   source: alphaSourceSchema.nullable(),
   proposalId: z.uuid().nullable(),
   approvedId: z.uuid().nullable(),

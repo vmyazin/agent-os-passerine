@@ -120,8 +120,8 @@ export async function alphaBrowser({ root, env, repo }) {
     await loaded;
   }
   async function generate() {
-    await field('Allow one read-only').check();
-    await action('Generate proposal');
+    assert.equal(await field('Allow one read-only').count(), 0);
+    await action('Generate proposal with Codex');
   }
   async function baseline() {
     await field('Test command').waitFor();
@@ -518,6 +518,8 @@ export async function alphaBrowser({ root, env, repo }) {
     );
     await action('Save draft');
     assert.ok(await button('Generate proposal').isDisabled());
+    await field('Proposal agent').selectOption('claude-code/subscription');
+    assert.ok(await button('Generate proposal with Claude Code').isEnabled());
     await page.goto('/setup?projectId=' + imported);
     const restore = existing.breakBaseline();
     await page.reload();
@@ -607,8 +609,8 @@ export async function alphaBrowser({ root, env, repo }) {
     await page.getByText('Request a scope change', { exact: true }).click();
     await field('What should change in this alpha?').fill('Change the title');
     await action('Draft scope change');
-    await field('Allow one read-only').check();
-    await button('Generate proposal').click();
+    assert.equal(await field('Allow one read-only').count(), 0);
+    await button('Generate proposal with Codex').click();
     await page
       .getByRole('alert')
       .filter({ hasText: 'Configuration changed' })
@@ -627,7 +629,7 @@ export async function alphaBrowser({ root, env, repo }) {
       ],
       ['draft', null, null, 0, null],
     );
-    assert.ok(await button('Generate proposal').isDisabled());
+    assert.ok(await button('Generate proposal with Codex').isEnabled());
     assert.ok(
       await repo.getProjectDocument(
         tasks,
@@ -813,6 +815,36 @@ export async function alphaBrowser({ root, env, repo }) {
     console.log(
       'Worker discovery paused safely, preserved the prefix and verified the approved replacement',
     );
+
+    // No project configuration, repository access or worker grants.
+    await page.goto('/settings');
+    await field('Default model for new runs').selectOption(
+      'claude-code/subscription',
+    );
+    const saved = page.waitForResponse((r) =>
+      r.url().endsWith('/api/settings/run-model'),
+    );
+    await button('Save model').click();
+    assert.ok((await saved).ok());
+    await page.goto('/projects/other');
+    await button('Plan from a brief').click();
+    await field('Project brief').fill('Track invoices and payments');
+    await action('Save draft');
+    await button('Generate proposal with Claude Code').waitFor();
+    assert.equal(await field('Proposal agent').count(), 0);
+    assert.doesNotMatch(await page.locator('#alpha').innerText(), /ChatGPT/);
+    await action('Generate proposal with Claude Code');
+    await page.getByText('Claude Code has a question').waitFor();
+    await page.getByRole('radio', { name: /Exclude tax/ }).click();
+    await action('Save answer');
+    await action('Generate proposal with Claude Code');
+    await page.getByText(/Planned with Claude Code/).waitFor();
+    assert.equal(await button('Approve and start').count(), 0);
+    const review = await current('other');
+    assert.equal(review.status, 'proposal');
+    assert.equal(review.source, null);
+    assert.equal(review.plannerModelId, 'claude-code/subscription');
+    assert.equal((await repo.listBacklogs('other')).length, 0);
   } catch (error) {
     if (page)
       console.error(

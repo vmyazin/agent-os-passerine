@@ -187,7 +187,7 @@ function ExecutionNotice({ state }: { readonly state: Readiness }) {
       </strong>
       <p>
         {state.preview
-          ? 'This preview can run a baseline, but it cannot dispatch work. Use the neon repository with a migrated PostgreSQL database and repeat setup for durable runs.'
+          ? 'You can generate proposals here. Building requires a local worker and durable storage. Restarting the preview clears saved plans.'
           : 'Set the missing worker variables and restart before starting work.'}
       </p>
       <details>
@@ -587,6 +587,16 @@ function ProjectReview({ projectId }: { readonly projectId: string }) {
           <section className="page-heading">
             <p className="eyebrow">Local setup</p>
             <h1>Review project access</h1>
+            <p>
+              <a
+                href={
+                  '/projects/' + encodeURIComponent(projectId) + '?plan=1#alpha'
+                }
+              >
+                Plan from a brief
+              </a>{' '}
+              without granting execution access or running tests.
+            </p>
           </section>
           {review ? (
             <LocalSetupApproval review={review} onConfigured={setResult} />

@@ -1,3 +1,4 @@
+import { planningProfile } from './alpha-agent';
 import {
   SUBSCRIPTION_MODELS,
   defaultSubscriptionLimits,
@@ -43,6 +44,7 @@ export async function projectBrief(
   const text = asObject(memory?.data)?.text;
   const cfg = AgentOsConfigSchema.safeParse(config?.config).data;
   return {
+    planning: planningProfile(cfg),
     text: typeof text === 'string' ? text : '',
     memoryRevision: memory?.revision ?? 0,
     config:
@@ -50,7 +52,6 @@ export async function projectBrief(
         ? {
             id: config.id,
             path: cfg.project.localPath,
-            codex: cfg.models.selected?.provider === 'codex',
             sha: config.repositorySha,
             commands: cfg.verification?.trustedTestCommands ?? [],
             subscription: cfg.budgets.subscription ?? defaultSubscriptionLimits,

@@ -160,6 +160,7 @@ export function emptyAlpha(brief: string): AlphaDraft {
     question: null,
     plan: null,
     source: null,
+    plannerModelId: null,
     proposalId: null,
     approvedId: null,
     backlogId: null,
@@ -196,6 +197,7 @@ export async function saveBrief(
             replaces: current.replaces,
             reason: current.reason,
             calls: current.calls,
+            plannerModelId: current.plannerModelId,
             answers: current.answers,
           }
         : draft;

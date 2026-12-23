@@ -1,4 +1,4 @@
-import type { AlphaRecord } from '@agentos/core';
+import { findSelectableModel, type AlphaRecord } from '@agentos/core';
 import type {
   BacklogProjection,
   RunProjection,
@@ -34,11 +34,15 @@ export type AlphaProgressState = {
 
 export function alphaProgress(
   record: Pick<AlphaRecord, 'status' | 'brief' | 'message' | 'updatedAt'> &
-    Partial<Pick<AlphaRecord, 'plan'>>,
+    Partial<Pick<AlphaRecord, 'plan' | 'source' | 'plannerModelId'>>,
   queue?: Queue,
   run?: Run,
   now = Date.now(),
 ): AlphaProgressState {
+  const agent =
+    findSelectableModel(
+      record.plannerModelId ?? record.source?.modelId ?? '',
+    )?.label.split(' · ')[0] ?? 'Your agent';
   const item = queue?.items.find((t) => t.status !== 'succeeded');
   const runId = item?.runId ?? queue?.items.at(-1)?.runId;
   const milestoneId = item && record.plan?.tasks[item.ordinal - 1]?.milestoneId;
@@ -81,21 +85,25 @@ export function alphaProgress(
           )
         : state(
             0,
-            'Codex is preparing a proposal',
-            'Reviewing the brief and project files.',
+            agent + ' is preparing a proposal',
+            record.source === null
+              ? 'Reviewing the brief and project decisions.'
+              : 'Reviewing the brief and project files.',
           );
     case 'question':
       return state(
         0,
-        'Codex has a question',
+        agent + ' has a question',
         'Answer it to continue planning.',
         'attention',
       );
     case 'proposal':
       return state(
-        1,
+        record.source === null ? 0 : 1,
         'Proposal ready',
-        'Review the scope and approve it to start work.',
+        record.source === null
+          ? 'Review the proposed scope and tasks.'
+          : 'Review the scope and approve it to start work.',
         'attention',
       );
     case 'activating':
@@ -186,7 +194,7 @@ export function alphaProgress(
     return state(2, 'Running task checks', detail);
   if (step.stepKey.startsWith('review'))
     return state(2, 'Reviewing changes', detail);
-  return state(2, 'Codex is building', detail);
+  return state(2, agent + ' is building', detail);
 }
 
 // A busy project can have a run outside the page's recent window. Resolve the

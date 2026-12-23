@@ -16,6 +16,8 @@ On Linux, the preview renderer needs permission to create user namespaces for Ch
 
 Open [Home on port 3271](http://localhost:3271/auth/local?returnTo=/) and choose **Load sample project**. Find the failed task, open an approval, then try **Test this flow** on the focus counter. Compare the two sample revisions on desktop and mobile.
 
+To plan with a real agent, open **Settings** and select a connected subscription or metered API model. Open a project, choose **Plan from a brief** and save your draft. **Generate proposal** sends one request to the named agent. You can do this before setting up a worker or running any tests.
+
 The preview uses an in-memory store. **Request a change** creates a paused task. This preview cannot execute it. Restarting clears the records. Repositories created under `.turbo/preview-workspaces` stay on disk. Stop the server before running another Next.js development server in the same checkout.
 
 ## Try a complete delivery without spending quota
@@ -34,9 +36,9 @@ For concurrent delivery, failure recovery and repeated feedback after a merge, r
 
 With the same local prerequisites, run `pnpm test:alpha`. The browser starts an invoice tracker from a brief, then adds an unfinished filter to an existing task list. It also tries an incorrect total hidden behind a passing text check. Inspect `.turbo/alpha/proposal.png`, `checks.png` and `existing.png`. The trial uses port 3293, disposable Git repositories, PostgreSQL and synthetic clients. See the [trial results](docs/codex/phase-three-trial.md) for the separate subscription evaluation.
 
-In a configured local project, select **Start from a brief**. Save the outline for free. Each proposal request needs consent to share the listed inputs with Codex through ChatGPT. Review the examples, exclusions, tasks, permitted file and execution limits before **Approve and start**. Approval starts the first task immediately. Follow the current step on the project page or Home. Return to Home for questions, screenshots, failed checks and hands-on testing. Acceptance leaves merging and deployment to you.
+For a build, use a verified local project and select a Codex or Claude Code subscription. Choose **Plan from a brief**, then **Save draft**. Check **What gets shared?** before requesting a proposal. Review the examples, exclusions, tasks, permitted file and execution limits before **Approve and start**. Approval starts the first task immediately. Follow the current step on the project page or Home. Return to Home for questions, screenshots, failed checks and hands-on testing. Acceptance leaves merging and deployment to you.
 
-[Brief-to-alpha delivery](docs/architecture/brief-to-alpha.md) currently targets a self-contained root `index.html`. Use the manual workflow for other providers, frameworks or multi-file changes.
+[Brief-to-alpha delivery](docs/architecture/brief-to-alpha.md) currently targets a self-contained root `index.html`. Use the manual workflow for metered builds, frameworks or multi-file changes.
 
 ## Run your own projects
 

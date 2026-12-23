@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,11 @@ fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],$
       { mode: 0o700 },
     );
     return planAlpha(
-      bin,
+      {
+        modelId: 'codex/chatgpt',
+        environment: { AGENTOS_CODEX_BIN: bin },
+        repository: { getProviderCredential: async () => undefined },
+      },
       {
         brief: 'Track invoices',
         answers: [],
@@ -58,3 +62,110 @@ fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],$
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+import { findModelProvider, SELECTABLE_MODELS } from '@agentos/core';
+const repository = { getProviderCredential: async () => undefined };
+const brief = {
+  brief: 'Track invoices',
+  answers: [],
+  memory: 'Use EUR',
+  available: 3,
+  prior: null,
+  reason: null,
+};
+const reply = { result: { kind: 'blocked', reason: 'Narrow the scope.' } };
+it('uses isolated Claude Code only after confirming subscription billing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'alpha-claude-'));
+  const bin = join(dir, 'claude.cjs');
+  try {
+    await writeFile(
+      bin,
+      `#!/usr/bin/env node
+const assert=require('node:assert/strict');
+const args=process.argv.slice(2);
+if(args.includes('auth')){
+  assert.deepEqual(args,['--safe-mode','--setting-sources','','auth','status']);
+  console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',subscriptionType:'pro'}));
+} else {
+  assert.ok(args.includes('--safe-mode') && args.includes('--restricted') && args.includes('--strict-mcp-config'));
+  assert.equal(args[args.indexOf('--tools')+1],'');
+  const prompt=require('node:fs').readFileSync(0,'utf8');
+  const data=JSON.parse(prompt.trim().split('\\n').at(-1));
+  assert.equal(data.memory,'Use EUR');
+  assert.ok(!('html' in data || 'command' in data));
+  assert.ok(prompt.includes('JSON schema'));
+  console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:JSON.stringify(${JSON.stringify(reply)}),usage:{input_tokens:10,output_tokens:2}}));
+}`,
+      { mode: 0o700 },
+    );
+    const run = (disabled: string) =>
+      planAlpha(
+        {
+          modelId: 'claude-code/subscription',
+          environment: {
+            AGENTOS_CLAUDE_BIN: bin,
+            AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED: disabled,
+          },
+          repository,
+        },
+        brief,
+        AbortSignal.timeout(5000),
+      );
+    await expect(run('')).rejects.toThrow('not connected');
+    await expect(run('true')).resolves.toEqual({
+      ...reply,
+      usage: { inputTokens: 10, outputTokens: 2 },
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it.each(SELECTABLE_MODELS)(
+  'makes exactly one tool-free request to $id and never retries a charge',
+  async (model) => {
+    const provider = findModelProvider(model.providerId)!;
+    const http = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 2, output_tokens: 4 },
+          content: [{ type: 'text', text: JSON.stringify(reply) }],
+        }),
+      )
+      .mockResolvedValue(new Response('', { status: 429 }));
+    vi.stubGlobal('fetch', http);
+    try {
+      const run = () =>
+        planAlpha(
+          {
+            modelId: model.id,
+            environment: {
+              [provider.apiKeyEnv]: 'test-placeholder',
+              [provider.baseUrlEnv]: 'https://example.invalid/mock',
+            },
+            repository,
+          },
+          brief,
+          AbortSignal.timeout(5000),
+        );
+      await expect(run()).resolves.toEqual({
+        ...reply,
+        usage: { inputTokens: 2, outputTokens: 4 },
+      });
+      const [url, init] = http.mock.calls[0]!;
+      expect(url).toBe('https://example.invalid/mock/v1/messages');
+      expect(init?.headers).toMatchObject({ 'x-api-key': 'test-placeholder' });
+      const body = JSON.parse(String(init?.body));
+      expect(body).toMatchObject({ model: model.model, tools: [] });
+      expect(
+        JSON.parse(body.messages[0].content[0].text.split('\n').at(-1)),
+      ).toEqual({ ...brief, version: 'alpha-proposal-v1' });
+      await expect(run()).rejects.toThrow();
+      expect(http).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);

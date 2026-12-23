@@ -24,7 +24,7 @@ export async function approveAlpha(
   service: ControlPlaneService,
   id: ProjectId,
   input: { key: string; revision: number; proposalId: string },
-  load: (record: AlphaRecord) => Promise<AlphaSource> = async (record) =>
+  load: (record: AlphaRecord) => Promise<AlphaSource | null> = async (record) =>
     (await alphaContext(repo, service, id, record)).source,
 ) {
   const { changed } = await alphaChange(
@@ -45,7 +45,10 @@ export async function approveAlpha(
       )
         alphaConflict('Review the latest proposal before approving.');
       const source = await load(current);
-      if (canonicalJsonValue(source) !== canonicalJsonValue(current.source))
+      if (
+        !source ||
+        canonicalJsonValue(source) !== canonicalJsonValue(current.source)
+      )
         alphaConflict(
           'Source, worker or decisions changed. Generate an updated proposal.',
         );

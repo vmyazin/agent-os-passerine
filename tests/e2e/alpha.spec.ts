@@ -45,6 +45,20 @@ test('a brief is a durable draft and a stale tab cannot edit it', async ({
   await expect(
     page.getByRole('button', { name: 'Generate proposal' }),
   ).toBeDisabled({ timeout: 10000 });
+  const panel = page.getByRole('region', { name: 'Alpha plan' });
+  await expect(panel.getByRole('checkbox')).toHaveCount(0);
+  await expect(panel.getByLabel('Proposal agent')).toBeEnabled();
+  await panel
+    .getByLabel('Proposal agent')
+    .selectOption('anthropic/claude-haiku-4-5');
+  await expect(panel.getByText(/Metered API request/)).toBeVisible();
+  await expect(
+    panel.getByRole('button', {
+      name: 'Generate proposal with Claude Haiku 4.5',
+    }),
+  ).toBeEnabled();
+  await panel.getByText('What gets shared?').click();
+  await expect(panel.getByText(/No repository files/)).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Project brief')).toHaveValue(
     'Track invoices and mark them paid.',

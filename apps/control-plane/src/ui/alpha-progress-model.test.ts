@@ -6,6 +6,7 @@ const record = {
   updatedAt,
   message: null,
   brief: 'Book',
+  plannerModelId: 'codex/chatgpt',
 };
 const item = {
   ordinal: 1,
@@ -87,4 +88,29 @@ it('shows a saved brief before a queue exists and never retries planning itself'
       Date.parse(updatedAt) + 151000,
     ),
   ).toMatchObject({ attention: true, active: false });
+});
+
+it('keeps the original planning agent and describes brief-only requests accurately', () => {
+  const brief = {
+    ...record,
+    source: null,
+    plannerModelId: 'claude-code/subscription',
+  };
+  expect(alphaProgress({ ...brief, status: 'question' }).title).toBe(
+    'Claude Code has a question',
+  );
+  expect(
+    alphaProgress(
+      { ...brief, status: 'planning' },
+      undefined,
+      undefined,
+      Date.parse(updatedAt),
+    ),
+  ).toMatchObject({
+    title: 'Claude Code is preparing a proposal',
+    detail: 'Reviewing the brief and project decisions.',
+  });
+  expect(alphaProgress({ ...brief, status: 'proposal' }).detail).not.toContain(
+    'approve',
+  );
 });

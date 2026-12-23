@@ -30,7 +30,10 @@ export default async function SettingsPage() {
           }
           {...(models.selectedId ? { selectedId: models.selectedId } : {})}
         >
-          <ProviderKeySettings credentials={credentials} />
+          <ProviderKeySettings
+            preview={process.env.AGENTOS_REPOSITORY === 'memory'}
+            credentials={credentials}
+          />
         </RunModelSelector>
       </section>
       <TimeZoneSelector

@@ -103,7 +103,8 @@ export function RunModelSelector({
       <div className="settings-control" id="run-model-settings">
         <label htmlFor="run-model">Default model for new runs</label>
         <p className="settings-preview">
-          Applies to all roles across projects. Active runs keep their model.
+          Applies to proposals and new runs across projects. Active runs keep
+          their model.
         </p>
         <select
           aria-describedby="run-model-detail run-model-message"

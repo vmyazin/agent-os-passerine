@@ -3427,8 +3427,29 @@ button.dialog-close {
   resize: vertical;
   min-height: 70px;
 }
-.alpha-plan label:has(input[type='checkbox']) {
-  display: block;
+.alpha-plan :is(button, select) {
+  max-width: 100%;
+  white-space: normal;
+}
+.proposal-picker {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 10px;
+}
+.proposal-picker a {
+  font-size: 0.85rem;
+}
+.proposal-context {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-secondary);
+  font-size: 0.9rem;
+}
+.proposal-context summary {
+  cursor: pointer;
+  color: var(--accent);
 }
 .alpha-columns {
   display: grid;

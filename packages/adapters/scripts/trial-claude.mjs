@@ -15,8 +15,15 @@ if (process.argv.at(-2) === 'auth' && process.argv.at(-1) === 'status') {
   process.exit(0);
 }
 const lines = readFileSync(0, 'utf8').trim().split('\n');
+const request = JSON.parse(lines.at(-1));
+if (request.version === 'alpha-proposal-v1') {
+  const { alphaFixture } = await import('./trial-alpha-fixture.mjs');
+  assert.ok(!('command' in request || 'html' in request));
+  respond(alphaFixture(request));
+  process.exit(0);
+}
 const task = JSON.parse(lines.at(-2));
-const files = JSON.parse(lines.at(-1));
+const files = request;
 const html = JSON.parse(files['source-bundle.json']).files.find(
   (file) => file.path === 'index.html',
 ).content;
@@ -69,12 +76,15 @@ if (task.version === 'specification-request-v1') {
     },
   };
 }
-console.log(
-  JSON.stringify({
-    type: 'result',
-    subtype: 'success',
-    is_error: false,
-    result: JSON.stringify({ result }),
-    usage: { input_tokens: 20, output_tokens: 10 },
-  }),
-);
+respond(result);
+function respond(result) {
+  console.log(
+    JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: JSON.stringify({ result }),
+      usage: { input_tokens: 20, output_tokens: 10 },
+    }),
+  );
+}

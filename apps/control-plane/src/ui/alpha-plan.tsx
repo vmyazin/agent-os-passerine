@@ -6,6 +6,7 @@ import {
   notifyAlphaChange,
   useProgressRefresh,
 } from './alpha-progress';
+import type { PlanningOptions } from '../application/alpha-agent';
 import type { AlphaProgressState } from './alpha-progress-model';
 import { AlphaComparison } from './alpha-comparison';
 import { AlphaReview } from './alpha-review';
@@ -15,7 +16,13 @@ import { ProjectAnswerForm } from './project-answer-form';
 import { ChevronRightIcon } from './icons';
 
 const subscribe = () => () => {};
-export function PlanDetails({ plan }: { plan: AlphaPlan }) {
+export function PlanDetails({
+  plan,
+  reviewOnly,
+}: {
+  plan: AlphaPlan;
+  reviewOnly?: boolean;
+}) {
   return (
     <div className="alpha-details">
       <h3>{plan.summary}</h3>
@@ -71,7 +78,7 @@ export function PlanDetails({ plan }: { plan: AlphaPlan }) {
       ))}
       <div className="plan-permissions">
         <p>
-          Can edit{' '}
+          {reviewOnly ? 'Proposed file' : 'Can edit'}{' '}
           <code>{[...new Set(plan.tasks.map((t) => t.path))].join(', ')}</code>
         </p>
         <details>
@@ -109,7 +116,7 @@ const pendingActions = {
   ],
   generate: [
     'Preparing your proposal',
-    'Checking the project and requesting a plan from Codex.',
+    'Requesting a plan from your selected agent.',
     0,
   ],
   answer: [
@@ -132,6 +139,7 @@ const pendingActions = {
   decline: ['Restoring the previous plan', 'Declining the proposed change.', 1],
 } as const;
 export function AlphaPanel({
+  openBrief,
   canRunApp,
   feature,
   preserved,
@@ -142,13 +150,15 @@ export function AlphaPanel({
   evidence,
   prior,
   previous,
-  available,
+  planning,
+  plannerLabel,
   timeZone,
 }: {
   feature: Omit<
     ComponentProps<typeof StartRunForm>,
     'projectId' | 'label' | 'alternative' | 'baseRunId'
   >;
+  openBrief: boolean;
   canRunApp: boolean;
   preserved: string[];
   remaining: number | null;
@@ -158,7 +168,8 @@ export function AlphaPanel({
   evidence: AlphaEvidence | null;
   prior: AlphaRecord | null;
   previous?: { runId: string; sha: string } | undefined;
-  available: boolean;
+  planning: PlanningOptions;
+  plannerLabel: string;
   timeZone: string;
 }) {
   const ready = useSyncExternalStore(
@@ -167,11 +178,19 @@ export function AlphaPanel({
     () => false,
   );
   const current = record?.status === 'discarded' ? null : record;
-  const [open, setOpen] = useState(!!current);
+  const [open, setOpen] = useState(!!current || (openBrief && !record));
   const [expanded, setExpanded] = useState(false);
   const [fresh, setFresh] = useState('');
   const [brief, setBrief] = useState(current?.brief ?? '');
-  const [consent, setConsent] = useState(false);
+  const [choice, setChoice] = useState(current?.plannerModelId ?? '');
+  const agent = planning.choose
+    ? planning.agents.find((a) => a.request.modelId === choice)
+    : planning.agents[0];
+  const canApprove =
+    agent?.available &&
+    agent.request.mode === 'project' &&
+    agent.request.modelId === current?.source?.modelId;
+
   const [busy, setBusy] = useState<AlphaProgressState | null>(null);
   useProgressRefresh(
     !busy &&
@@ -253,10 +272,7 @@ export function AlphaPanel({
               rows={4}
               maxLength={4000}
               placeholder="Who is this for? What should they be able to do? What can wait?"
-              onChange={(e) => {
-                setBrief(e.target.value);
-                setConsent(false);
-              }}
+              onChange={(e) => setBrief(e.target.value)}
             />
           </label>
           {changed && (
@@ -377,71 +393,117 @@ export function AlphaPanel({
       {(status === 'draft' || (status === 'planning' && !progress?.active)) &&
         !changed && (
           <>
-            {!available ? (
+            {planning.choose && planning.agents.length > 0 && (
+              <div className="proposal-picker">
+                <label htmlFor="proposal-agent">Proposal agent</label>
+                <a href="/settings#connections">Manage connections</a>
+                <select
+                  id="proposal-agent"
+                  disabled={!ready}
+                  value={agent ? choice : ''}
+                  onChange={(e) => setChoice(e.target.value)}
+                >
+                  <option value="">Choose an agent</option>
+                  {planning.agents.map((a) => (
+                    <option key={a.request.modelId} value={a.request.modelId}>
+                      {a.label}
+                      {a.request.billing === 'metered' ? ' · Metered API' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {agent?.available ? (
+              <div className="proposal-context">
+                <p>
+                  {agent.request.billing === 'metered' ? (
+                    <strong>
+                      Metered API request. You’ll be charged for tokens used.
+                    </strong>
+                  ) : (
+                    <>
+                      One read-only request on your{' '}
+                      {agent.request.modelId === 'codex/chatgpt'
+                        ? 'ChatGPT'
+                        : 'Claude'}{' '}
+                      subscription. No paid fallback.
+                    </>
+                  )}
+                  {agent.request.mode === 'brief' &&
+                    ' Planning only. No files changed.'}
+                </p>
+                <details>
+                  <summary>What gets shared?</summary>
+                  <p>
+                    Your brief, answers, project memory and any previous scope
+                    and change request.
+                    {agent.request.mode === 'project'
+                      ? ' The agent also receives the committed index.html and approved test command.'
+                      : ' No repository files are sent or tests run.'}
+                  </p>
+                </details>
+              </div>
+            ) : !planning.choose || !planning.agents.length ? (
               <p>
-                Configure local execution and select a signed-in Codex
-                subscription to generate a proposal.
+                {agent ? agent.name + ' is unavailable. ' : ''}
+                <a href="/settings#connections">
+                  Connect an agent in Settings
+                </a>{' '}
+                to generate a proposal.
               </p>
             ) : null}
-            {status === 'planning' && (
-              <p>Retrying uses another subscription call.</p>
-            )}
-            <label>
-              <input
-                type="checkbox"
-                checked={consent}
-                disabled={!available}
-                onChange={(e) => setConsent(e.target.checked)}
-              />{' '}
-              Allow one read-only Codex call using my ChatGPT subscription.
-              Share this brief, answers, project memory, the committed
-              index.html, approved test command and any previous scope and
-              change request. Remaining quota is unknown. No paid fallback.
-            </label>
             <Button
-              disabled={!available || !consent}
-              onClick={() => send('generate', { consent })}
+              disabled={!agent?.available}
+              onClick={() => agent && send('generate', agent.request)}
             >
-              {status === 'planning'
-                ? 'Retry interrupted request'
-                : 'Generate proposal'}
+              {status === 'planning' ? 'Retry proposal' : 'Generate proposal'}
+              {agent && ' with ' + agent.name}
             </Button>
           </>
         )}
       {!question && status !== 'proposal' && usage}
-      {!changed && current?.plan && current.source && (
+      {!changed && current?.plan && (
         <>
-          <PlanDetails plan={current.plan} />
-          <div className="approval-terms">
+          <PlanDetails plan={current.plan} reviewOnly={!current.source} />
+          {current.source ? (
+            <div className="approval-terms">
+              <p>
+                {plannerLabel} · quota unknown · passed{' '}
+                <code>{current.source.command}</code> ·{' '}
+                {current.source.parentBranch ?? current.source.branch} ·{' '}
+                <code>
+                  {status === 'proposal'
+                    ? current.source.sha.slice(0, 10)
+                    : current.source.sha}
+                </code>
+              </p>
+              <p>
+                Limit of one attempt per task ·{' '}
+                {current.source.subscription && (
+                  <>
+                    {' '}
+                    {current.source.subscription.tasksPerDay} tasks/UTC day ·{' '}
+                    {current.source.subscription.minutesPerAttempt} min/attempt
+                    ·{' '}
+                  </>
+                )}{' '}
+                expires{' '}
+                {current.expiresAt &&
+                  new Intl.DateTimeFormat('en', {
+                    timeZone,
+                    dateStyle: 'medium',
+                    timeStyle: 'long',
+                  }).format(new Date(current.expiresAt))}
+              </p>
+            </div>
+          ) : (
             <p>
-              Codex · ChatGPT subscription · quota unknown · passed{' '}
-              <code>{current.source.command}</code> ·{' '}
-              {current.source.parentBranch ?? current.source.branch} ·{' '}
-              <code>
-                {status === 'proposal'
-                  ? current.source.sha.slice(0, 10)
-                  : current.source.sha}
-              </code>
+              Planned with {plannerLabel} · Review only. No files changed.
+              {planning.preview
+                ? ' This preview resets when the server restarts.'
+                : ' To start a build, generate a new proposal with a subscription and a verified local project.'}
             </p>
-            <p>
-              Limit of one attempt per task ·{' '}
-              {current.source.subscription && (
-                <>
-                  {' '}
-                  {current.source.subscription.tasksPerDay} tasks/UTC day ·{' '}
-                  {current.source.subscription.minutesPerAttempt} min/attempt
-                  ·{' '}
-                </>
-              )}{' '}
-              expires{' '}
-              {current.expiresAt &&
-                new Intl.DateTimeFormat('en', {
-                  timeZone,
-                  dateStyle: 'medium',
-                  timeStyle: 'long',
-                }).format(new Date(current.expiresAt))}
-            </p>
-          </div>
+          )}
         </>
       )}
     </div>
@@ -486,9 +548,10 @@ export function AlphaPanel({
               <small>{status ?? 'New brief'}</small>
             )}
           </div>
-          {display && (
-            <AlphaProgress progress={display} stagesOnly={!!compact} />
-          )}
+          {display &&
+            !(status === 'proposal' && !current?.source && compact) && (
+              <AlphaProgress progress={display} stagesOnly={!!compact} />
+            )}
         </>
       )}
       {error && <p role="alert">{error}</p>}
@@ -511,7 +574,7 @@ export function AlphaPanel({
         ) : (
           planDocument
         )}
-        {current?.status === 'proposal' && !changed && (
+        {current?.status === 'proposal' && !changed && current.source && (
           <>
             <p>
               Approval starts these tasks in order. A failed attempt or changed
@@ -523,7 +586,12 @@ export function AlphaPanel({
               </strong>{' '}
               · Resets at midnight UTC
             </p>
-            {expired ? (
+            {!canApprove ? (
+              <p role="alert">
+                The planning agent is no longer selected or available. Check
+                Settings or generate a new proposal.
+              </p>
+            ) : expired ? (
               <p role="alert">
                 Approval expired. Return to draft and generate a new proposal.
               </p>
@@ -537,7 +605,7 @@ export function AlphaPanel({
             ) : null}
             <div className="project-actions">
               <Button
-                disabled={!available || insufficient || expired}
+                disabled={!canApprove || insufficient || expired}
                 onClick={() =>
                   send('approve', { proposalId: current.proposalId })
                 }
@@ -554,6 +622,11 @@ export function AlphaPanel({
               </Button>
             </div>
           </>
+        )}
+        {current?.status === 'proposal' && !changed && !current.source && (
+          <Button variant="secondary" onClick={() => send('save', { brief })}>
+            Return to draft
+          </Button>
         )}
         {current?.backlogId && status !== 'ready' && !accepted && (
           <a href={'#' + current.backlogId}>View backlog</a>

@@ -15,7 +15,13 @@ import {
 } from '@agentos/core';
 import { alphaConflict, alphaRevision } from './alpha-plans';
 import { runLocalBaseline } from './local-baseline';
-import { localExecutionReadiness, localSetupCommands } from './setup-readiness';
+import {
+  checkPlanningRequest,
+  planningOptions,
+  planningProfile,
+  type PlanningRequest,
+} from './alpha-agent';
+import { localSetupCommands } from './setup-readiness';
 import type { ControlPlaneService } from './control-plane-service';
 
 export async function verifiedParent(
@@ -59,43 +65,42 @@ export async function alphaContext(
   service: ControlPlaneService,
   id: ProjectId,
   current: AlphaRecord,
+  request?: PlanningRequest,
 ) {
-  const root = process.env.AGENTOS_LOCAL_WORKSPACES_ROOT?.trim();
-  const readiness = localExecutionReadiness(process.env);
-  if (
-    !root ||
-    readiness.preview ||
-    readiness.missingExecutorRequirements.length
-  )
-    alphaConflict(
-      'Configure a durable local project with the local worker first.',
-    );
   const [config, memory, models] = await Promise.all([
     repo.getLatestConfigRevision(id),
     repo.getProjectDocument(id, 'memory'),
     service.getRunModelSettings(),
   ]);
-  if (!config) alphaConflict('Run baseline and configure before planning.');
-  const cfg = parseAgentOsConfig(config.config);
+  const cfg = config && parseAgentOsConfig(config.config);
+  const { modelId, mode } = checkPlanningRequest(
+    planningOptions(models, planningProfile(cfg), memory?.revision ?? 0),
+    request,
+  );
+  const previous = current.replaces
+    ? await alphaRevision(repo, id, current.replaces)
+    : null;
+  const prior = previous?.plan ?? null;
+  const text = asObject(memory?.data)?.text;
+  if (mode === 'brief') {
+    // A proposal without a verified source is for review only. Do not
+    // inspect a checkout or run a project command with import permissions.
+    return {
+      source: null,
+      modelId,
+      memory: typeof text === 'string' ? text : '',
+      prior,
+    };
+  }
+  const root = process.env.AGENTOS_LOCAL_WORKSPACES_ROOT?.trim();
+  if (!config || !cfg || !root)
+    alphaConflict('Configure a local project before approval.');
   const { defaultBranch: branch, localPath } = cfg.project;
   const command = cfg.verification?.trustedTestCommands?.[0];
-  const modelId = 'codex/chatgpt';
-  if (
-    !models.options.some((m) => m.id === modelId && m.available) ||
-    (models.selectedId
-      ? models.selectedId !== modelId
-      : cfg.models.selected?.provider !== 'codex')
-  )
-    alphaConflict(
-      'Select Codex with ChatGPT and confirm the subscription login in Configuration.',
-    );
   if (!localPath || !branch || !command || cfg.runtime?.provider !== 'process')
     alphaConflict('Use local setup with an approved test command.');
   const path = await assertContainedRepository(localPath, root);
   const head = await runGit(path, ['rev-parse', 'refs/heads/' + branch]);
-  const previous = current.replaces
-    ? await alphaRevision(repo, id, current.replaces)
-    : null;
   const parent = previous ? await verifiedParent(repo, id, previous) : null;
   if (previous?.source && previous.source.configId !== config.id)
     alphaConflict(
@@ -169,5 +174,5 @@ export async function alphaContext(
     alphaConflict(
       'The approved baseline must still pass before planning or approval.',
     );
-  return { source, html, prior: previous?.plan ?? null };
+  return { source, html, prior };
 }

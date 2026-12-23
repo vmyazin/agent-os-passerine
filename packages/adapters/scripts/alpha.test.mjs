@@ -38,7 +38,12 @@ it.skipIf(!root)(
         join(root, 'trial-alpha-fixture.mjs'),
       );
       chmodSync(fake, 0o700);
+      const claude = join(root, 'claude.mjs');
+      copyFileSync('scripts/trial-claude.mjs', claude);
+      chmodSync(claude, 0o700);
       const env = {
+        AGENTOS_CLAUDE_BIN: claude,
+        AGENTOS_CLAUDE_USAGE_CREDITS_DISABLED: 'true',
         AGENTOS_LOCAL_STATE_DIR: root,
         AGENTOS_LOCAL_WORKSPACES_ROOT: root,
         AGENTOS_CODEX_BIN: fake,

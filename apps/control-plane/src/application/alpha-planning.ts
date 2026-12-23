@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { planAlpha } from '@agentos/adapters';
 import {
   parseAlphaPlan,
+  findSelectableModel,
+  isSubscriptionModel,
   type AlphaRecord,
   type DomainRepository,
   type ProjectId,
@@ -40,6 +42,8 @@ export async function generateAlpha(
       return {
         ...current,
         source: loaded.source,
+        plannerModelId: loaded.source ? loaded.source.modelId : loaded.modelId,
+        usage: null,
         status: 'planning',
         calls: current.calls + 1,
         message: null,
@@ -47,18 +51,30 @@ export async function generateAlpha(
     },
   );
   if (!changed || !loaded) return record;
-  const { source, prior, html } = loaded;
+  const { source, prior } = loaded;
+  const modelId = loaded.source ? loaded.source.modelId : loaded.modelId;
+  const name =
+    findSelectableModel(modelId)?.label.split(' · ')[0] ?? 'The agent';
+  const available = source?.available ?? 3;
   let update: Partial<AlphaRecord>;
   try {
     const { result, usage } = await planner(
-      subscriptionEnvironment(process.env).AGENTOS_CODEX_BIN?.trim() ?? '',
+      {
+        modelId,
+        environment: subscriptionEnvironment(process.env),
+        repository: repo,
+      },
       {
         brief: record.brief,
         answers: record.answers,
-        memory: source.memory,
-        html,
-        command: source.command,
-        available: source.available,
+        ...(loaded.source
+          ? {
+              memory: loaded.source.memory,
+              html: loaded.html,
+              command: loaded.source.command,
+            }
+          : { memory: loaded.memory }),
+        available,
         prior,
         reason: record.reason,
       },
@@ -71,10 +87,12 @@ export async function generateAlpha(
           ? { status: 'question', question: result.question, usage }
           : {
               status: 'proposal',
-              plan: parseAlphaPlan(result.plan, source.available),
+              plan: parseAlphaPlan(result.plan, available),
               usage,
-              expiresAt: new Date(Date.now() + 86400000).toISOString(),
-              totalMicrodollars: 0,
+              expiresAt: source
+                ? new Date(Date.now() + 86400000).toISOString()
+                : null,
+              totalMicrodollars: source ? 0 : null,
             };
   } catch (error) {
     const oversized =
@@ -86,7 +104,9 @@ export async function generateAlpha(
       status: 'draft',
       message: oversized
         ? 'The proposal exceeds the remaining delivery depth. Narrow the brief or merge previous work.'
-        : 'No valid proposal returned. Check Codex sign-in, quota and scope. A retry uses another subscription call.',
+        : isSubscriptionModel(modelId)
+          ? `No valid proposal returned. Check ${name} sign-in, quota and scope. A retry uses another subscription call.`
+          : `${name} did not return a valid proposal. Check the API key and usage limits. Retrying may incur another charge.`,
     };
   }
   return (
