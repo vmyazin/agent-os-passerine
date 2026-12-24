@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { packageManagerFor, packageManagerRuntime } from '@agentos/adapters';
+
 export type SetupCommand = 'node --test' | 'pnpm test' | 'npm test';
 export interface SnapshotFile {
   readonly path: string;
@@ -16,26 +18,16 @@ export interface SnapshotFile {
 async function launch(cwd: string, command: SetupCommand) {
   const bin = dirname(process.execPath);
   const corepack = join(homedir(), '.cache/node/corepack');
-  const program =
-    command === 'node --test'
-      ? process.execPath
-      : join(bin, command === 'npm test' ? 'npm' : 'pnpm');
-  const args = [program, command === 'node --test' ? '--test' : 'test'];
-  const runtime = [process.execPath];
-  if (command !== 'node --test') {
-    const installed = await realpath(program);
-    const modules = dirname(dirname(installed));
-    // Only expose npm/Corepack installations, never the parent of an
-    // arbitrary system-wide executable or user shim.
-    if (
-      !modules.endsWith('/node_modules/corepack') &&
-      !modules.endsWith('/node_modules/npm') &&
-      !modules.endsWith('/node_modules/pnpm')
-    )
-      return 'unavailable';
-    runtime.push(program, modules);
-    if (existsSync(corepack)) runtime.push(corepack);
-  }
+  const manager = packageManagerFor(command);
+  const installed = manager && (await packageManagerRuntime(manager));
+  if (manager && !installed) return 'unavailable';
+  const args = installed
+    ? [installed.program, 'test']
+    : [process.execPath, '--test'];
+  const runtime = [
+    process.execPath,
+    ...(installed ? [installed.program, ...installed.directories] : []),
+  ];
   const mac = process.platform === 'darwin';
   const launcher = mac ? '/usr/bin/sandbox-exec' : '/usr/bin/bwrap';
   if (!existsSync(launcher)) return 'unavailable';
