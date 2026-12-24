@@ -256,6 +256,57 @@ export async function alphaBrowser({ root, env, repo }) {
     );
     return done;
   }
+  // Reserved .invalid hosts never resolve. The page works without these files.
+  const externalFiles =
+    '<link rel="stylesheet" href="https://cdn.passerine.invalid/lib.css"><script src="https://cdn.passerine.invalid/lib.js"></script>';
+  async function importWithBrief(localPath) {
+    await page.goto('/projects');
+    await page.getByRole('link', { name: 'Add project' }).click();
+    await button('Import existing project').click();
+    await page.getByRole('radio', { name: 'Local repository' }).click();
+    await page.getByLabel('Repository path', { exact: true }).fill(localPath);
+    await button('Inspect repository').click();
+    await page
+      .getByRole('combobox', { name: 'Project brief' })
+      .selectOption('codex/chatgpt');
+    await button('Import and draft brief').click();
+    await page.waitForURL('**/projects/*');
+    return new URL(page.url()).pathname.split('/').at(-1);
+  }
+  const briefRequests = () =>
+    readFileSync(join(root, 'brief-requests'), 'utf8').trim().split('\n')
+      .length;
+  // A page split across files can never pass, so no request may be spent on it.
+  async function separateFilesJourney() {
+    const source = await seedTaskList(
+      root,
+      'separate-files',
+      '# Separate files\n',
+      '<script src="app.js"></script>',
+    );
+    const before = briefRequests();
+    const id = await importWithBrief(source.localPath);
+    const refused = page
+      .getByRole('alert')
+      .filter({ hasText: 'its own separate script or stylesheet files' });
+    await refused.waitFor();
+    assert.equal(briefRequests(), before);
+    assert.equal(await current(id), undefined);
+    await field('Project brief').fill('Show unfinished tasks');
+    await field('Proposal agent').selectOption('codex/chatgpt');
+    await action('Save draft');
+    await page
+      .getByRole('note')
+      .filter({ hasText: 'can’t be delivered as an alpha' })
+      .waitFor();
+    await page.screenshot({ path: join(evidence, 'separate-files.png') });
+    await field('Proposal agent').selectOption('codex/chatgpt');
+    await button('Generate proposal with Codex').click();
+    await refused.waitFor();
+    const draft = await current(id);
+    assert.deepEqual([draft.status, draft.calls], ['draft', 0]);
+    console.log('Refused a page with separate files before any request');
+  }
   // From an imported repository to a delivered feature, starting with the brief
   // the agent drafts. The first request fails and the second is held open so
   // the trial can refresh and reopen the project while it is running.
@@ -264,26 +315,12 @@ export async function alphaBrowser({ root, env, repo }) {
       root,
       'household',
       '# Household\n\nTasks for a shared house.\n',
+      externalFiles,
     );
     writeFileSync(join(source.localPath, 'README.md'), 'uncommitted notes');
-    const requests = () =>
-      readFileSync(join(root, 'brief-requests'), 'utf8').trim().split('\n')
-        .length;
+    const requests = briefRequests;
     writeFileSync(join(root, 'refuse-brief'), '');
-    await page.goto('/projects');
-    await page.getByRole('link', { name: 'Add project' }).click();
-    await button('Import existing project').click();
-    await page.getByRole('radio', { name: 'Local repository' }).click();
-    await page
-      .getByLabel('Repository path', { exact: true })
-      .fill(source.localPath);
-    await button('Inspect repository').click();
-    await page
-      .getByRole('combobox', { name: 'Project brief' })
-      .selectOption('codex/chatgpt');
-    await button('Import and draft brief').click();
-    await page.waitForURL('**/projects/*');
-    const id = new URL(page.url()).pathname.split('/').at(-1);
+    const id = await importWithBrief(source.localPath);
     const alpha = page.locator('#alpha');
     await alpha.getByText('No brief yet', { exact: true }).waitFor();
     await alpha.getByText(/reached a usage limit/).waitFor();
@@ -363,10 +400,25 @@ export async function alphaBrowser({ root, env, repo }) {
 
     await page.goto('/setup?projectId=' + id);
     await configure(true);
+    const notice = alpha.getByText(
+      /scripts and stylesheets from other hosts\. They will not load/,
+    );
+    await notice.waitFor();
+    await page.screenshot({ path: join(evidence, 'external-planning.png') });
     await generate();
     await button('Continue to build').click();
+    await button('Approve and start').waitFor();
+    assert.equal(await notice.count(), 1);
+    assert.ok(await notice.isVisible());
+    await page.screenshot({ path: join(evidence, 'external-approval.png') });
     await action('Approve and start');
     const delivered = await advance(id, 'ready');
+    // Verification passed on a page that still asks for the blocked files.
+    assert.ok(
+      source
+        .git('show', delivered.finalSha + ':index.html')
+        .startsWith(externalFiles),
+    );
     assert.deepEqual(delivered.briefOrigin, {
       ...drafted.briefOrigin,
       edited: true,
@@ -874,6 +926,7 @@ export async function alphaBrowser({ root, env, repo }) {
     );
 
     await repositoryBriefJourney();
+    await separateFilesJourney();
 
     await page.goto('/setup');
     await button('Start from scratch').click();

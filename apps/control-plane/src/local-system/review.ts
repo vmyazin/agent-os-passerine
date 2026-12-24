@@ -7,13 +7,14 @@ import {
   persistenceId,
   type DomainRepository,
 } from '@agentos/core';
-import { assertContainedRepository, runGit } from '@agentos/adapters';
+import { assertContainedRepository } from '@agentos/adapters';
 import {
   ServiceError,
   type RunProjection,
 } from '../application/control-plane-service';
 import { isRunPreviewAvailable } from './run-preview';
 import { demoEnabled, reviewSample } from './review-sample';
+import { assertDeliverablePage, readPage } from './page-resources';
 
 const fraction = z.number().min(0).max(1);
 export const reviewRequest = z
@@ -47,7 +48,7 @@ const capture = z.object({ desktop: jpeg, mobile: jpeg });
 function unavailable(): never {
   throw new ServiceError(
     'static_preview_unavailable',
-    'No self-contained index.html available. Open the run for details.',
+    'No root index.html of up to 512 KiB is available for this revision. Open the run for details.',
     409,
   );
 }
@@ -90,19 +91,9 @@ export async function revisionHtml(
     if (sample.id === run.id && sample.sha === sha) return sample.html;
   }
   const dir = await revisionRepository(repo, run, sha, root);
-  const tree = await runGit(dir, ['ls-tree', '-l', sha, 'index.html']);
-  const match = /^100(?:644|755) blob ([a-f0-9]{40}) +(\d+)\tindex\.html$/.exec(
-    tree,
-  );
-  if (!match?.[1] || Number(match[2]) > 512 * 1024) return unavailable();
-  const html = await runGit(dir, ['cat-file', 'blob', match[1]], { raw: true });
-  if (
-    !html.trim() ||
-    /<(?:script|link|img)\b[^>]*\b(?:src|href)\s*=\s*["']?(?!data:)[./a-z0-9]/i.test(
-      html,
-    )
-  )
-    return unavailable();
+  const html = await readPage(dir, sha);
+  if (!html?.trim()) return unavailable();
+  assertDeliverablePage(html);
   return html;
 }
 
@@ -196,8 +187,12 @@ export async function reviewRevision(
     );
     if (cached.success) return cached.data;
   }
+  // Keep the specific refusal. Git and configuration errors can hold paths.
   const html = await revisionHtml(repo, run, request.sha, root).catch(
-    unavailable,
+    (error: unknown) => {
+      if (error instanceof ServiceError) throw error;
+      return unavailable();
+    },
   );
   const result = await render(html, request);
   if ('image' in result) return result;

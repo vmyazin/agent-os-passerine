@@ -49,6 +49,7 @@ import {
 } from './control-plane-service';
 import { sweepInsights, type InsightDependencies } from './project-insights';
 import { repositoryFromEnv } from '../persistence/repository-factory';
+import { readPage } from '../local-system/page-resources';
 
 const deterministicId: IdGenerator = (kind, idempotencyKey) =>
   persistenceId(
@@ -88,9 +89,11 @@ export async function readBriefSource(
   source: ProjectSource,
   expectedSha?: string,
 ) {
-  return source.kind === 'local'
-    ? readLocalBrief(source, expectedSha)
-    : githubProjectSourceReaderFromEnv().readBrief(source, expectedSha);
+  if (source.kind !== 'local')
+    return githubProjectSourceReaderFromEnv().readBrief(source, expectedSha);
+  const brief = await readLocalBrief(source, expectedSha);
+  // Excerpts are shortened. Judge the whole page at the same commit.
+  return { ...brief, page: await readPage(source.localPath, brief.headSha) };
 }
 
 export function projectSourceGatewayFromEnv(): ProjectSourceGateway {

@@ -1,6 +1,7 @@
 import {
   alphaCheckout,
   assertContainedRepository,
+  inspectLocalProjectSource,
   runGit,
 } from '@agentos/adapters';
 import {
@@ -22,6 +23,10 @@ import {
   type PlanningRequest,
 } from './alpha-agent';
 import { localSetupCommands } from './setup-readiness';
+import {
+  assertDeliverablePage,
+  readPage,
+} from '../local-system/page-resources';
 import type { ControlPlaneService } from './control-plane-service';
 
 export async function verifiedParent(
@@ -60,6 +65,51 @@ export async function verifiedParent(
   };
 }
 
+// The page the next plan would start from, read only from committed objects.
+// Null means there is no local page to judge, not that the page is acceptable.
+export async function startingPage(
+  repo: DomainRepository,
+  id: ProjectId,
+  replaces: AlphaRecord['replaces'],
+  preparedSha?: string,
+) {
+  try {
+    const config = await repo.getLatestConfigRevision(id);
+    const project = config && parseAgentOsConfig(config.config).project;
+    const root = process.env.AGENTOS_LOCAL_WORKSPACES_ROOT?.trim();
+    if (project?.localPath && project.defaultBranch && root) {
+      const path = await assertContainedRepository(project.localPath, root);
+      const parent =
+        !preparedSha && replaces
+          ? await verifiedParent(
+              repo,
+              id,
+              await alphaRevision(repo, id, replaces),
+            )
+          : null;
+      return await readPage(
+        path,
+        preparedSha ??
+          parent?.sha ??
+          (await runGit(path, [
+            'rev-parse',
+            'refs/heads/' + project.defaultBranch,
+          ])),
+      );
+    }
+    // Import already permits reading commits of the registered repository.
+    const source = await repo.getProjectSource(id);
+    if (source?.kind !== 'local') return null;
+    const { canonicalLocation, headSha } =
+      await inspectLocalProjectSource(source);
+    return canonicalLocation === source.localPath
+      ? await readPage(canonicalLocation, headSha)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function alphaContext(
   repo: DomainRepository,
   service: ControlPlaneService,
@@ -83,8 +133,10 @@ export async function alphaContext(
   const prior = previous?.plan ?? null;
   const text = asObject(memory?.data)?.text;
   if (mode === 'brief') {
-    // A proposal without a verified source is for review only. Do not
-    // inspect a checkout or run a project command with import permissions.
+    // A proposal without a verified source is for review only. Never run a
+    // project command or share its files with import permissions. Check only
+    // whether the committed page could be delivered, before the request.
+    assertDeliverablePage(await startingPage(repo, id, current.replaces));
     return {
       source: null,
       modelId,
@@ -158,6 +210,7 @@ export async function alphaContext(
       'The committed snapshot is unavailable or unsupported. Check the branch and page size.',
     ),
   );
+  assertDeliverablePage(html);
   const manifest = files.find((f) => f.path === 'package.json');
   const testScript = manifest
     ? (JSON.parse(manifest.content) as { scripts?: { test?: string } }).scripts

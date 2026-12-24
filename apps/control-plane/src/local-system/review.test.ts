@@ -15,7 +15,7 @@ import type { RunProjection } from '../application/control-plane-service';
 import { buildLocalSetupConfig } from '../application/local-setup-config';
 import { revisionHtml, reviewRequest } from './review';
 
-it('reads the verified Git blob even after the branch moves and refuses symlinks and external pages', async () => {
+it('reads the verified Git blob even after the branch moves, allows external files and refuses symlinks and separate scripts', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'review-')));
   try {
     const path = join(root, 'repo');
@@ -50,6 +50,11 @@ it('reads the verified Git blob even after the branch moves and refuses symlinks
     rmSync(file);
     symlinkSync('elsewhere', file);
     const last = commit();
+    rmSync(file);
+    const external =
+      '<link rel="stylesheet" href="https://cdn.example.invalid/lib.css"><script src="https://cdn.example.invalid/lib.js"></script><p>Works</p>\n';
+    writeFileSync(file, external);
+    const hosted = commit();
     git('replace', first, second);
     const config = buildLocalSetupConfig({
       name: 'review',
@@ -80,7 +85,10 @@ it('reads the verified Git blob even after the branch moves and refuses symlinks
         workspace,
       );
     await expect(read(first)).resolves.toBe(original);
-    await expect(read(second)).rejects.toThrow();
+    await expect(read(hosted)).resolves.toBe(external);
+    await expect(read(second)).rejects.toMatchObject({
+      code: 'page_needs_files',
+    });
     await expect(read(last)).rejects.toThrow();
     await expect(read(first, join(root, 'outside'))).rejects.toThrow();
     await expect(read(first, root, pathToFileURL(root).href)).rejects.toThrow();

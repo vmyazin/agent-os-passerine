@@ -23,11 +23,15 @@ import {
   assertContainedRepository,
 } from '@agentos/adapters';
 import { reviewRevision } from '../local-system/review';
+import { assertDeliverablePage } from '../local-system/page-resources';
 import { alphaChange, alphaConflict, readAlpha } from './alpha-plans';
 import { settlePause } from './alpha-activation';
 import { verifiedParent } from './alpha-source';
 import { runLocalBaseline } from './local-baseline';
-import type { ControlPlaneService } from './control-plane-service';
+import {
+  ServiceError,
+  type ControlPlaneService,
+} from './control-plane-service';
 
 export async function readEvidence(
   repo: DomainRepository,
@@ -163,6 +167,40 @@ async function attach(
   };
 }
 
+const stages = {
+  delivery:
+    'The delivered branch or commit could not be read. Check that it still exists in the local repository.',
+  baseline:
+    'The approved test command could not run in the local sandbox. Check the local setup.',
+  journeys:
+    'The planned checks did not finish in sandboxed Chromium. Check the Playwright Chromium installation.',
+  screenshots: 'The screenshots could not be captured or saved.',
+  evidence: 'The results could not be saved.',
+};
+// These messages are written for the owner. Any other error can carry a path,
+// command output or page content, so only its stage is reported.
+const explained = new Set([
+  'alpha_conflict',
+  'page_needs_files',
+  'static_preview_unavailable',
+  'capture_failed',
+  'capture_busy',
+]);
+export function verificationFailure(
+  error: unknown,
+  stage: keyof typeof stages,
+) {
+  const known = error instanceof ServiceError && explained.has(error.code);
+  return [
+    'Verification could not finish.',
+    known ? error.message : stages[stage],
+    known && error.code === 'page_needs_files'
+      ? // A scope change would start from this same page and be refused.
+        'Retrying this revision gives the same result. Start a fresh brief to build again from the default branch.'
+      : 'Then retry verification.',
+  ].join(' ');
+}
+
 let active = false;
 export async function verifyAlpha(
   repo: DomainRepository,
@@ -262,13 +300,14 @@ export async function verifyAlpha(
       { key: randomUUID(), revision: current.revision },
       () => ({ ...current, status: 'verifying' }),
     );
+    let stage: keyof typeof stages = 'delivery';
     try {
       const items = await repo.listBacklogItems(queue.id, { limit: 100 });
       if (
         items.length !== plan.tasks.length ||
         items.some((i) => i.status !== 'succeeded' || !i.runId)
       )
-        alphaConflict('Incomplete delivery.');
+        alphaConflict('Not every planned task has a published result.');
       const { parent, root, localPath } = await currentDelivery(
         repo,
         id,
@@ -281,12 +320,17 @@ export async function verifyAlpha(
         branch: parent.branch,
         sha: parent.sha,
       });
-      if (!html) alphaConflict('Missing page.');
+      if (!html)
+        alphaConflict('The delivered revision has no root index.html.');
+      assertDeliverablePage(html);
+      stage = 'baseline';
       const baseline = await runLocalBaseline(files, source.command);
+      stage = 'journeys';
       const checks = await checkJourneys(
         html,
         parseAlphaPlan(plan, source.available).journeys,
       );
+      stage = 'screenshots';
       const run = await service.getRun(parent.runId);
       await reviewRevision(
         repo,
@@ -294,9 +338,11 @@ export async function verifyAlpha(
         { runId: run.id, sha: parent.sha, actions: [] },
         root,
       );
+      stage = 'delivery';
       const confirmed = await currentDelivery(repo, id, record);
       if (confirmed.parent.sha !== parent.sha)
-        alphaConflict('Revision changed.');
+        alphaConflict('The delivered revision changed during the checks.');
+      stage = 'evidence';
       const evidence = {
         id: randomUUID(),
         proposalId: approvedId,
@@ -315,7 +361,7 @@ export async function verifyAlpha(
         { key: randomUUID(), revision: record.revision },
         () => attach(repo, id, record, evidence),
       );
-    } catch {
+    } catch (error) {
       await alphaChange(
         repo,
         id,
@@ -324,8 +370,7 @@ export async function verifyAlpha(
         () => ({
           ...record,
           status: 'failed',
-          message:
-            'Verification could not finish. Check the branch, local baseline and sandboxed Chromium, then retry verification.',
+          message: verificationFailure(error, stage),
         }),
       );
     }

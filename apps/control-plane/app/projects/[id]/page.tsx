@@ -10,6 +10,8 @@ import { isRunPreviewAvailable } from '../../../src/local-system/run-preview';
 import { AlphaPanel } from '../../../src/ui/alpha-plan';
 import { readAlpha, alphaProject } from '../../../src/application/alpha-plans';
 import { planningOptions } from '../../../src/application/alpha-agent';
+import { startingPage } from '../../../src/application/alpha-source';
+import { pageNotice } from '../../../src/local-system/page-resources';
 // app/projects/[id]/page.tsx
 import { projectBrief } from '../../../src/application/supervision';
 import {
@@ -108,6 +110,21 @@ export default async function ProjectDetailPage({
         alpha.replaces,
       )
     : null;
+  // Only a plan that can still be changed or approved needs this read.
+  const page =
+    !alpha ||
+    ['discarded', 'drafting', 'draft', 'question', 'proposal'].includes(
+      alpha.status,
+    )
+      ? pageNotice(
+          await startingPage(
+            repositoryFromEnv(),
+            alphaProject(project.id),
+            alpha?.replaces ?? null,
+            alpha?.status === 'proposal' ? alpha.source?.sha : undefined,
+          ),
+        )
+      : null;
   const chain = alpha?.finalRunId
     ? (await controlPlaneService().getRun(alpha.finalRunId)).chain
     : undefined;
@@ -190,6 +207,7 @@ export default async function ProjectDetailPage({
         importedBranch={project.source?.defaultBranch}
         openBrief={(await searchParams).plan === '1'}
         canRunApp={isRunPreviewAvailable()}
+        page={page}
         feature={{
           configured,
           revisions: revisions.filter((r) => r.currentConfig),
