@@ -669,7 +669,14 @@ export async function alphaBrowser({ root, env, repo }) {
       ],
       ['draft', null, null, 0, null],
     );
-    assert.ok(await button('Generate proposal with Codex').isEnabled());
+    // Saving reloads the page, and the button stays disabled until it hydrates.
+    await page
+      .getByRole('button', {
+        name: 'Generate proposal with Codex',
+        exact: true,
+        disabled: false,
+      })
+      .waitFor();
     assert.ok(
       await repo.getProjectDocument(
         tasks,
