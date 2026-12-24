@@ -51,7 +51,13 @@ async function fixture() {
     source,
     { idempotencyKey: 'import', fingerprint: 'sample' },
   );
-  const read = vi.fn(async () => ({ headSha, files }));
+  const read = vi.fn(
+    async (): Promise<{
+      headSha: string;
+      files: { path: string; text: string }[];
+      page?: string | null;
+    }> => ({ headSha, files }),
+  );
   const draft = vi.fn(async () => reply);
   const run = (request: Parameters<typeof extractRepositoryBrief>[2] = input) =>
     extractRepositoryBrief(repo, id, request, models, read, draft);
@@ -95,6 +101,25 @@ it('rejects stale branch and billing before reading or requesting a model', asyn
   read.mockResolvedValueOnce({ headSha, files: [] });
   await expect(run()).rejects.toMatchObject({ status: 409 });
   expect(draft).not.toHaveBeenCalled();
+});
+
+it('refuses a page that needs its own files before reserving or sending a request', async () => {
+  const { repo, id, read, draft, run } = await fixture();
+  read.mockResolvedValueOnce({
+    headSha,
+    files,
+    page: '<script src="app.js"></script>',
+  });
+  await expect(run()).rejects.toMatchObject({ code: 'page_needs_files' });
+  expect(draft).not.toHaveBeenCalled();
+  expect(await readAlpha(repo, id)).toBeNull();
+  read.mockResolvedValueOnce({
+    headSha,
+    files,
+    page: '<script src="https://cdn.example.invalid/a.js"></script>',
+  });
+  await run({ ...input, key: 'external' });
+  expect(draft).toHaveBeenCalledTimes(1);
 });
 
 it('does not repeat a failed charge or leak provider errors, and permits an explicit retry', async () => {

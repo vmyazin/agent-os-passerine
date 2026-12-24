@@ -45,9 +45,25 @@ The Inbox links to project planning questions and uses the same controls for age
 
 For a credential-free preview, run `PASSERINE_DEV_PORT=3377 npm run dev:demo`. Sign in locally, then POST to `/api/test/seed?question=1` from the same origin in the development memory preview. Visit `/projects/e2e-project#alpha` and `/inbox`. This seed leaves an existing brief untouched.
 
+## Files the page loads
+
+Checks, screenshots and **Run app** open one committed `index.html` with all network requests blocked. Passerine applies one rule to that page before it sends a request to an agent, when you prepare or approve a plan, and again at final verification.
+
+| `index.html` loads                                      | Result                                                                          |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Scripts, stylesheets or images from other hosts         | Accepted. The project says before planning and approval that they will not load |
+| Its own images, icons or media files                    | Accepted with the same notice                                                   |
+| Its own separate script or stylesheet, such as `app.js` | Refused. Move the code into `index.html` and commit it                          |
+
+A page that depends on a blocked library can look or behave differently in the checks. Approve only if the planned checks make sense without it. An accepted alpha does not show that those files work.
+
+Before planning, Passerine reads the page from the local repository's committed branch. An unreadable page does not stop a brief-only plan, and the page is checked again before approval. A GitHub import is not checked this way because an alpha needs a local workspace. The rule reads HTML, including imports in inline modules and styles. It cannot see files that a script requests while it runs.
+
+If verification stops, the project names the step that failed. The message leaves out paths, page content and raw errors. If the agent added a separate script or stylesheet, a scope change would start from that same page and be refused. Start a fresh brief to build again from the default branch.
+
 ## Supported boundary
 
-Delivery requires a configured local Git repository, durable storage, the process worker, sandboxed baseline tests and Chromium. The first version supports one active plan per project and one self-contained root `index.html` of at most 512 KiB. Setup, manual backlogs and other providers keep their own permissions. The default limit is three unmerged deliveries. Reduce scope when either depth or the sum of per-task allowances exceeds the remaining limit.
+Delivery requires a configured local Git repository, durable storage, the process worker, sandboxed baseline tests and Chromium. The first version supports one active plan per project and one root `index.html` of at most 512 KiB, without separate script or stylesheet files of its own. Setup, manual backlogs and other providers keep their own permissions. The default limit is three unmerged deliveries. Reduce scope when either depth or the sum of per-task allowances exceeds the remaining limit.
 
 Each automated journey starts fresh. It can fill a labeled field, click a named button and compare an exact visible value on a labeled element. Use unique accessible labels. The [preview](supervision.md) has no network, shared storage or form submission. Use direct button handlers. Screenshots and text assertions do not prove accessibility, mobile layout or general correctness. Request manual checks for behavior the verifier cannot express.
 
@@ -55,5 +71,6 @@ Each automated journey starts fresh. It can fill a labeled field, click a named 
 
 - `packages/core/src/alpha-plan.ts` validates coverage and order. `alpha-plans.ts` in the control plane stores immutable revisions, request receipts and an optimistic `alpha:current` pointer as project documents. Refresh a stale tab before making another decision. An interrupted planner or repository draft request can be explicitly retried after 150 seconds.
 - `alpha-activation.ts` persists a reserved binding before populating a paused queue. Reconciliation finishes interrupted writes. Ordinary queue controls cannot authorize this work. `delegatedTask` in `packages/core/src/delegation.ts` rechecks the grant and predecessor before using it. Editing project memory, switching models or changing configuration can require a fresh decision.
+- `apps/control-plane/src/local-system/page-resources.ts` holds the page rule for planning, approval, verification and review.
 - `alpha-verification.ts` checks out the exact commit, reruns the baseline and calls `scripts/verify-alpha.mjs`. Separate evidence records link observations to a proposal, run and commit. A later manual result links to earlier evidence. Verification claims older than three minutes can be recovered. If a branch moved, restore or review the intended source before continuing.
 - The [browser trial](../codex/phase-three-trial.md) uses disposable projects. Run `pnpm test:alpha` with PostgreSQL 16 on the PATH. The trial replaces only the subscription client and database transport. It creates the projects through Setup and invokes reconciliation at known checkpoints.

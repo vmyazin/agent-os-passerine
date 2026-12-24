@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
-export async function seedTaskList(root, name = 'errands', readme) {
+export async function seedTaskList(root, name = 'errands', readme, head = '') {
   const { localPath } = await initializeLocalRepository({
     workspacesRoot: root,
     name,
@@ -19,7 +19,7 @@ export async function seedTaskList(root, name = 'errands', readme) {
   );
   writeFileSync(
     join(localPath, 'index.html'),
-    `<meta name="viewport" content="width=device-width">
+    `${head}<meta name="viewport" content="width=device-width">
  <style>body{font:18px system-ui;margin:40px auto;max-width:520px;background:#faf8f3;color:#283447}button{margin:6px 0;padding:12px;border:1px solid #aba9a7;background:white;border-radius:8px}button[aria-pressed=true]{text-decoration:line-through}main{padding:18px}</style>
  <h1>Tasks</h1><main><p aria-label="Tasks"></p></main>
  <script>let filtered=false;const items=[{name:'Send estimate',done:false},{name:'Book room',done:true}];

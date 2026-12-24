@@ -29,6 +29,7 @@ import {
 import { ProjectBuild, RestorePlan, type BuildOptions } from './project-build';
 import { ProposalScope } from './proposal-document';
 import type { PlanningTurn } from '../application/alpha-planning';
+import type { PageNotice } from '../local-system/page-resources';
 
 const subscribe = () => () => {};
 export function PlanDetails({
@@ -179,6 +180,7 @@ export function AlphaPanel({
   openBrief,
   importedBranch,
   canRunApp,
+  page,
   feature,
   preserved,
   remaining,
@@ -201,6 +203,7 @@ export function AlphaPanel({
   openBrief: boolean;
   importedBranch?: string | undefined;
   canRunApp: boolean;
+  page: PageNotice | null;
   preserved: string[];
   remaining: number | null;
   projectId: string;
@@ -400,6 +403,12 @@ export function AlphaPanel({
     !status || ['drafting', 'draft', 'question', 'proposal'].includes(status);
   const planningStage = editable || status === 'planning';
   const waiting = planningStage && !!display?.active;
+  const approving =
+    status === 'proposal' &&
+    building &&
+    !!current?.source &&
+    canApprove &&
+    !expired;
   const discard = editable && current && !current.replaces && (
     <Button variant="quiet" onClick={() => send('discard')}>
       Discard draft
@@ -636,6 +645,16 @@ export function AlphaPanel({
           current.message !== display?.detail && (
             <p role="status">{current.message}</p>
           )}
+        {planningStage && page && !approving && page.message !== error && (
+          <p role="note">
+            <strong>
+              {page.refused
+                ? 'This page can’t be delivered as an alpha.'
+                : 'Some files won’t load during checks.'}
+            </strong>{' '}
+            {page.message}
+          </p>
+        )}
         {current?.backlogId ? (
           <details>
             <summary>Approved plan and requirements</summary>
@@ -660,7 +679,7 @@ export function AlphaPanel({
             ref={buildRef}
             aria-label="Build permissions"
           >
-            {building && current.source && canApprove && !expired ? (
+            {approving && current.source ? (
               <>
                 <h3>Ready to build with {agent.name}</h3>
                 <p>
@@ -691,6 +710,7 @@ export function AlphaPanel({
                         timeStyle: 'long',
                       }).format(new Date(current.expiresAt))}
                   </p>
+                  {page && <p>{page.message}</p>}
                   <p>
                     Work stops on failure or changed permissions. Subscription
                     quota unknown. No paid fallback.

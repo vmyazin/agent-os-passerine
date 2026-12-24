@@ -231,7 +231,7 @@ export function AlphaReview({
             )}
           </>
         )}
-        {!evidence && status === 'failed' && (
+        {!evidence && status === 'failed' && !record.message && (
           <p>
             Matching evidence is unavailable. Check the branch and refresh after
             reconciliation.

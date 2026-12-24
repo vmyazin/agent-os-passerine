@@ -18,6 +18,7 @@ import {
 } from './alpha-plans';
 import type { RunModelSettingsProjection } from './control-plane-service';
 import { subscriptionEnvironment } from './local-subscriptions';
+import { assertDeliverablePage } from '../local-system/page-resources';
 
 export function briefAgents(
   models: RunModelSettingsProjection,
@@ -47,7 +48,11 @@ export async function extractRepositoryBrief(
   read: (
     source: ProjectSource,
     expectedSha?: string,
-  ) => Promise<{ headSha: string; files: { path: string; text: string }[] }>,
+  ) => Promise<{
+    headSha: string;
+    files: { path: string; text: string }[];
+    page?: string | null;
+  }>,
   draft = draftRepositoryBrief,
 ) {
   const [source, current, config] = await Promise.all([
@@ -73,11 +78,13 @@ export async function extractRepositoryBrief(
     alphaConflict(
       'The selected agent is unavailable or changed. Check Settings before drafting.',
     );
-  const { headSha, files } = await read(source, input.expectedSha).catch(() =>
-    alphaConflict(
-      'Could not read the selected revision. Check the branch and try again or enter your own brief.',
-    ),
+  const { headSha, files, page } = await read(source, input.expectedSha).catch(
+    () =>
+      alphaConflict(
+        'Could not read the selected revision. Check the branch and try again or enter your own brief.',
+      ),
   );
+  assertDeliverablePage(page ?? null);
   if (!files.length)
     alphaConflict(
       'No suitable committed documentation or source files were found. Enter your own brief.',
