@@ -46,6 +46,7 @@ discards the edit; fix the code or the doc it was generated from and regenerate.
 - Claude Code or Google client support → read `docs/architecture/claude-subscription.md` first because an active login cannot establish billing policy by itself.
 - Codex subscription setup or worker behavior → read
   `docs/architecture/codex-subscription.md` first because sign-in, quota and local execution have separate checks.
+- Project memory, model-derived insights or what a run remembers → read `docs/architecture/project-memory.md` first because owner decisions pin approvals and generated text must stay separate.
 - Product direction or delegated execution → start with `docs/roadmap.md` and its
   phase spec, because historical workflow docs describe older executors.
 

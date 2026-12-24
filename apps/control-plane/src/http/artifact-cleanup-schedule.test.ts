@@ -16,5 +16,9 @@ describe('artifact retention schedule', () => {
       path: '/api/internal/artifacts/cleanup',
       schedule: '*/10 * * * *',
     });
+    expect(config.crons).toContainEqual({
+      path: '/api/internal/memory/insights',
+      schedule: '*/10 * * * *',
+    });
   });
 });

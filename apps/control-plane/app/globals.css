@@ -3075,6 +3075,58 @@ button.dialog-close {
 .review-note .btn {
   justify-self: start;
 }
+/* Model-derived notes sit below the owner's own decisions, never among them. */
+.insights {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-soft);
+}
+.insights :is(h3, h4) {
+  margin: 0;
+  font-size: 1rem;
+}
+.insights h4 {
+  margin-top: 8px;
+  font-size: 0.9rem;
+}
+.insights ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.insight {
+  background: var(--surface-inset);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.owner-panel .insight-text {
+  color: var(--ink-command);
+  font-size: 0.95rem;
+}
+.owner-panel .insight-source {
+  color: var(--ink-secondary);
+  font-size: 0.82rem;
+}
+.owner-panel .insight-concern {
+  background: var(--status-waiting-surface);
+  border: 1px solid var(--status-waiting-line);
+  border-radius: 8px;
+  color: var(--ink-command);
+  padding: 6px 10px;
+}
+.insight-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.insights details ul {
+  margin-top: 8px;
+}
 .backlog .owner-panel {
   margin: 10px 0;
   background: var(--surface-inset);

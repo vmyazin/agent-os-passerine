@@ -47,6 +47,7 @@ import {
   type IdGenerator,
   type ProjectSourceGateway,
 } from './control-plane-service';
+import { sweepInsights, type InsightDependencies } from './project-insights';
 import { repositoryFromEnv } from '../persistence/repository-factory';
 
 const deterministicId: IdGenerator = (kind, idempotencyKey) =>
@@ -809,6 +810,18 @@ export function controlPlaneService(): ControlPlaneService {
     );
   }
   return service;
+}
+
+export function insightDependencies(): InsightDependencies {
+  const current = controlPlaneService();
+  return {
+    models: () => current.getRunModelSettings(),
+    approvedRequirements: (runId) => current.approvedRequirements(runId),
+  };
+}
+
+export function sweepConfiguredInsights() {
+  return sweepInsights(repositoryFromEnv(), insightDependencies());
 }
 
 export function resetControlPlaneServiceForTests(): void {

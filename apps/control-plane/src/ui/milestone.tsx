@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useClientReady } from './use-client-ready';
 import type { BacklogProjection } from '../application/control-plane-service';
 import type { projectBrief } from '../application/supervision';
@@ -22,10 +22,14 @@ export function Decisions({
   projectId,
   text,
   revision,
+  toReview = 0,
+  children,
 }: {
   projectId: string;
   text: string;
   revision: number;
+  toReview?: number;
+  children?: ReactNode;
 }) {
   const ready = useClientReady();
   const [message, setMessage] = useState('');
@@ -38,6 +42,11 @@ export function Decisions({
             revision +
             (revision === 1 ? ' saved revision' : ' saved revisions')
           : ''}
+        {toReview > 0 &&
+          ' · ' +
+            toReview +
+            (toReview === 1 ? ' insight' : ' insights') +
+            ' to review'}
       </summary>
       <form
         onSubmit={async (e) => {
@@ -73,6 +82,7 @@ export function Decisions({
         <Button type="submit">Save decisions</Button>
         <span role="status">{message}</span>
       </form>
+      {children}
     </details>
   );
 }

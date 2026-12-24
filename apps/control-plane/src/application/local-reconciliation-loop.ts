@@ -30,6 +30,7 @@ export interface LocalReconciliationLoop {
  */
 export function startLocalReconciliationLoop({
   run = runConfiguredWorkflowReconciliation,
+  label = 'workflow reconciliation',
   log = (message: string) => console.info(message),
   intervalMs = sweepInterval(),
   firstDelayMs = FIRST_SWEEP_DELAY_MS,
@@ -39,6 +40,8 @@ export function startLocalReconciliationLoop({
   clearDelay = clearTimeout,
 }: {
   readonly run?: () => Promise<unknown>;
+  /** Names this sweep in the one-time failure message. */
+  readonly label?: string;
   readonly log?: (message: string) => void;
   readonly intervalMs?: number;
   readonly firstDelayMs?: number;
@@ -64,7 +67,7 @@ export function startLocalReconciliationLoop({
       if (!reported) {
         reported = true;
         log(
-          `[agentos] local workflow reconciliation is not running: ${
+          `[agentos] local ${label} is not running: ${
             error instanceof Error ? error.message : String(error)
           }`,
         );

@@ -12,6 +12,11 @@ import { readAlpha, alphaProject } from '../../../src/application/alpha-plans';
 import { planningOptions } from '../../../src/application/alpha-agent';
 // app/projects/[id]/page.tsx
 import { projectBrief } from '../../../src/application/supervision';
+import {
+  insightsToReview,
+  insightsView,
+} from '../../../src/application/project-insights';
+import { ProjectInsights } from '../../../src/ui/project-insights';
 import { repositoryFromEnv } from '../../../src/persistence/repository-factory';
 import { Decisions, MilestoneScope } from '../../../src/ui/milestone';
 import { notFound } from 'next/navigation';
@@ -72,6 +77,7 @@ export default async function ProjectDetailPage({
     controlPlaneService().waitingRunIds(project.id),
     readAlpha(repositoryFromEnv(), alphaProject(project.id)),
   ]);
+  const insights = await insightsView(repositoryFromEnv(), project.id, models);
   const requested = (await searchParams).feature;
   const { revisions, base } = isRunPreviewAvailable()
     ? await featureHistory(
@@ -269,7 +275,14 @@ export default async function ProjectDetailPage({
         projectId={project.id}
         revision={brief.memoryRevision}
         text={brief.text}
-      />
+        toReview={insightsToReview(insights)}
+      >
+        <ProjectInsights
+          projectId={project.id}
+          view={insights}
+          timeZone={timeZone}
+        />
+      </Decisions>
       {backlogs.length === 0 ? (
         configured && (
           <div className="project-actions">

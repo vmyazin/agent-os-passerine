@@ -8,6 +8,8 @@
  * `next dev` cannot reproduce how a stalled run actually ends -- runs whose
  * worker vanished sit in 'running' or 'waiting' forever instead of failing at
  * their deadline.
+ *
+ * Project insights have a cron there too, so the same applies to them.
  */
 export async function register(): Promise<void> {
   // register() is also called for the edge runtime, which cannot open a
@@ -35,5 +37,15 @@ export async function register(): Promise<void> {
   // dispatch runtime in through this file.
   const { startLocalReconciliationLoop } =
     await import('./src/application/local-reconciliation-loop');
-  globals[started] = startLocalReconciliationLoop();
+  const { sweepConfiguredInsights } = await import('./src/application/runtime');
+  globals[started] = [
+    startLocalReconciliationLoop(),
+    // A model request can take two minutes. On its own timer it cannot hold
+    // up dispatch or verification.
+    startLocalReconciliationLoop({
+      run: sweepConfiguredInsights,
+      label: 'project insights',
+      intervalMs: 60_000,
+    }),
+  ];
 }

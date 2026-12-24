@@ -150,8 +150,8 @@ export function PlanningConversation({
           <details>
             <summary>What gets shared?</summary>
             <p>
-              Your brief, answers, project memory and any previous proposal,
-              scope and change request.
+              Your brief, answers, project memory with accepted insights, and
+              any previous proposal, scope and change request.
               {agent.request.mode === 'project'
                 ? ' The agent also receives the committed index.html and approved test command.'
                 : ' No repository files are sent or tests run.'}

@@ -17,11 +17,14 @@ import { createFeatureWorkflowTaskHandler } from './task-handler.js';
 const now = isoTimestamp('2026-08-17T12:00:00.000Z');
 
 describe('feature workflow task handler', () => {
-  const seed = async (chain?: {
-    readonly baseRunId: string;
-    readonly baseBranch: string;
-    readonly baseCommitSha: string;
-  }) => {
+  const seed = async (
+    chain?: {
+      readonly baseRunId: string;
+      readonly baseBranch: string;
+      readonly baseCommitSha: string;
+    },
+    extra: Record<string, string | { id: string; text: string }[]> = {},
+  ) => {
     const config = {
       version: 1 as const,
       project: { name: 'Passerine', defaultBranch: 'main' },
@@ -113,6 +116,7 @@ describe('feature workflow task handler', () => {
         idempotencyKey: 'secretless-key',
         title: 'Status',
         description: 'Add it.',
+        ...extra,
         ...(chain === undefined ? {} : { chain }),
         provenance: {
           repositorySha: 'a'.repeat(40),
@@ -187,6 +191,21 @@ describe('feature workflow task handler', () => {
         },
       }),
     ]);
+  });
+
+  it('accepts bounded project insights and rejects malformed ones', async () => {
+    const note = { id: crypto.randomUUID(), text: 'Use tabs.' };
+    const payload = {
+      version: 'feature-task-payload-v1' as const,
+      runId: 'run-1',
+    };
+    const valid = await seed(undefined, { projectInsights: [note] });
+    await valid.handler.run(payload);
+    expect(valid.seen).toHaveLength(1);
+    const invalid = await seed(undefined, {
+      projectInsights: Array.from({ length: 21 }, () => note),
+    });
+    await expect(invalid.handler.run(payload)).rejects.toThrow('invalid');
   });
 
   it('ingests a chained run at its base commit, not at the configuration SHA', async () => {
