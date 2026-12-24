@@ -6,7 +6,7 @@ Status: Approved design
 
 The first real repository trial spent four agent requests on a page that final verification always refused, because it loads a stylesheet library and scripts from other hosts. Import, planning and approval never applied that rule, and the failure message named the wrong causes.
 
-The owner chose on 2026-12-24 to accept files from other hosts with a notice and to refuse pages that need their own script or stylesheet files. Treating the project's own images like files from other hosts is a proposal the owner has not confirmed separately.
+The owner chose on 2026-12-24 to accept files from other hosts with a notice and to refuse pages that need their own script or stylesheet files. The owner then confirmed that the project's own images and icons are accepted with the same notice.
 
 ## Goals
 
