@@ -1,7 +1,19 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, realpath, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
+
+import {
+  packageManagerFor,
+  packageManagerRuntime,
+} from '../runtime/package-manager.js';
 
 export type CodexStatus =
   'ready' | 'missing' | 'login_required' | 'unavailable';
@@ -33,13 +45,16 @@ export function execute(
   signal?: AbortSignal,
   prompt?: string,
   name: 'Codex' | 'Claude Code' = 'Codex',
+  tools?: string,
 ) {
   return new Promise<string>((resolve, reject) => {
     if (signal?.aborted) return reject(new Error(name + ' cancelled'));
     const group = process.platform !== 'win32';
+    const env = clientEnv(name);
+    if (tools) env.PATH = [tools, env.PATH].filter(Boolean).join(delimiter);
     const child = spawn(bin, args, {
       cwd,
-      env: clientEnv(name),
+      env,
       detached: group,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -192,6 +207,47 @@ export async function codexStatus(
   }
 }
 
+const quote = (path: string) => "'" + path.replaceAll("'", "'\\''") + "'";
+
+/**
+ * Makes npm or pnpm available for approved checks. The launchers beside Node
+ * are symlinks, which the macOS sandbox refuses to follow, so wrappers call
+ * the resolved scripts. The first returned path holds the wrappers. The sandbox
+ * must be able to read them all.
+ */
+async function installPackageManagers(
+  directory: string,
+  commands: Iterable<string>,
+): Promise<string[]> {
+  if (process.platform === 'win32') return [];
+  await mkdir(directory);
+  const wrappers = await realpath(directory);
+  // The host path can hold directories behind symlinks, including a macOS
+  // default. The sandbox denies those, and a package manager looking there for
+  // sh stops with EPERM instead of trying the next one. Use the setup
+  // baseline's search path for it and its scripts.
+  const search = [wrappers, dirname(process.execPath), '/usr/bin', '/bin'];
+  const reads = new Set<string>();
+  for (const command of commands) {
+    const name = packageManagerFor(command);
+    const runtime = name && (await packageManagerRuntime(name));
+    if (!runtime) continue;
+    await writeFile(
+      join(wrappers, name),
+      [
+        '#!/bin/sh',
+        'export PATH=' + quote(search.join(delimiter)),
+        `exec ${quote(process.execPath)} ${quote(runtime.entry)} "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o700 },
+    );
+    reads.add(wrappers);
+    for (const path of runtime.directories) reads.add(path);
+  }
+  return [...reads];
+}
+
 export interface CodexInvocation {
   readonly cwd: string;
   readonly signal: AbortSignal;
@@ -199,6 +255,8 @@ export interface CodexInvocation {
   readonly prompt: string;
   readonly writable: boolean;
   readonly schema: object;
+  /** Approved checks this session may run inside its sandbox. */
+  readonly commands?: Iterable<string>;
 }
 
 export async function invokeCodex(bin: string, request: CodexInvocation) {
@@ -218,7 +276,11 @@ export async function invokeCodex(bin: string, request: CodexInvocation) {
     // its filesystem helper. Allow the resolved CLI and Node binaries
     // without granting read access to their parent directories.
     const executable = await realpath(bin);
-    const runtimeFiles = new Set([executable, process.execPath]);
+    const toolReads = await installPackageManagers(
+      join(scratch, 'bin'),
+      request.commands ?? [],
+    );
+    const runtimeFiles = new Set([executable, process.execPath, ...toolReads]);
     // On macOS Node opens this system file before it can run node --test.
     if (process.platform === 'darwin')
       runtimeFiles.add('/System/Library/OpenSSL/openssl.cnf');
@@ -275,6 +337,8 @@ export async function invokeCodex(bin: string, request: CodexInvocation) {
       request.timeoutMs,
       request.signal,
       request.prompt,
+      'Codex',
+      toolReads[0],
     );
     let inputTokens = 0,
       outputTokens = 0;

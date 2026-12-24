@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, writeFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { codexStatus, invokeCodex } from './client.js';
 
@@ -27,7 +29,11 @@ async function cli(body: string, login = 'Logged in using ChatGPT') {
     { mode: 0o700 },
   );
 }
-function run(signal = new AbortController().signal, timeoutMs = 5000) {
+function run(
+  signal = new AbortController().signal,
+  timeoutMs = 5000,
+  commands?: string[],
+) {
   return invokeCodex(bin, {
     cwd,
     prompt: 'synthetic',
@@ -35,6 +41,7 @@ function run(signal = new AbortController().signal, timeoutMs = 5000) {
     writable: true,
     signal,
     timeoutMs,
+    ...(commands ? { commands } : {}),
   });
 }
 
@@ -93,4 +100,52 @@ it('terminates stalled children on timeout and abort', async () => {
   setTimeout(() => controller.abort(new Error('Codex cancelled')), 250);
   await expect(run(controller.signal)).rejects.toThrow('Codex cancelled');
   expect(await readdir(cwd)).toEqual(['cli']);
+});
+
+const bundled = (name: string) =>
+  process.platform !== 'win32' &&
+  existsSync(join(dirname(process.execPath), name));
+it.skipIf(!bundled('npm'))(
+  'puts a readable npm first on the search path for an approved check',
+  async () => {
+    // A shim earlier on the host path must not win over the granted copy.
+    vi.stubEnv('PATH', cwd + ':' + process.env.PATH);
+    await writeFile(join(cwd, 'npm'), '#!/bin/sh\necho wrong', { mode: 0o700 });
+    await cli(`
+ const path=require('node:path');
+ const tools=process.env.PATH.split(':')[0];
+ const permissions=args.find(a=>a.startsWith('permissions='));
+ const version=require('node:child_process').execFileSync('npm',['--version'],{encoding:'utf8'}).trim();
+ fs.writeFileSync(result,JSON.stringify({
+   version, search:/^export PATH='(.*)'$/m.exec(fs.readFileSync(path.join(tools,'npm'),'utf8'))[1].split(':').slice(1),
+   files:fs.readdirSync(tools), wrapped:!fs.lstatSync(path.join(tools,'npm')).isSymbolicLink(),
+   readable:permissions.includes(JSON.stringify(tools)+'="read"')&&/node_modules\\/npm"="read"/.test(permissions),
+   network:permissions.includes('network={enabled=false}')}));`);
+    const { data } = await run(undefined, 10_000, ['node --test', 'npm test']);
+    expect(data).toEqual({
+      version: execFileSync(
+        join(dirname(process.execPath), 'npm'),
+        ['--version'],
+        { encoding: 'utf8' },
+      ).trim(),
+      search: [dirname(process.execPath), '/usr/bin', '/bin'],
+      files: ['npm'],
+      wrapped: true,
+      readable: true,
+      network: true,
+    });
+    expect(
+      (await readdir(cwd)).filter((name) => name.startsWith('passerine-')),
+    ).toEqual([]);
+  },
+);
+it('grants no package manager to a session without an approved check for it', async () => {
+  await cli(`
+ fs.writeFileSync(result,JSON.stringify({path:process.env.PATH,
+   granted:args.some(a=>/node_modules|corepack|passerine-codex-/.test(a)&&a.startsWith('permissions='))}));`);
+  for (const commands of [undefined, ['node --test', 'my-pnpm test']])
+    expect((await run(undefined, 5000, commands)).data).toEqual({
+      path: process.env.PATH,
+      granted: false,
+    });
 });

@@ -8,6 +8,7 @@ export * from './local-direct/index.js';
 export * from './local-git/index.js';
 export * from './model-credentials.js';
 export * from './persistence/index.js';
+export * from './runtime/package-manager.js';
 export * from './runtime/routing.js';
 export * from './trigger/index.js';
 export * from './codex/alpha-planner.js';

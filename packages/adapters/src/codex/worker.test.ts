@@ -235,6 +235,46 @@ it('refuses failed evidence before any upload', async () => {
   expect(task.stored.size).toBe(0);
 });
 
+it.each([false, true])(
+  'shows why the agent stopped without secrets, paths or hidden text (Claude: %s)',
+  async (claude) => {
+    const task = await fixture(
+      {
+        blocked:
+          'pnpm test failed:\n\n\u202epnpm: command\u0007 not found. ghp_\u200b' +
+          'a1'.repeat(15) +
+          ' ' +
+          'x'.repeat(900),
+      },
+      '',
+      undefined,
+      claude,
+    );
+    const error: Error = await task.collect().then(
+      () => expect.fail('expected a failure'),
+      (e) => e,
+    );
+    expect(error.message).toContain(
+      'could not complete the requested step. It reported: pnpm test failed: pnpm: command not found. [REDACTED] xxx',
+    );
+    expect(error.message).toMatch(/x…$/);
+    expect(error.message.length).toBeLessThan(700);
+    expect(task.stored.size).toBe(0);
+  },
+);
+it('says so when the agent gives no reason', async () => {
+  const task = await fixture({ blocked: ' \n' });
+  await expect(task.collect()).rejects.toThrow('It gave no reason.');
+});
+it('reports session files by their short path', async () => {
+  const task = await fixture(
+    { blocked: 'placeholder' },
+    `fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON.stringify({result:{blocked:'Cannot read '+process.cwd()+'/repo/a.txt'}}));
+ process.exit(0);`,
+  );
+  await expect(task.collect()).rejects.toThrow('Cannot read repo/a.txt');
+});
+
 it('rejects evidence for a command outside the project allowlist', async () => {
   const task = await fixture(
     { files: ['a.txt'], tests: { ...evidence, command: 'other' } },
