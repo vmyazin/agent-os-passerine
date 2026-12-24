@@ -1,5 +1,11 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { URL } from 'node:url';
@@ -12,12 +18,31 @@ const task = JSON.parse(readFileSync(0, 'utf8').trim().split('\n').at(-1));
 // The fixture also handles supervised feedback. A second request exercises
 // the chain boundary after three delivered commits.
 const usage = { input_tokens: 10, output_tokens: 10 };
-function reply(result) {
+function send(message) {
   writeFileSync(
     process.argv[process.argv.indexOf('--output-last-message') + 1],
-    JSON.stringify({ result }),
+    JSON.stringify(message),
   );
   console.log(JSON.stringify({ type: 'turn.completed', usage }));
+}
+const reply = (result) => send({ result });
+async function held(name) {
+  const marker = new URL('./' + name, import.meta.url);
+  for (let i = 0; i < 400 && existsSync(marker); i++) await delay(50);
+}
+if (task.version === 'repository-brief-v1') {
+  // Count real model requests, including any the control plane fails to report.
+  appendFileSync(new URL('./brief-requests', import.meta.url), 'request\n');
+  const refuse = new URL('./refuse-brief', import.meta.url);
+  if (existsSync(refuse)) {
+    unlinkSync(refuse);
+    console.error('usage limit reached');
+    process.exit(1);
+  }
+  await held('hold-brief');
+  const { repositoryBrief } = await import('./trial-alpha-fixture.mjs');
+  send({ brief: repositoryBrief(task.files) });
+  process.exit(0);
 }
 if (
   task.version === 'alpha-proposal-v1' ||
@@ -25,13 +50,17 @@ if (
 ) {
   const { alphaFixture } = await import('./trial-alpha-fixture.mjs');
   // Handshake with the browser so a fast fixture cannot skip the planning UI.
-  const marker = new URL('./hold-planning', import.meta.url);
-  for (let i = 0; i < 400 && existsSync(marker); i++) await delay(50);
+  await held('hold-planning');
   reply(alphaFixture(task));
   process.exit(0);
 }
 const rounded = task.feature?.description?.includes('rounded');
-const required = rounded ? 'border-radius:24px' : 'padding:32px';
+const renamed = task.feature?.description?.includes('Errands');
+const required = renamed
+  ? '<h1>Errands'
+  : rounded
+    ? 'border-radius:24px'
+    : 'padding:32px';
 if (task.version === 'specification-request-v1') {
   reply({
     specification: {
@@ -65,13 +94,15 @@ if (task.version === 'specification-request-v1') {
   process.exit(0);
 }
 const old = readFileSync('repo/index.html', 'utf8');
-const next = !task.requiredText
-  ? old.includes('padding:32px')
-    ? old.replace('padding:32px', 'padding:32px;border-radius:24px')
-    : old.replace('padding:16px', 'padding:32px')
-  : task.requiredText.includes('coral')
-    ? old.replace('navy', 'coral')
-    : old.replace('Ready', task.requiredText);
+const next = old.includes('<h1>Tasks')
+  ? old.replace('<h1>Tasks', '<h1>Errands')
+  : !task.requiredText
+    ? old.includes('padding:32px')
+      ? old.replace('padding:32px', 'padding:32px;border-radius:24px')
+      : old.replace('padding:16px', 'padding:32px')
+    : task.requiredText.includes('coral')
+      ? old.replace('navy', 'coral')
+      : old.replace('Ready', task.requiredText);
 const lie =
   next.includes('Orchid') && !existsSync(new URL('./fixed', import.meta.url));
 writeFileSync(

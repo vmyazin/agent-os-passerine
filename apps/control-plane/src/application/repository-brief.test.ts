@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { InMemoryDomainRepository } from '@agentos/adapters';
 import { CODEX_SUBSCRIPTION, isoTimestamp, persistenceId } from '@agentos/core';
 import { extractRepositoryBrief } from './repository-brief';
+import { generateAlpha } from './alpha-planning';
 import { readAlpha, saveBrief } from './alpha-plans';
 
 const agent = CODEX_SUBSCRIPTION;
@@ -77,7 +78,7 @@ it('persists only an editable draft and attribution, never replaces existing wor
   });
   expect(JSON.stringify(saved)).not.toContain('Untrusted text');
   await expect(
-    run({ ...input, revision: 1, key: 'another' }),
+    run({ ...input, revision: 2, key: 'another' }),
   ).rejects.toMatchObject({ status: 409 });
   expect(draft).toHaveBeenCalledTimes(1);
 });
@@ -99,12 +100,97 @@ it('rejects stale branch and billing before reading or requesting a model', asyn
 it('does not repeat a failed charge or leak provider errors, and permits an explicit retry', async () => {
   const { repo, id, draft, run } = await fixture();
   draft.mockRejectedValueOnce(new Error('sensitive provider response'));
-  await expect(run()).rejects.not.toThrow('sensitive provider response');
+  await run();
+  const failed = await readAlpha(repo, id);
+  expect(failed).toMatchObject({ status: 'drafting', brief: '', calls: 1 });
+  expect(failed?.message).toMatch(/could not complete.*another subscription/);
+  expect(JSON.stringify(failed)).not.toContain('sensitive provider response');
   await expect(run()).rejects.toMatchObject({ status: 409 });
   expect(draft).toHaveBeenCalledTimes(1);
-  expect(await readAlpha(repo, id)).toBeNull();
-  await run({ ...input, key: 'retry' });
+  await run({ ...input, revision: 2, key: 'retry' });
+  expect(await readAlpha(repo, id)).toMatchObject({
+    status: 'draft',
+    brief: reply.brief,
+    message: null,
+    calls: 2,
+  });
+});
+
+// Hold the model open so each test can act while a request is in flight.
+function held(draft: Awaited<ReturnType<typeof fixture>>['draft']) {
+  let finish!: () => void;
+  const waiting = new Promise<void>((resolve) => (finish = resolve));
+  const started = new Promise<void>((resolve) =>
+    draft.mockImplementationOnce(async () => {
+      resolve();
+      await waiting;
+      return reply;
+    }),
+  );
+  return { started, finish };
+}
+
+it('shows the pending draft to every tab and sends one request however often it is asked', async () => {
+  const { repo, id, draft, run } = await fixture();
+  const { started, finish } = held(draft);
+  const first = run();
+  await started;
+  // A refreshed page reads the reservation instead of an empty project.
+  expect(await readAlpha(repo, id)).toMatchObject({
+    status: 'drafting',
+    revision: 1,
+    calls: 1,
+    plannerModelId: agent.id,
+  });
+  for (const revision of [0, 1])
+    await expect(
+      run({ ...input, revision, key: 'tab-' + revision }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('already drafting'),
+    });
+  await expect(
+    generateAlpha(
+      repo,
+      id,
+      { revision: 1, key: 'plan', turn: { kind: 'brief', text: 'Mine' } },
+      vi.fn(),
+    ),
+  ).rejects.toMatchObject({ status: 409 });
+  finish();
+  await first;
+  expect(draft).toHaveBeenCalledTimes(1);
   expect((await readAlpha(repo, id))?.brief).toBe(reply.brief);
+});
+
+it('lets only one of two simultaneous requests reach the model', async () => {
+  const { draft, run } = await fixture();
+  const results = await Promise.allSettled([
+    run(),
+    run({ ...input, key: 'other-tab' }),
+  ]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  expect(draft).toHaveBeenCalledTimes(1);
+});
+
+it('permits another request once an interrupted one can no longer answer', async () => {
+  const { repo, id, draft, run } = await fixture();
+  const { started, finish } = held(draft);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const lost = run();
+    await started;
+    vi.setSystemTime(Date.now() + 151000);
+    await run({ ...input, revision: 1, key: 'retry' });
+    const saved = await readAlpha(repo, id);
+    expect(saved).toMatchObject({ status: 'draft', calls: 2 });
+    // A late answer cannot replace the newer draft.
+    finish();
+    await expect(lost).rejects.toMatchObject({ status: 409 });
+    expect(await readAlpha(repo, id)).toEqual(saved);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('preserves a manual draft saved while the model was running', async () => {
@@ -112,11 +198,59 @@ it('preserves a manual draft saved while the model was running', async () => {
   draft.mockImplementationOnce(async () => {
     await saveBrief(repo, id, {
       key: 'manual',
-      revision: 0,
+      revision: 1,
       brief: 'Human draft',
     });
     return reply;
   });
   await expect(run()).rejects.toMatchObject({ status: 409 });
-  expect((await readAlpha(repo, id))?.brief).toBe('Human draft');
+  expect(await readAlpha(repo, id)).toMatchObject({
+    brief: 'Human draft',
+    status: 'draft',
+    briefOrigin: null,
+    calls: 1,
+  });
+});
+
+it('keeps the source of an edited draft and records that the owner changed it', async () => {
+  const { repo, id, run } = await fixture();
+  await run();
+  const save = async (brief: string, revision: number) =>
+    (await saveBrief(repo, id, { key: 'save-' + revision, revision, brief }))
+      .briefOrigin;
+  const origin = {
+    sha: headSha,
+    paths: ['README.md', 'main.ts'],
+    modelId: agent.id,
+  };
+  expect(await save(reply.brief, 2)).toEqual({ ...origin, edited: false });
+  expect(await save('Track shared tasks', 3)).toEqual({
+    ...origin,
+    edited: true,
+  });
+  expect(await save('Track shared tasks', 4)).toEqual({
+    ...origin,
+    edited: true,
+  });
+  // Editing in the same step as planning must not lose it either.
+  const planned = await generateAlpha(
+    repo,
+    id,
+    {
+      revision: 5,
+      key: 'plan',
+      turn: { kind: 'brief', text: 'Track team tasks' },
+    },
+    async () => ({
+      source: null,
+      modelId: agent.id,
+      memory: '',
+      prior: null,
+    }),
+    async () => ({
+      result: { kind: 'blocked', reason: 'Clarify the outcome.' },
+      usage: reply.usage,
+    }),
+  );
+  expect(planned.briefOrigin).toEqual({ ...origin, edited: true });
 });

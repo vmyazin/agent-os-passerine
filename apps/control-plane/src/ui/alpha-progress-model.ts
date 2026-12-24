@@ -1,4 +1,8 @@
-import { findSelectableModel, type AlphaRecord } from '@agentos/core';
+import {
+  alphaRequestExpired,
+  findSelectableModel,
+  type AlphaRecord,
+} from '@agentos/core';
 import type {
   BacklogProjection,
   RunProjection,
@@ -78,6 +82,21 @@ export function alphaProgress(
     runId,
   });
   switch (record.status) {
+    case 'drafting':
+      return record.message
+        ? state(0, 'No brief yet', record.message, 'attention')
+        : alphaRequestExpired(record.updatedAt, now)
+          ? state(
+              0,
+              'Drafting was interrupted',
+              'Write the brief yourself, or draft again to send another request.',
+              'attention',
+            )
+          : state(
+              0,
+              agent + ' is drafting your brief',
+              'Reading committed documentation and code. You can leave this page and return.',
+            );
     case 'discarded':
     case 'draft':
       return record.message
@@ -100,7 +119,7 @@ export function alphaProgress(
             'idle',
           );
     case 'planning':
-      return now - Date.parse(record.updatedAt) > 150000
+      return alphaRequestExpired(record.updatedAt, now)
         ? state(
             0,
             'Planning was interrupted',

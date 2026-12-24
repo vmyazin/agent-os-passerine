@@ -1,5 +1,17 @@
 # Build progress
 
+## Phase 3.2 continuity · 2026-12-23
+
+The last verified app stays the starting point for new features while a scope change is pending, declined or failed. A repository brief request is recorded before the model runs, so a refresh or second tab cannot repeat it. Editing the draft keeps its source. See the [specification](claude/specs/2026-12-23-phase-3-2-continuity.md). An existing private repository has not yet been taken from import to delivery.
+
+## After Phase 3.1 · 2026-12-23
+
+Owners can plan without a worker, answer the planner in one conversation, build and run the app from the project page, continue from a verified revision, draft a brief from an imported repository and review suggested insights. Persistent PostgreSQL is the development default. The [roadmap](roadmap.md) links each design.
+
+## Phase 3 and 3.1 · 2026-12-22
+
+A brief becomes an approved plan, a tested branch and an acceptance decision. See the [Phase 3 trial](codex/phase-three-trial.md) and [Phase 3.1 validation](codex/phase-3-1-validation.md).
+
 ## Phase 2 completion pass · 2026-12-22
 
 The [browser trial](codex/phase-two-trial.md) now exercises the full supervision loop. Open decisions survive a busy workspace and recent activity includes newly completed work that started earlier. A separate Git trial verifies recovery after merging at the depth limit.

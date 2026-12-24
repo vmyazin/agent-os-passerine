@@ -26,9 +26,15 @@ The GitHub App credential boundary, immutable Git Data publication sequence,
 and crash recovery rules are documented in
 [trusted-github-publisher.md](./trusted-github-publisher.md).
 
-Trigger.dev task coordination, the Postgres outbox/checkpoint model, approval
+In-process run coordination, the Postgres outbox/checkpoint model, approval
 wake semantics, budgets, and local operations are documented in
-[durable-feature-workflow.md](./durable-feature-workflow.md).
+[durable-feature-workflow.md](./durable-feature-workflow.md). Trigger.dev was
+removed on 2026-09-03.
+
+Current owner journeys start with [local setup](./local-setup.md),
+[project sources](./project-sources.md) and
+[brief to alpha](./brief-to-alpha.md). [Supervision](./supervision.md) covers
+review and [project memory](./project-memory.md) covers what later runs receive.
 
 The bounded goal loop — its three-step cap, immutable criterion provenance,
 signed command evidence, child ownership, and replay model — is documented in

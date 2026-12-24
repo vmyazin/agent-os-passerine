@@ -90,6 +90,37 @@ it('shows a saved brief before a queue exists and never retries planning itself'
   ).toMatchObject({ attention: true, active: false });
 });
 
+it('reports a repository draft as working, interrupted or refused', () => {
+  const drafting = {
+    ...record,
+    status: 'drafting' as const,
+    brief: '',
+    source: null,
+    plannerModelId: 'claude-code/subscription',
+  };
+  const at = (elapsed: number, message: string | null = null) =>
+    alphaProgress(
+      { ...drafting, message },
+      undefined,
+      undefined,
+      Date.parse(updatedAt) + elapsed,
+    );
+  expect(at(500)).toMatchObject({
+    title: 'Claude Code is drafting your brief',
+    active: true,
+  });
+  expect(at(151000)).toMatchObject({
+    title: 'Drafting was interrupted',
+    active: false,
+    attention: true,
+  });
+  expect(at(500, 'Usage limit reached.')).toMatchObject({
+    title: 'No brief yet',
+    detail: 'Usage limit reached.',
+    active: false,
+  });
+});
+
 it('keeps the original planning agent and describes brief-only requests accurately', () => {
   const brief = {
     ...record,

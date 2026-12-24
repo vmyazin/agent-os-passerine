@@ -34,7 +34,15 @@ The [approved scope](codex/specs/2026-12-22-brief-to-alpha.md) and [implementati
 
 The [Phase 3.1 validation](codex/phase-3-1-validation.md) covers displayed evidence, configuration recovery, daily capacity and worker discoveries.
 
-## 4. Autonomous development team
+Later improvements let owners [plan before configuring a worker](codex/specs/2026-12-23-local-proposals.md), keep planning in [one conversation](codex/specs/2026-12-23-planning-conversation.md), [run the delivered app](codex/specs/2026-12-23-run-app.md), [preview and continue features](codex/specs/2026-12-23-feature-previews.md), [draft a brief from an imported repository](codex/specs/2026-12-23-import-brief.md) and [review suggested project insights](claude/specs/2026-12-23-project-memory-insights.md).
+
+### 3.2 Continuity and reliability
+
+**Owner experience.** Change your mind, refresh or edit a draft without losing the accepted app, spending a second request by accident or losing track of where the brief came from.
+
+**Exit.** Browser trials cover a continuation after a declined scope change and a delivery from a repository-drafted brief. An owner then takes one real existing repository from import to a delivered feature. The [specification](claude/specs/2026-12-23-phase-3-2-continuity.md) and [plan](claude/plans/2026-12-23-phase-3-2-continuity.md) cover the first two. The real repository trial needs an owner-selected project and subscription quota, and has not been run.
+
+## 4. Autonomous development team · not started
 
 **Owner experience.** Manage several product outcomes and choose when to review milestones.
 

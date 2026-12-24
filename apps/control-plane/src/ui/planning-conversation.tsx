@@ -8,6 +8,32 @@ import { ChevronRightIcon } from './icons';
 import { ProjectAnswerForm } from './project-answer-form';
 import { ProposalHeader } from './proposal-document';
 
+export function BriefOrigin({
+  record,
+  agentLabel,
+}: {
+  record: AlphaRecord | null;
+  agentLabel: string;
+}) {
+  const origin = record?.briefOrigin;
+  if (!origin) return null;
+  const { paths, sha, edited } = origin;
+  return (
+    <details className="proposal-context">
+      <summary>
+        Drafted by {agentLabel.split(' · ')[0]} from {paths.length}{' '}
+        {paths.length === 1 ? 'file' : 'files'} at {sha.slice(0, 10)}
+        {edited && ' · Edited by you'}
+      </summary>
+      {paths.map((path) => (
+        <div key={path}>
+          <code>{path}</code>
+        </div>
+      ))}
+    </details>
+  );
+}
+
 export function ConversationHistory({
   record,
   latest,
@@ -58,6 +84,7 @@ export function PlanningConversation({
   planning,
   agent,
   plannerLabel,
+  originLabel,
   ready,
   choose,
   brief,
@@ -75,6 +102,7 @@ export function PlanningConversation({
   planning: PlanningOptions;
   agent: PlanningOptions['agents'][number] | undefined;
   plannerLabel: string;
+  originLabel: string;
   ready: boolean;
   choose: (id: string) => void;
   brief: string;
@@ -93,7 +121,10 @@ export function PlanningConversation({
   const [editing, setEditing] = useState(false);
   const question = record?.status === 'question' ? record.question : null;
   const proposal = record?.status === 'proposal';
-  const retry = !!record?.message || record?.status === 'planning';
+  // A repository draft that ended early left no conversation to resume.
+  const undrafted = record?.status === 'drafting';
+  const retry =
+    !undrafted && (!!record?.message || record?.status === 'planning');
   const changed = brief.trim() !== record?.brief;
   const switched =
     record?.plannerModelId &&
@@ -170,6 +201,8 @@ export function PlanningConversation({
     </div>
   );
   const history = <ConversationHistory record={record} />;
+  const origin = <BriefOrigin record={record} agentLabel={originLabel} />;
+  const resumed = !!record?.answers.length || retry;
   const details = record && (
     <details className="alpha-context">
       <summary>
@@ -178,6 +211,7 @@ export function PlanningConversation({
       </summary>
       <div className="alpha-details">
         {proposal && history}
+        {(proposal || question || resumed) && origin}
         <small>
           {record.calls} planning request{record.calls === 1 ? '' : 's'}
           {record.usage &&
@@ -278,7 +312,6 @@ export function PlanningConversation({
         {details}
       </div>
     );
-  const resumed = !!record?.answers.length || retry;
   const interrupted = record?.status === 'planning';
   const action = switched
     ? 'Send conversation'
@@ -295,19 +328,7 @@ export function PlanningConversation({
           Edit brief
         </Button>
       )}
-      {record?.briefOrigin && !resumed && !changed && (
-        <details className="proposal-context">
-          <summary>
-            Drafted by {plannerLabel.split(' · ')[0]} from{' '}
-            {record.briefOrigin.paths.length}{' '}
-            {record.briefOrigin.paths.length === 1 ? 'file' : 'files'} at{' '}
-            {record.briefOrigin.sha.slice(0, 10)}
-          </summary>
-          {record.briefOrigin.paths.map((path) => (
-            <code key={path}>{path}</code>
-          ))}
-        </details>
-      )}
+      {!resumed && origin}
       {(!resumed || editing) && (
         <label>
           Project brief

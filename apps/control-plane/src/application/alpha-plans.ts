@@ -1,5 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import {
+  alphaRequestExpired,
   alphaCurrentKey,
   alphaRevisionKey,
   alphaRecordSchema,
@@ -177,6 +178,31 @@ export function emptyAlpha(brief: string): AlphaDraft {
     finalRunId: null,
   };
 }
+
+// An unanswered request still owns the project. Once it fails or its process
+// is gone, the owner can write a brief or explicitly send another request.
+export function awaitingBrief(record: AlphaRecord | null) {
+  return (
+    !record ||
+    record.status === 'discarded' ||
+    (record.status === 'drafting' &&
+      (record.message !== null || alphaRequestExpired(record.updatedAt)))
+  );
+}
+
+// Edits change the text, not where the first draft came from.
+export function editedOrigin(
+  { brief, briefOrigin }: Pick<AlphaRecord, 'brief' | 'briefOrigin'>,
+  next: string,
+) {
+  return (
+    briefOrigin && {
+      ...briefOrigin,
+      edited: briefOrigin.edited || next !== brief,
+    }
+  );
+}
+
 export async function saveBrief(
   repo: DomainRepository,
   id: ProjectId,
@@ -186,15 +212,21 @@ export async function saveBrief(
     await alphaChange(repo, id, 'save', input, (current) => {
       if (
         current &&
-        !['draft', 'question', 'proposal', 'discarded'].includes(current.status)
+        !['drafting', 'draft', 'question', 'proposal', 'discarded'].includes(
+          current.status,
+        )
       )
         alphaConflict(
           'Pause and request a scope change before editing active work.',
         );
       const draft = emptyAlpha(input.brief.trim());
+      // The owner's own brief wins over a repository draft still in progress.
+      if (current?.status === 'drafting')
+        return { ...draft, calls: current.calls };
       return current && current.status !== 'discarded'
         ? {
             ...draft,
+            briefOrigin: editedOrigin(current, draft.brief),
             replaces: current.replaces,
             reason: current.reason,
             calls: current.calls,

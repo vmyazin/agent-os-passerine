@@ -2,6 +2,7 @@ import { subscriptionEnvironment } from './local-subscriptions';
 import { randomUUID } from 'node:crypto';
 import { planAlpha, planningFailure } from '@agentos/adapters';
 import {
+  alphaRequestExpired,
   parseAlphaPlan,
   findSelectableModel,
   isSubscriptionModel,
@@ -12,6 +13,8 @@ import {
 import {
   alphaChange,
   alphaConflict,
+  awaitingBrief,
+  editedOrigin,
   emptyAlpha,
   type AlphaDraft,
 } from './alpha-plans';
@@ -31,8 +34,11 @@ function nextDraft(
   current: AlphaRecord | null,
   turn?: PlanningTurn,
 ): AlphaDraft {
-  if (turn?.kind === 'brief' && (!current || current.status === 'discarded'))
-    return emptyAlpha(turn.text);
+  if (turn?.kind === 'brief' && awaitingBrief(current))
+    return {
+      ...emptyAlpha(turn.text),
+      calls: current?.status === 'drafting' ? current.calls : 0,
+    };
   if (!current) alphaConflict('Start with a project brief.');
   if (turn?.kind === 'answer') return answered(current, turn.text);
   if (turn?.kind === 'revision') {
@@ -59,11 +65,17 @@ function nextDraft(
     };
   }
   if (current.status === 'draft')
-    return turn ? { ...current, brief: turn.text } : current;
+    return turn
+      ? {
+          ...current,
+          brief: turn.text,
+          briefOrigin: editedOrigin(current, turn.text),
+        }
+      : current;
   if (
     !turn &&
     current.status === 'planning' &&
-    Date.now() - Date.parse(current.updatedAt) > 150000
+    alphaRequestExpired(current.updatedAt)
   )
     return current;
   alphaConflict(

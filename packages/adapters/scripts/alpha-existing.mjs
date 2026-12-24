@@ -4,10 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
-export async function seedTaskList(root) {
+export async function seedTaskList(root, name = 'errands', readme) {
   const { localPath } = await initializeLocalRepository({
     workspacesRoot: root,
-    name: 'errands',
+    name,
   });
   const git = (...args) =>
     execFileSync('git', ['-C', localPath, ...args], {
@@ -39,6 +39,7 @@ export async function seedTaskList(root) {
  const html=readFileSync('index.html','utf8');
  for(const text of ['Send estimate','Book room','item.done=!item.done','aria-pressed'])assert.ok(html.includes(text));`,
   );
+  if (readme) writeFileSync(join(localPath, 'README.md'), readme);
   git('add', '.');
   git('commit', '-qm', 'Seed existing task list with completion checks');
   const sha = git('rev-parse', 'HEAD');
