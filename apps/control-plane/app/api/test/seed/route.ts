@@ -270,6 +270,31 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
   }
+  // Opt in so the normal fixture keeps its single project. Creation order and
+  // updated order differ, and two share a day, so the list order is checkable.
+  if (new URL(request.url).searchParams.get('projects') === '1') {
+    const samples = [
+      ['recipe-box', 'Recipe box', '2026-08-18T12:00Z', '2026-11-12T10:00Z'],
+      ['trail-map', 'Trail map', '2026-08-19T12:00Z', '2026-12-22T09:00Z'],
+      [
+        'reading-list',
+        'Reading list',
+        '2026-08-20T12:00Z',
+        '2026-09-30T10:00Z',
+      ],
+      ['focus-timer', 'Focus timer', '2026-08-21T12:00Z', '2026-12-22T16:00Z'],
+    ] as const;
+    for (const [slug, name, createdAt, updatedAt] of samples) {
+      const id = persistenceId('project', `e2e-${slug}`);
+      if (!(await repository.getProject(id)))
+        await repository.createProject({
+          id,
+          name,
+          createdAt: isoTimestamp(new Date(createdAt).toISOString()),
+          updatedAt: isoTimestamp(new Date(updatedAt).toISOString()),
+        });
+    }
+  }
   // Opt in so the additional failed run doesn't change dashboard counts
   // in the normal scaffold fixture.
   if (new URL(request.url).searchParams.get('recovery') === '1') {

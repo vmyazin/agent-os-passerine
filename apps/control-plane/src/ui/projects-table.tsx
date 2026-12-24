@@ -10,6 +10,10 @@ export function ProjectsTable({
   readonly projects: readonly ProjectListProjection[];
   readonly timeZone: string;
 }) {
+  // The repository pages by creation time, so the display order is set here.
+  const recentFirst = [...projects].sort(
+    (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
+  );
   return (
     <div className="projects-table-wrap">
       <table className="projects-table" aria-label="Projects">
@@ -19,11 +23,13 @@ export function ProjectsTable({
             <th scope="col">Binding</th>
             <th scope="col">Revision</th>
             <th scope="col">Last run</th>
-            <th scope="col">Updated</th>
+            <th scope="col" aria-sort="descending">
+              Updated
+            </th>
           </tr>
         </thead>
         <tbody>
-          {projects.map((project) => (
+          {recentFirst.map((project) => (
             <tr key={project.id}>
               <th className="project-name-cell" scope="row">
                 <a
