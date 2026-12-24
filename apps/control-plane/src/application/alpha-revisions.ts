@@ -33,6 +33,7 @@ export function reviseAlpha(
       );
     return {
       ...emptyAlpha(current.brief),
+      briefOrigin: current.briefOrigin,
       replaces: current.id,
       reason: input.reason,
       answers: current.answers,
@@ -143,6 +144,7 @@ export function reopenAlpha(
       );
     return {
       ...emptyAlpha(current.brief),
+      briefOrigin: current.briefOrigin,
       answers: current.answers,
       plan: current.plan,
       plannerModelId: current.plannerModelId,

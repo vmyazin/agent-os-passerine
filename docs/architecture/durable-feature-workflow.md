@@ -1,9 +1,15 @@
 # Durable feature workflow
 
-The feature workflow turns one durable feature run into a tested draft pull
-request. Trigger.dev coordinates execution, but Postgres remains authoritative
-for runs, approval decisions, step outputs, usage, side-effect claims, and
-session leases.
+The feature workflow turns one durable feature run into a tested delivery: a
+local Git branch today, or a draft pull request through the GitHub publisher.
+A dispatcher inside the control-plane process coordinates execution. Postgres
+remains authoritative for runs, approval decisions, step outputs, usage,
+side-effect claims, and session leases.
+
+[The executor](#the-executor) currently accepts local projects only. The GitHub
+reader and publisher steps below describe retained code that this executor has
+not run. Some paths keep the historical `trigger` directory name. No scheduler
+SDK remains.
 
 ## Execution path
 
@@ -14,7 +20,7 @@ session leases.
    `POST /api/features` creates the idempotent `pending` domain run bound to
    that revision. A durable outbox effect then reads the exact base commit,
    validates and writes a bounded `source/bundle-v1` artifact, and only then
-   requests the versioned Trigger task.
+   dispatches the workflow in process.
 2. The specification role writes a separately hashed specification plus
    `definition-of-done-v2` with one `test/acceptance/<id>.test.mjs` per
    criterion.
@@ -26,9 +32,9 @@ session leases.
    an import attribute Node removed, and a path that escaped the repository --
    were found only after a full run, from an exit code with no output.
 4. The workflow creates a scope hash over the run, configuration, specification,
-   and DoD. It stores a domain approval and a Trigger waitpoint reference. The
-   waitpoint is only a wake signal; after waking, the task re-reads the consumed
-   approval and its atomic `approval.approved` or `approval.rejected` event.
+   and DoD, stores a domain approval and polls that row. Once it is decided, the
+   workflow re-reads the consumed approval and its atomic `approval.approved`
+   or `approval.rejected` event.
    The inbox shows the acceptance test file bodies.
 5. Implementation receives the specification and Definition of Done directly.
    A project may declare a `planning` step; when it does, planning runs first
@@ -54,8 +60,8 @@ session leases.
    that motivated the change was blocked by a finding that was true of `||`
    and false of `??`, on code the acceptance tests then passed.
 9. A trusted publication authority -- not an agent -- creates the publisher
-   input. The GitHub App publisher revalidates the stale base and creates only
-   a draft PR.
+   input. The local publisher commits to a new `agentos/<run>` branch. The
+   GitHub App publisher revalidates the stale base and creates only a draft PR.
 
 No runtime request contains GitHub App, branch-push, merge, or publication
 credentials. Agent outputs are bounded JSON results containing artifact
@@ -151,12 +157,12 @@ a run to an item is a CAS, backed by a `unique(run_id)` index.
 
 ## Replay and failure model
 
-`workflow_effects` records a fingerprint before every Trigger, runtime,
-waitpoint, cleanup, or publisher side effect. Each delivery owns a versioned,
+`workflow_effects` records a fingerprint before every dispatch, runtime,
+approval wait, cleanup, or publisher side effect. Each delivery owns a versioned,
 expiring fencing lease; only that owner may attach an external reference or
 complete/fail the effect. Replaying the same key with different input is a
-conflict. Completed effects return their prior result. Trigger task starts,
-waitpoint completion, and draft publication are safe to retry through their own
+conflict. Completed effects return their prior result. Dispatch, approval
+wakes, and publication are safe to retry through their own
 idempotency contracts.
 
 A runtime start that is durably marked `started` but has no external reference
@@ -173,7 +179,7 @@ capability across replicas. Publication retries re-enter the composite GitHub
 publisher's durable reconciliation. Full runtime handles are AES-GCM sealed in
 Postgres with run/step/source/config AAD; neither DTOs nor logs receive the
 capability. Cancellation rehydrates that handle and independently persists and
-retries runtime-session and Trigger-run cancellation effects, so one provider
+retries runtime-session and dispatch cancellation effects, so one provider
 failure cannot suppress the other. Cleanup is a separate durable effect and is
 reconciled after process termination.
 
@@ -190,7 +196,7 @@ erase paid usage or admit a second paid session.
 
 The control plane uses pending runs, atomic approval events, and atomic
 `run.cancelled` events as durable outbox intents. The authenticated internal
-route `/api/internal/workflows/reconcile` redelivers them. Trigger and waitpoint
+route `/api/internal/workflows/reconcile` redelivers them. Dispatch and approval
 idempotency make duplicate deliveries harmless.
 
 ## Limits
@@ -292,17 +298,18 @@ pnpm db:check
 ```
 
 Set `TEST_DATABASE_URL` to include the PostgreSQL checkpoint/admission contract
-in `pnpm test:integration`. Normal CI uses fake Trigger, runtime, artifact, and
+in `pnpm test:integration`. Normal CI uses fake dispatch, runtime, artifact, and
 publisher boundaries and makes no paid model or cloud calls.
 
 `createProductionFeatureWorkflowFromEnv` wires Neon domain/checkpoint stores,
 R2 plus its durable manifest, Managed Agents, scoped Artifact MCP vaults, the
 isolated command-observation verifier, publication authorization, and the
-composite GitHub publisher. Repository code is materialized and tested only in
-the limited verification sandbox; it is never executed in the secret-bearing
-Trigger worker. The control plane uses the same Neon repository and
+composite GitHub publisher. The local executor composes the same workflow with
+its own artifact, runtime and Git edges. Repository code is materialized and
+tested only in the limited verification sandbox; it is never executed in the
+secret-bearing control-plane process. The control plane uses the same Neon repository and
 handle-sealing key for cancellation reconciliation. Missing secrets fail only
-when execution needs the component, never silently during Trigger discovery.
+when execution needs the component.
 
 Production feature configuration must contain `specification`,
 `implementation`, and `verification` step IDs, and may declare `planning` and
@@ -321,12 +328,12 @@ server-only values include `AGENTOS_ARTIFACT_MCP_URL`,
 runtime/R2/GitHub credentials documented in `.env.example`.
 
 Migration `0016_complete_usage_pricing.sql` intentionally retains defaults for
-its new usage columns so version-locked older Trigger deployments can finish
-writing during the expand phase. A later contract migration may remove those
-defaults only after old task versions and waitpoints have drained. Migration
+its new usage columns so an older deployment can finish writing during the
+expand phase. A later contract migration may remove those defaults once no
+older writer remains. Migration
 `0017_restore_usage_defaults.sql` also restores them for databases that applied
 the earlier development form of `0016` before the expand-phase correction.
 
 `CRON_SECRET` must be 32–256 bytes and protects both internal reconciliation
-and retention routes. Never expose Trigger secrets, waitpoint callback URLs, or
-public waitpoint tokens to browser DTOs or logs.
+and retention routes. Never expose it, sealed runtime handles or publication
+keys to browser DTOs or logs.

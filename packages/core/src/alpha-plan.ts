@@ -200,13 +200,23 @@ export const alphaDiscoverySchema = z.strictObject({
   suggestion: text,
 });
 export type AlphaDiscovery = z.infer<typeof alphaDiscoverySchema>;
-export const alphaRecordSchema = z.strictObject({
+export const alphaBriefSchema = z.string().min(1).max(4000);
+
+// Model requests time out after 125 seconds. Past this window the process that
+// reserved the request is gone, so the owner may explicitly send another.
+export const alphaRequestExpired = (updatedAt: string, now = Date.now()) =>
+  now - Date.parse(updatedAt) > 150000;
+
+const alphaRecordFields = z.strictObject({
   projectId: z.string(),
   revision: z.number().int().positive(),
   id: z.uuid(),
   previousId: z.uuid().nullable(),
   updatedAt: z.iso.datetime(),
   status: z.enum([
+    // A repository brief was requested and none has been saved yet. A message
+    // means that request ended without one.
+    'drafting',
     'draft',
     'planning',
     'question',
@@ -223,13 +233,14 @@ export const alphaRecordSchema = z.strictObject({
     'discarded',
   ]),
   discovery: alphaDiscoverySchema.nullable().default(null),
-  brief: z.string().min(1).max(4000),
+  brief: z.string().max(4000),
   // Attribution only. The imported revision is never a verified execution source.
   briefOrigin: z
     .strictObject({
       sha,
       paths: z.array(z.string().min(1).max(220)).min(1).max(8),
       modelId: z.string().min(1),
+      edited: z.boolean().default(false),
     })
     .nullable()
     .default(null),
@@ -256,6 +267,11 @@ export const alphaRecordSchema = z.strictObject({
   finalSha: sha.nullable(),
   finalRunId: z.string().nullable(),
 });
+export const alphaRecordSchema = alphaRecordFields.refine(
+  ({ brief, status }) =>
+    brief !== '' || status === 'drafting' || status === 'discarded',
+  'A saved brief cannot be empty.',
+);
 export type AlphaRecord = z.infer<typeof alphaRecordSchema>;
 export type AlphaDecision = {
   projectId: string;

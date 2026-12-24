@@ -11,6 +11,7 @@ import {
 } from '../../../src/application/alpha-activation';
 import { z } from 'zod';
 import {
+  alphaBriefSchema,
   alphaRecordSchema,
   parseAlphaPlan,
   persistenceId,
@@ -26,6 +27,7 @@ import {
 import {
   alphaChange,
   alphaConflict,
+  awaitingBrief,
   emptyAlpha,
   saveBrief,
 } from '../../../src/application/alpha-plans';
@@ -133,7 +135,7 @@ const body = z.discriminatedUnion('action', [
     action: z.literal('restore'),
     proposal: z.strictObject({
       format: z.literal('passerine-plan-v1'),
-      brief: alphaRecordSchema.shape.brief,
+      brief: alphaBriefSchema,
       answers: alphaRecordSchema.shape.answers,
       plan: alphaRecordSchema.shape.plan.unwrap().refine((plan) => {
         try {
@@ -255,7 +257,10 @@ export function POST(request: Request) {
             if (
               !current ||
               current.replaces ||
-              !['draft', 'proposal', 'question'].includes(current.status)
+              !(
+                ['draft', 'proposal', 'question'].includes(current.status) ||
+                (current.status === 'drafting' && awaitingBrief(current))
+              )
             )
               alphaConflict('This draft cannot be discarded.');
             return { ...current, status: 'discarded' };

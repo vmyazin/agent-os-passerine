@@ -1,5 +1,10 @@
 # Durable goal workflow
 
+> **Status.** Goal runs cannot currently start. The
+> [in-process executor](durable-feature-workflow.md#the-executor) supports
+> feature runs only, and the Trigger.dev executor described below was removed on
+> 2026-09-03. The reducer, records and tests remain.
+
 The goal workflow turns one durable goal run into at most three bounded
 attempts through the existing feature workflow. Operators supply deterministic
 Definition-of-Done command criteria; the workflow evaluates them only against

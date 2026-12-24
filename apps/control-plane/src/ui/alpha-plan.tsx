@@ -22,6 +22,7 @@ import type { AlphaEvidence, AlphaRecord, AlphaPlan } from '@agentos/core';
 import { Button } from './button';
 import { useRouter } from 'next/navigation';
 import {
+  BriefOrigin,
   ConversationHistory,
   PlanningConversation,
 } from './planning-conversation';
@@ -189,6 +190,7 @@ export function AlphaPanel({
   previous,
   planning,
   plannerLabel,
+  originLabel,
   timeZone,
 }: {
   build: BuildOptions;
@@ -209,6 +211,7 @@ export function AlphaPanel({
   previous?: { runId: string; sha: string } | undefined;
   planning: PlanningOptions;
   plannerLabel: string;
+  originLabel: string;
   timeZone: string;
 }) {
   const ready = useSyncExternalStore(
@@ -252,9 +255,14 @@ export function AlphaPanel({
   useProgressRefresh(
     !busy &&
       !!current &&
-      ['planning', 'running', 'activating', 'authorized', 'verifying'].includes(
-        current.status,
-      ),
+      [
+        'drafting',
+        'planning',
+        'running',
+        'activating',
+        'authorized',
+        'verifying',
+      ].includes(current.status),
   );
   const [error, setError] = useState('');
   const changed = brief.trim() !== current?.brief;
@@ -339,7 +347,8 @@ export function AlphaPanel({
         'Connection lost. Refresh to check whether your message was saved before trying again.',
       );
     }
-    if (action === 'prepare') router.refresh();
+    // A refused draft usually means another tab already asked for one.
+    if (action === 'prepare' || action === 'extract') router.refresh();
     sending.current = false;
     setBusy(null);
     setLatest(undefined);
@@ -388,7 +397,7 @@ export function AlphaPanel({
       ? Date.parse(current.expiresAt) <= Date.now()
       : false;
   const editable =
-    !status || ['draft', 'question', 'proposal'].includes(status);
+    !status || ['drafting', 'draft', 'question', 'proposal'].includes(status);
   const planningStage = editable || status === 'planning';
   const waiting = planningStage && !!display?.active;
   const discard = editable && current && !current.replaces && (
@@ -434,6 +443,7 @@ export function AlphaPanel({
           agent={agent}
           ready={ready}
           plannerLabel={plannerLabel}
+          originLabel={originLabel}
           choose={setChoice}
           brief={brief}
           setBrief={setBrief}
@@ -449,7 +459,10 @@ export function AlphaPanel({
             agent && void send('generate', agent.request, turn)
           }
           extract={
-            importedBranch && !current && !brief && agent?.available
+            importedBranch &&
+            (!current || status === 'drafting') &&
+            !brief &&
+            agent?.available
               ? () =>
                   void send('extract', {
                     branch: importedBranch,
@@ -461,7 +474,10 @@ export function AlphaPanel({
           discard={discard}
         />
       ) : (
-        <ConversationHistory record={current} />
+        <>
+          <ConversationHistory record={current} />
+          <BriefOrigin record={current} agentLabel={originLabel} />
+        </>
       )}
       {planningStage && status !== 'proposal' && current?.plan && (
         <details>
@@ -555,7 +571,9 @@ export function AlphaPanel({
               </span>
             )}
             {!display && !missingEvidence && (
-              <small>{status ?? 'New brief'}</small>
+              <small>
+                {!status || status === 'drafting' ? 'New brief' : status}
+              </small>
             )}
           </div>
           {planningStage && !waiting && (

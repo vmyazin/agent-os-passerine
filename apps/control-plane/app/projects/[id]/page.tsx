@@ -78,6 +78,8 @@ export default async function ProjectDetailPage({
     readAlpha(repositoryFromEnv(), alphaProject(project.id)),
   ]);
   const insights = await insightsView(repositoryFromEnv(), project.id, models);
+  const agentLabel = (modelId: string | undefined) =>
+    models.options.find((m) => m.id === modelId)?.label ?? 'Previous agent';
   const requested = (await searchParams).feature;
   const { revisions, base } = isRunPreviewAvailable()
     ? await featureHistory(
@@ -234,14 +236,13 @@ export default async function ProjectDetailPage({
             : undefined
         }
         planning={planningOptions(models, brief.planning, brief.memoryRevision)}
-        plannerLabel={
-          models.options.find(
-            (m) => m.id === (alpha?.plannerModelId ?? alpha?.source?.modelId),
-          )?.label ?? 'Previous agent'
-        }
+        plannerLabel={agentLabel(
+          alpha?.plannerModelId ?? alpha?.source?.modelId,
+        )}
+        originLabel={agentLabel(alpha?.briefOrigin?.modelId)}
       />
       {(!alpha ||
-        !['draft', 'planning', 'question', 'proposal'].includes(
+        !['drafting', 'draft', 'planning', 'question', 'proposal'].includes(
           alpha.status,
         )) &&
         (subscription ? (

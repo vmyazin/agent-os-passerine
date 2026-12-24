@@ -256,6 +256,129 @@ export async function alphaBrowser({ root, env, repo }) {
     );
     return done;
   }
+  // From an imported repository to a delivered feature, starting with the brief
+  // the agent drafts. The first request fails and the second is held open so
+  // the trial can refresh and reopen the project while it is running.
+  async function repositoryBriefJourney() {
+    const source = await seedTaskList(
+      root,
+      'household',
+      '# Household\n\nTasks for a shared house.\n',
+    );
+    writeFileSync(join(source.localPath, 'README.md'), 'uncommitted notes');
+    const requests = () =>
+      readFileSync(join(root, 'brief-requests'), 'utf8').trim().split('\n')
+        .length;
+    writeFileSync(join(root, 'refuse-brief'), '');
+    await page.goto('/projects');
+    await page.getByRole('link', { name: 'Add project' }).click();
+    await button('Import existing project').click();
+    await page.getByRole('radio', { name: 'Local repository' }).click();
+    await page
+      .getByLabel('Repository path', { exact: true })
+      .fill(source.localPath);
+    await button('Inspect repository').click();
+    await page
+      .getByRole('combobox', { name: 'Project brief' })
+      .selectOption('codex/chatgpt');
+    await button('Import and draft brief').click();
+    await page.waitForURL('**/projects/*');
+    const id = new URL(page.url()).pathname.split('/').at(-1);
+    const alpha = page.locator('#alpha');
+    await alpha.getByText('No brief yet', { exact: true }).waitFor();
+    await alpha.getByText(/reached a usage limit/).waitFor();
+    assert.equal(await field('Project brief').inputValue(), '');
+    assert.equal(requests(), 1);
+
+    const hold = join(root, 'hold-brief');
+    writeFileSync(hold, '');
+    await field('Proposal agent').selectOption('codex/chatgpt');
+    await button('Draft from repository').click();
+    try {
+      await until(async () => {
+        const record = await current(id);
+        return record.status === 'drafting' && !record.message;
+      }, 'reserved repository draft');
+      const reopened = await page.context().newPage();
+      for (const tab of [reopened, page]) {
+        await tab.goto(url + '/projects/' + id);
+        const panel = tab.locator('#alpha');
+        await panel.getByText('Codex is drafting your brief').waitFor();
+        await panel.getByRole('timer').waitFor();
+        assert.equal(await panel.getByRole('button').count(), 0);
+        assert.ok(await panel.getByLabel('Project brief').isHidden());
+      }
+      await page.screenshot({ path: join(evidence, 'brief-drafting.png') });
+      await reopened.goto(url + '/');
+      await reopened.getByText('Codex is drafting your brief').waitFor();
+      await reopened.close();
+      const pending = await current(id);
+      const duplicate = await page.evaluate(
+        async (body) =>
+          (
+            await fetch('/api/alpha', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ...body,
+                key: globalThis.crypto.randomUUID(),
+              }),
+            })
+          ).status,
+        {
+          action: 'extract',
+          projectId: id,
+          revision: pending.revision,
+          branch: 'main',
+          modelId: 'codex/chatgpt',
+          billing: 'subscription',
+        },
+      );
+      assert.equal(duplicate, 409);
+    } finally {
+      unlinkSync(hold);
+    }
+    // The reopened page fills in by itself.
+    const text = field('Project brief');
+    await until(
+      async () => /shared house/.test(await text.inputValue()),
+      'repository draft',
+    );
+    assert.equal(requests(), 2);
+    const drafted = await current(id);
+    assert.deepEqual(
+      [drafted.status, drafted.calls, drafted.briefOrigin.sha],
+      ['draft', 2, source.sha],
+    );
+    const attribution = alpha.getByText(/^Drafted by Codex from \d+ files at/);
+    assert.ok(
+      (await attribution.innerText()).endsWith(source.sha.slice(0, 10)),
+    );
+    await text.fill(drafted.brief + ' Add a way to show unfinished tasks.');
+    await action('Save draft');
+    await attribution.getByText(/Edited by you/).waitFor();
+    await attribution.click();
+    await alpha.getByText('README.md', { exact: true }).waitFor();
+    await page.screenshot({ path: join(evidence, 'brief-edited.png') });
+
+    await page.goto('/setup?projectId=' + id);
+    await configure(true);
+    await generate();
+    await button('Continue to build').click();
+    await action('Approve and start');
+    const delivered = await advance(id, 'ready');
+    assert.deepEqual(delivered.briefOrigin, {
+      ...drafted.briefOrigin,
+      edited: true,
+    });
+    assert.equal(delivered.source.sha, source.sha);
+    source.verify(delivered.finalSha);
+    assert.equal(requests(), 2);
+    console.log(
+      'Repository brief survived refresh, kept its source and delivered',
+      delivered.finalSha,
+    );
+  }
   try {
     await start();
     browser = await chromium.launch();
@@ -544,6 +667,7 @@ export async function alphaBrowser({ root, env, repo }) {
       .fill(existing.localPath);
     await button('Inspect repository').click();
     // Keep this manual-entry trial independent of the connected subscriptions.
+    // The repository-generated brief has its own journey below.
     await page
       .getByRole('combobox', { name: 'Project brief' })
       .selectOption('');
@@ -625,6 +749,56 @@ export async function alphaBrowser({ root, env, repo }) {
     );
     assert.equal((await current(id)).status, 'manual');
     console.log('Task list alpha accepted', feature.finalSha);
+
+    // A scope change the owner drops must not cost them the accepted app.
+    await page.goto('/projects/' + tasks);
+    await page.getByText('Preview, evidence and scope changes').click();
+    await page.getByText('Request a scope change', { exact: true }).click();
+    await field('What should change in this alpha?').fill('Sort by date');
+    await action('Draft scope change');
+    const working = page
+      .getByLabel('Completed feature')
+      .locator('option', { hasText: 'Latest working revision' });
+    assert.equal(await working.getAttribute('value'), feature.finalRunId);
+    await action('Decline scope change');
+    assert.equal((await current(tasks)).status, 'paused');
+    await button('Add a feature').click();
+    const from = page.getByLabel('Start from');
+    assert.equal(await from.inputValue(), feature.finalRunId);
+    await page.getByLabel('Title', { exact: true }).fill('Rename the list');
+    await field('What should it build?').fill('Call the list Errands.');
+    await button('Start run').click();
+    await page.waitForURL('**/runs/*');
+    const nextRun = decodeURIComponent(
+      new URL(page.url()).pathname.split('/').at(-1),
+    );
+    const settled = (status) =>
+      until(async () => {
+        const run = await repo.getRun(nextRun);
+        if (run.status === 'failed') throw new Error(JSON.stringify(run.error));
+        return run.status === status && run;
+      }, 'continued feature ' + status);
+    await settled('waiting');
+    await page.goto('/inbox?runId=' + nextRun);
+    const approved = page.waitForResponse((r) => r.url().endsWith('/approve'));
+    await button('Approve request').click();
+    assert.ok((await approved).ok());
+    const continued = await settled('succeeded');
+    assert.equal(continued.input.chain.baseRunId, feature.finalRunId);
+    const continuedSha = continued.output.publishedCommitSha;
+    assert.equal(
+      existing.git('rev-parse', continuedSha + '^'),
+      feature.finalSha,
+    );
+    const page2 = existing.git('show', continuedSha + ':index.html');
+    assert.match(page2, /<h1>Errands/);
+    assert.match(page2, /alpha-filter/);
+    await page.goto('/projects/' + tasks);
+    assert.equal(await working.getAttribute('value'), nextRun);
+    console.log(
+      'Continued from the accepted app after declining a change',
+      continuedSha,
+    );
     await page.goto('/projects/' + tasks + '/settings');
     await page.getByText('Advanced configuration', { exact: true }).click();
     await button('Edit configuration').click();
@@ -645,7 +819,6 @@ export async function alphaBrowser({ root, env, repo }) {
       .getByText(/Configuration saved\. Revision \d+ is active/)
       .waitFor();
     await page.goto('/projects/' + tasks);
-    await page.getByText('Preview, evidence and scope changes').click();
     await page.getByText('Request a scope change', { exact: true }).click();
     await field('What should change in this alpha?').fill('Change the title');
     await action('Draft scope change');
@@ -692,6 +865,8 @@ export async function alphaBrowser({ root, env, repo }) {
     console.log(
       'Fresh brief preserved evidence and rechecked the new baseline after reconfiguration',
     );
+
+    await repositoryBriefJourney();
 
     await page.goto('/setup');
     await button('Start from scratch').click();
@@ -913,6 +1088,9 @@ export async function alphaBrowser({ root, env, repo }) {
     await page.getByRole('link', { name: 'Plan from a brief' }).click();
     const projectUrl = page.url();
     const localId = new URL(projectUrl).pathname.split('/').at(-1);
+    // This link opens the panel in the server HTML. fill() ignores inert, and
+    // React clears text entered before it takes over.
+    await page.locator('#alpha > .alpha-details:not([inert])').waitFor();
     await field('Project brief').fill('Track invoices and payments');
     await action('Generate proposal with Claude Code');
     await page.getByRole('radio', { name: /Exclude tax/ }).click();

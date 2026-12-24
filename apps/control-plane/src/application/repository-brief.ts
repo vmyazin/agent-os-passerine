@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { draftRepositoryBrief, planningFailure } from '@agentos/adapters';
 import {
+  isSubscriptionModel,
   parseAgentOsConfig,
   type DomainRepository,
   type ProjectId,
@@ -9,8 +11,10 @@ import { planningOptions, planningProfile } from './alpha-agent';
 import {
   alphaChange,
   alphaConflict,
+  awaitingBrief,
   emptyAlpha,
   readAlpha,
+  type AlphaDraft,
 } from './alpha-plans';
 import type { RunModelSettingsProjection } from './control-plane-service';
 import { subscriptionEnvironment } from './local-subscriptions';
@@ -55,10 +59,11 @@ export async function extractRepositoryBrief(
     alphaConflict(
       'The imported branch changed. Refresh the project before drafting.',
     );
-  if (
-    (current && current.status !== 'discarded') ||
-    (current?.revision ?? 0) !== input.revision
-  )
+  if (current?.status === 'drafting' && !awaitingBrief(current))
+    alphaConflict(
+      'An agent is already drafting this brief. Refresh to see the result.',
+    );
+  if (!awaitingBrief(current) || (current?.revision ?? 0) !== input.revision)
     alphaConflict('This project already has a brief. Refresh to review it.');
   const agent = briefAgents(
     models,
@@ -77,36 +82,61 @@ export async function extractRepositoryBrief(
     alphaConflict(
       'No suitable committed documentation or source files were found. Enter your own brief.',
     );
-  // A replay must not spend another request. Keep file contents out of storage.
-  const first = await repo.saveProjectDocument(
+  // Reserve the revision before spending a request. Every tab then sees the
+  // same pending draft, and a replay or a second click cannot send another.
+  const { record, changed } = await alphaChange(
+    repo,
     id,
-    'brief:request:' + input.key,
-    0,
-    { modelId: agent.modelId, sha: headSha },
+    'extract',
+    input,
+    (previous) => ({
+      ...emptyAlpha(''),
+      status: 'drafting',
+      plannerModelId: agent.modelId,
+      calls: (previous?.status === 'drafting' ? previous.calls : 0) + 1,
+    }),
   );
-  if (!first)
-    alphaConflict('Drafting was already requested. Refresh to see the result.');
-  const { brief, usage } = await draft(
-    {
-      modelId: agent.modelId,
-      environment: subscriptionEnvironment(process.env),
-      repository: repo,
-    },
-    files,
-    AbortSignal.timeout(125000),
-  ).catch((error) =>
-    alphaConflict(planningFailure(error, agent.label.split(' · ')[0]!)),
+  if (!changed) return;
+  let result: AlphaDraft;
+  try {
+    const { brief, usage } = await draft(
+      {
+        modelId: agent.modelId,
+        environment: subscriptionEnvironment(process.env),
+        repository: repo,
+      },
+      files,
+      AbortSignal.timeout(125000),
+    );
+    // Keep file contents out of storage.
+    result = {
+      ...record,
+      status: 'draft',
+      brief,
+      briefOrigin: {
+        sha: headSha,
+        paths: files.map((file) => file.path),
+        modelId: agent.modelId,
+        edited: false,
+      },
+      usage,
+    };
+  } catch (error) {
+    result = {
+      ...record,
+      message:
+        planningFailure(error, agent.label.split(' · ')[0]!) +
+        (isSubscriptionModel(agent.modelId)
+          ? ' Drafting again uses another subscription request.'
+          : ' Drafting again may incur another charge.'),
+    };
+  }
+  // A manual brief saved while the agent was working wins this revision.
+  await alphaChange(
+    repo,
+    id,
+    'extracted',
+    { key: randomUUID(), revision: record.revision },
+    () => result,
   );
-  // A manual draft saved while the agent was working wins this revision.
-  await alphaChange(repo, id, 'extract', input, () => ({
-    ...emptyAlpha(brief),
-    briefOrigin: {
-      sha: headSha,
-      paths: files.map((file) => file.path),
-      modelId: agent.modelId,
-    },
-    plannerModelId: agent.modelId,
-    usage,
-    calls: 1,
-  }));
 }

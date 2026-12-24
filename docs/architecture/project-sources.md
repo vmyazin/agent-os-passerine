@@ -76,7 +76,9 @@ The importing tab consumes the choice once when the project opens. The session-o
 
 `packages/adapters/src/repository-brief.ts` selects up to eight committed files of at most 128 KiB each, prioritizing product documentation and application entry points. The agent receives relative paths and up to 3,000 characters per file. Hidden paths, symlinks, binaries, and common secret patterns are excluded. Filtering cannot detect every secret. Use this only for repositories approved for sharing with the selected provider. Very large trees may exceed reader limits.
 
-The request receipt prevents duplicate calls on replay. The saved draft records the agent, commit and file paths without storing excerpts or granting execution access. Existing briefs remain intact. If drafting fails, choose **Draft from repository** in an empty brief to send a new request, or type the brief manually.
+The project records a `drafting` revision before the model is called. A refresh, a second tab and Home show the same pending request. A replay or a second click cannot send another while it is active. If the request fails, the page explains why. Choose **Draft from repository** to send a new request, or write the brief yourself. The same choice returns after 150 seconds if the server stopped mid-request. That earlier request may still have used quota. A brief you save while the agent is working takes precedence over its draft.
+
+The saved draft records the agent, commit and file paths without storing excerpts or granting execution access. This source stays with the brief through edits, proposals and scope changes. After you change the text it also says **Edited by you**. A fresh brief starts without a source. Existing briefs remain intact.
 
 ## Future slices (not authorized by source import)
 

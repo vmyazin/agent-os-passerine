@@ -186,6 +186,15 @@ function invoice() {
     '</section><button onclick="createInvoice()">Create invoice</button><article hidden><output aria-label="Client name"></output><p>Outstanding · <output aria-label="Outstanding"></output></p><output aria-label="Status">Unpaid</output></article></main><script>const outputs=document.querySelectorAll("output");function createInvoice(){const [c,q,p,n,m]=[...document.querySelectorAll("input")].map(i=>i.value);outputs[0].textContent=c;outputs[1].textContent=(q*p+n*m).toFixed(2);document.querySelector("article").hidden=false;}</script>'
   );
 }
+// Prove that the committed documentation and page reached the agent, and that
+// nothing outside the committed revision did.
+export function repositoryBrief(files) {
+  const text = Object.fromEntries(files.map((f) => [f.path, f.text]));
+  assert.match(text['README.md'], /shared house/);
+  assert.match(text['index.html'], /Send estimate/);
+  assert.doesNotMatch(JSON.stringify(files), /uncommitted/);
+  return 'A task list for a shared house. It lists tasks and marks them done.';
+}
 export function alphaFixture(task) {
   if (task.version === 'alpha-proposal-v1') return proposal(task);
   assert.equal(task.allowedPath, 'index.html');

@@ -15,6 +15,7 @@ npm run dev
 Open [Projects](http://localhost:3271/auth/local?returnTo=/projects) and choose **+ Add project**. Stop with Ctrl+C. Start again with `npm run dev` to resume. Set `PASSERINE_DEV_PORT` to change the port.
 
 - With a configured `DATABASE_URL`, the launcher checks the [Neon database](#use-neon) against the checked-in Drizzle history. It stops if the connection or history check fails. It never migrates a remote database automatically. Normal background reconciliation resumes when the server starts.
+- To plan or build with your signed-in Codex or Claude Code, start with `AGENTOS_LOCAL_SUBSCRIPTIONS=1 npm run dev`. Persistent development leaves [local discovery](docs/architecture/codex-subscription.md#local-discovery) off by default. The disposable demo turns it on.
 - With no database configuration, the launcher creates a private socket-only PostgreSQL cluster and migrates it automatically. It keeps data, workspaces, artifacts and keys in `~/.passerine/dev`. Back up the whole directory while stopped. For a second local instance use a separate `PASSERINE_DEV_DIR` and port. See [local setup](docs/architecture/local-setup.md) for limits and recovery.
 
 Run `pnpm test:dev-restart` to check both modes with temporary data. It stops and restarts Next and local PostgreSQL, then checks that the memory demo resets.
@@ -43,7 +44,7 @@ For concurrent delivery, failure recovery and repeated feedback after a merge, r
 
 ## Try brief-to-alpha delivery
 
-With the same local prerequisites, run `pnpm test:alpha`. The browser starts an invoice tracker from a brief, then adds an unfinished filter to an existing task list. It also tries an incorrect total hidden behind a passing text check. Inspect `.turbo/alpha/proposal.png`, `checks.png` and `existing.png`. The trial uses port 3293, disposable Git repositories, PostgreSQL and synthetic clients. See the [trial results](docs/codex/phase-three-trial.md) for the separate subscription evaluation.
+With the same local prerequisites, run `pnpm test:alpha`. The browser starts an invoice tracker from a brief, then adds an unfinished filter to an existing task list. It also tries an incorrect total hidden behind a passing text check, continues from the accepted app after a declined change, and delivers from a brief drafted from repository files. Inspect `.turbo/alpha/proposal.png`, `checks.png` and `existing.png`. The trial uses port 3293, disposable Git repositories, PostgreSQL and synthetic clients. See the [trial results](docs/codex/phase-three-trial.md) for the separate subscription evaluation.
 
 For a build, use a verified local project and select a Codex or Claude Code subscription. Choose **Plan from a brief**. Check **What gets shared?** before requesting a proposal. Review the examples, exclusions, tasks, permitted file and execution limits before **Approve and start**. Approval starts the first task immediately. Follow the current step on the project page or Home. Return to Home for questions, screenshots, failed checks and hands-on testing. Acceptance leaves merging and deployment to you.
 
